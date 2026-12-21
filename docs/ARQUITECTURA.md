@@ -1,40 +1,36 @@
 # Arquitectura Técnica — Quetzalcóatl
 
-> **Versión:** `v0.1.0-draft`  
-> **Estado:** Propuesta arquitectónica pendiente de ratificación del Admin  
+> **Versión:** `v0.2.0-phase1`  
+> **Estado:** Arquitectura **Aprobada** (Fase 0 cerrada — Fase 1 en implementación)  
 > **Última actualización:** 2026-12-21
 
-Este documento define la arquitectura objetivo de **Quetzalcóatl**, justificando la selección tecnológica, los flujos de seguridad, el gateway multi-IA, el modelo de datos y la estructura del monorepo.
+Este documento define la arquitectura definitiva de **Quetzalcóatl**, justificando el stack, flujos de seguridad, autenticación extensible, bóveda BYOK dual, Tablero Kanban, Calendario integrado, gobernanza de merges y despliegue.
 
 ---
 
 ## 1. Selección y Justificación del Stack
 
-### 1.1 Cliente de Escritorio Multiplataforma (Recomendado: **Tauri v2**)
+### 1.1 Cliente de Escritorio Multiplataforma (**Tauri v2**)
 
-**Quetzalcóatl** es una aplicación instalable de escritorio (no una web). Comparamos las principales alternativas multiplataforma:
-
-| Criterio | **Tauri v2 + React 19 + TS** *(Recomendado)* | Electron + React + TS | Flutter (Dart) | React Native (Desktop/Mobile) |
+| Criterio | **Tauri v2 + React 19 + TS** *(Aprobado)* | Electron + React + TS | Flutter (Dart) | React Native |
 | --- | --- | --- | --- | --- |
 | Peso del instalador | **~10–15 MB** | ~120–200 MB | ~25–45 MB | ~40–80 MB |
-| Consumo de RAM en reposo | **Muy bajo** (usa WebView nativo) | Alto (incluye Chromium) | Bajo–Medio | Medio |
-| Seguridad del núcleo / OS Keychain | **Excelente** (Rust nativo + capabilities estrictas) | Buena (pero mayor superficie JS/Node) | Buena (plugins) | Buena (módulos nativos) |
-| UI limpia tipo Linear / Diff viewer | **Excelente** (ecosistema web: Tailwind, Monaco/CodeMirror) | Excelente | Buena (diffs complejos requieren más código) | Limitada en escritorio complejo |
-| Código compartido con Backend/Contratos | **100% TypeScript** (`packages/contracts`) | 100% TypeScript | No (requiere duplicar tipos en Dart) | 100% TypeScript |
-| Ruta futura a móvil (iOS/Android) | **Sí** (Tauri v2 Mobile en Fase 4) | No | Excelente | Excelente |
+| Consumo de RAM en reposo | **Muy bajo** (WebView nativo) | Alto (Chromium) | Bajo–Medio | Medio |
+| OS Keychain / Capabilities | **Excelente** (Rust nativo + `keyring`) | Buena | Buena | Buena |
+| UI limpia + Diff Viewer + Kanban | **Excelente** (Tailwind v4 + ecosistema React) | Excelente | Buena | Limitada en escritorio |
+| Contratos compartidos | **100% TypeScript** (`packages/contracts`) | 100% TypeScript | No | 100% TypeScript |
+| Updates internos / Móvil futuro | **Firma Ed25519** + Tauri Mobile Fase 4 | Sin móvil | Excelente | Excelente |
 
-**Decisión:** **Tauri v2 + React 19 + TypeScript + Vite + Tailwind CSS v4** ofrece el mejor equilibrio entre ligereza, seguridad nativa en Rust (almacenamiento de sesión en OS Keychain, loopback OAuth, auto-updater firmado con Ed25519), productividad para construir visores de diff y chat en tiempo real, y reutilización total de contratos Zod/TypeScript con el backend. Además, mantiene abierta la puerta a un *companion* móvil en Fase 4 con **Tauri Mobile**.
-
-### 1.2 Backend / Control Plane en la Nube
+### 1.2 Backend / Control Plane
 
 | Capa | Tecnología | Justificación |
 | --- | --- | --- |
-| **Monorepo** | `pnpm workspaces` + `Turborepo` | Build incremental, caché y compartición estricta de paquetes entre desktop, API y worker. |
-| **API & AI Gateway** | **Node.js 22 LTS + TypeScript + Fastify + Zod** | Alto rendimiento en streaming SSE, tipado de extremo a extremo y validación estricta de payloads. |
-| **Base de datos & RAG** | **PostgreSQL 16 + `pgvector` + Drizzle ORM** | Consolida datos relacionales ACID, bitácora de auditoría y búsqueda vectorial filtrada por `context_version_id` en un solo motor operativo. |
-| **Cola de trabajos** | **Redis + BullMQ** *(Alternativa MVP: `pg-boss` sobre Postgres)* | Orquesta auditorías semánticas, re-indexación de `CONTEXT.md` y procesamiento asíncrono de webhooks con reintentos e idempotencia. |
-| **Cifrado de llaves** | **Envelope Encryption (AES-256-GCM + KMS/KEK)** | Aísla las API keys BYOK en reposo; la KEK nunca reside junto a la base de datos. |
-| **Ejecución de `lint` / `tests` / `secret scan`** | **GitHub Actions (Check Runs)** | Aísla la ejecución de código no confiable en runners efímeros y elimina el riesgo de RCE en el Control Plane. |
+| **Monorepo** | `pnpm workspaces` + `Turborepo` | Build incremental, caché y contratos estrictos compartidos. |
+| **API & AI Gateway** | **Node.js 22+ + TypeScript + Fastify 5 + Zod** | Alto rendimiento en streaming SSE y validación tipada de extremo a extremo. |
+| **Base de datos & RAG** | **PostgreSQL 16 + `pgvector` + Drizzle ORM** | Datos relacionales ACID, bitácora y vectores filtrados por `context_version_id` en un solo motor. |
+| **Cola de trabajos** | **`pg-boss` sobre PostgreSQL** *(Fases 1–2)* | Sin infraestructura extra de Redis en el MVP; Redis + BullMQ queda como ruta de escalado en Fase 4. |
+| **Cifrado BYOK dual** | **Envelope Encryption (`AES-256-GCM` + KMS/KEK)** + modo opcional **OS Keychain solo local** | Balance entre auditoría/multi-dispositivo y máxima privacidad local opcional. |
+| **Auditoría determinista** | **GitHub Actions** (`lint`, `typecheck`, `tests`, `gitleaks`, rutas protegidas, `pnpm audit`) | Ejecución en runners efímeros aislados sin riesgo de RCE en el Control Plane. |
 
 ---
 
@@ -45,30 +41,27 @@ Este documento define la arquitectura objetivo de **Quetzalcóatl**, justificand
 ```mermaid
 flowchart LR
     subgraph Client["App de Escritorio (Tauri v2)"]
-        UI["UI React 19 + Tailwind v4"]
-        RustCore["Nucleo Rust (Capabilities)"]
-        Keychain["OS Keychain (Solo Refresh Token)"]
+        UI["UI React 19 + Tailwind v4 (7 modulos)"]
+        RustCore["Nucleo Rust (Capabilities + Ed25519)"]
+        Keychain["OS Keychain (Refresh Token + BYOK local opcional)"]
         UI <--> RustCore
         RustCore <--> Keychain
     end
 
-    subgraph Cloud["Quetzalcoatl Control Plane"]
+    subgraph Cloud["Quetzalcoatl Control Plane (Docker)"]
         API["API & Auth Server (Fastify + Zod)"]
         Gateway["Multi-AI Gateway (Adapters + SSE)"]
         Vault["Boveda BYOK (AES-256-GCM + KMS)"]
-        Queue["Cola de Trabajos (BullMQ / pg-boss)"]
-        Worker["Worker (Auditor Semantico + RAG)"]
-        DB["PostgreSQL 16 + pgvector"]
+        DB["PostgreSQL 16 + pgvector + pg-boss"]
+        Worker["Worker (Auditor Semantico + RAG + Calendar Sync)"]
 
         API --> Gateway
         API --> Vault
         API --> DB
-        API --> Queue
         Gateway --> Vault
         Gateway --> DB
-        Queue --> Worker
+        DB -->|"pg-boss jobs"| Worker
         Worker --> Gateway
-        Worker --> DB
     end
 
     subgraph Providers["Proveedores de IA Externos"]
@@ -79,15 +72,17 @@ flowchart LR
         OpenRouter["OpenRouter API"]
     end
 
-    subgraph External["Identidad y Git"]
-        GoogleOAuth["Google OAuth 2.0 (PKCE)"]
+    subgraph External["Identidad, Calendario y Git"]
+        AuthProviders["OAuth PKCE / Extensible (Google, GitHub, Magic Link)"]
+        GCal["Google Calendar Skill Opcional (calendar.events)"]
         GHApp["GitHub App (Ramas, PRs, Webhooks)"]
-        GHActions["GitHub Actions (Lint, Tests, Gitleaks)"]
+        GHActions["GitHub Actions (Lint, Tests, Gitleaks, Supply Chain)"]
     end
 
-    UI <-->|"HTTPS / SSE"| API
-    RustCore -.->|"Navegador del sistema (RFC 8252)"| GoogleOAuth
-    API <-->|"Intercambio code + verifier"| GoogleOAuth
+    UI <-->|"HTTPS / SSE (+ x-local-provider-key opcional)"| API
+    RustCore -.->|"Navegador del sistema (RFC 8252)"| AuthProviders
+    API <-->|"Intercambio code + verifier"| AuthProviders
+    API -.->|"OAuth incremental opcional"| GCal
 
     Gateway --> OpenAI
     Gateway --> Gemini
@@ -109,164 +104,155 @@ sequenceDiagram
     participant API as "Control Plane API"
     participant GH as "GitHub App"
     participant Actions as "GitHub Actions"
-    participant Worker as "Worker Auditor IA"
-    actor Admin as "Administrador"
+    participant Worker as "Worker (pg-boss)"
+    actor Admin as "Owner / Admin"
 
-    Member->>App: Propone cambio (desde Chat o editor)
-    App->>API: POST /changesets (incluye context_version_id)
+    Member->>App: Propone cambio (vinculado a Tarea Kanban opcional)
+    App->>API: POST /changesets (context_version_id)
+    API->>API: Preflight (rutas protegidas, secretos, limite diff)
     API->>GH: Crea rama ai/<id> y Pull Request
     GH-->>API: PR creado + head_sha inicial
 
     par Auditoria Determinista (aislada)
-        GH->>Actions: Dispara workflow en runner efimero
-        Actions-->>GH: Check Runs (lint, tests, gitleaks)
-        GH->>API: Webhook check_suite (firma HMAC-SHA256)
+        GH->>Actions: Dispara ci.yml en runner efimero
+        Actions-->>GH: Check Runs (lint, typecheck, test, gitleaks, supply chain)
+        GH->>API: Webhook check_suite (HMAC-SHA256)
     and Auditoria Semantica IA
-        API->>Worker: Encola job audit_changeset(changeset_id, head_sha)
-        Worker->>Worker: Lee diff sanitizado + CONTEXT.md
-        Worker-->>API: Guarda AuditReport JSON (riesgo y semaforo)
+        API->>Worker: Encola audit-changeset en pg-boss
+        Worker->>Worker: Analiza diff sanitizado (<= 150 KB / 2500 lineas) + CONTEXT.md
+        Worker-->>API: Guarda AuditReport JSON (semaforo verde / ambar / rojo)
     end
 
-    API-->>App: Actualiza estado en vivo (verde / ambar / rojo)
-    Admin->>App: Revisa diff, riesgos y Checks
-    alt Aprobar y fusionar
+    API-->>App: Actualiza estado en Auditoria & Cambios y mueve tarjeta Kanban
+    Admin->>App: Revisa diff, rutas protegidas, riesgos y Checks
+    alt main avanzo con conflictos
+        API-->>App: Exige rebase + re-auditoria antes del merge
+    else Aprobar y fusionar
         Admin->>App: Clic en Aprobar y fusionar
         App->>API: POST /changesets/:id/approve (expected_head_sha)
         API->>GH: Merge PR verificando sha exacto (anti-TOCTOU)
-        GH-->>API: Merge completado en main (new_commit_sha)
+        GH-->>API: Merge completado en main
         GH->>API: Webhook push a main
-        API->>Worker: Si cambio CONTEXT.md o docs -> nuevo context_version_id + re-index RAG
-    else Pedir ajustes
-        Admin->>App: Comentarios de ajuste
-        App->>API: Cambia estado a changes_requested + comentario en PR
-    else Rechazar
-        Admin->>App: Rechazar propuesta
-        App->>API: Cierra PR y marca rama ai/<id> como rechazada
+        API->>Worker: Re-indexa CONTEXT.md -> nuevo context_version_id
+    else Pedir ajustes / Rechazar
+        Admin->>App: Comentarios o rechazo
+        App->>API: Actualiza PR y estado del ChangeSet
     end
 ```
 
 ---
 
-## 3. Arquitectura del Gateway Multi-IA
+## 3. Autenticación Extensible, Invitaciones y Offboarding
 
-Todos los proveedores implementan una interfaz común dentro de `packages/ai-gateway` para añadir nuevos modelos o agentes sin tocar la UI ni el API principal:
-
-```ts
-export interface AIProviderAdapter {
-  readonly id: 'openai' | 'gemini' | 'anthropic' | 'groq' | 'openrouter';
-  validateKey(apiKey: string): Promise<KeyValidationResult>;
-  listModels(apiKey: string): Promise<ModelDescriptor[]>;
-  streamCompletion(request: NormalizedChatRequest, apiKey: string): AsyncIterable<StreamChunk>;
-  countAndEstimateCost(usage: TokenUsage, modelId: string): CostEstimate;
-}
-```
-
-### Características clave del Gateway
-1. **Resolución de llaves BYOK:** Prioriza la llave configurada por el usuario; si no tiene una activa para ese proveedor y el Admin lo permite, utiliza la llave compartida del workspace.
-2. **Inyección de contexto unificado:** Ante cada petición, el gateway obtiene la versión activa de `CONTEXT.md` (y en Fase 2 los chunks más relevantes de `pgvector` filtrados estrictamente por `context_version_id`), marcando los headers de **Prompt Caching** cuando el proveedor lo soporta.
-3. **Lista blanca y políticas de privacidad:** Verifica que el `provider` y `modelId` estén habilitados por el Admin del workspace antes de desencriptar la llave en memoria.
-4. **Telemetría y presupuestos:** Registra en `usage_ledger` los tokens de entrada/salida/caché, latencia, `context_version_id`, costo estimado y propietario de la llave (sin almacenar el valor de la API key).
+- **Capa extensible (`auth_identities`):** Google OAuth 2.0 + PKCE (RFC 8252) es el proveedor principal, pero el diseño permite vincular **cualquier cuenta** (Gmail personal, Google Workspace, GitHub OAuth o Magic Link por correo electrónico) hacia un único `users.id`.
+- **Invitación por código (`QTZ-XXXX-XXXX`):**
+  1. `owner`/`admin` crea el código con `role` (`member` | `admin`), `expiresInHours`, `maxUses`.
+  2. El invitado inicia sesión con su cuenta y llama a `POST /api/invitations/redeem`.
+  3. El servidor valida atomicidad (no expirado, no revocado, `used_count < max_uses`), incrementa el contador y crea el registro en `workspace_members`.
+- **Offboarding / revocación:**
+  - `owner`/`admin` revoca a un miembro -> `workspace_members.status = 'revoked'`, se revocan todas sus filas en `sessions` (sus tokens JWT/refresh dejan de funcionar de inmediato) y pierde acceso a las API keys del workspace. El último `owner` está protegido contra auto-revocación.
 
 ---
 
-## 4. Modelo de Datos Conceptual (PostgreSQL 16 + `pgvector`)
+## 4. Gateway Multi-IA y Bóveda BYOK Dual
 
-| Tabla | Responsabilidad principal |
+Todos los proveedores implementan `AIProviderAdapter` (`packages/ai-gateway`):
+- **OpenAI**, **Google Gemini API**, **Anthropic (Claude)**, **Groq** y **OpenRouter**.
+
+### Orden de resolución de API key
+1. **Solo local (`local_keychain`):** enviada efímeramente en el header `x-local-provider-key` por TLS. **Nunca** se persiste en base de datos ni se escribe en logs; tampoco se usa en workers en segundo plano.
+2. **BYOK personal (`server_vault`):** descifrada efímeramente en memoria usando `EnvelopeCipher` (`AES-256-GCM` + DEK + KMS/KEK).
+3. **Llave compartida del workspace (`server_vault`):** si el miembro no tiene llave personal activa y el Admin lo habilita.
+
+---
+
+## 5. Modelo de Datos Conceptual (PostgreSQL 16 + `pgvector` + `pg-boss`)
+
+| Tabla | Responsabilidad |
 | --- | --- |
-| `workspaces` | Espacio de trabajo lógico, presupuesto de tokens, lista blanca de proveedores IA. |
-| `users` | Identidad obtenida vía Google OAuth (`google_sub`, email, nombre, avatar). |
-| `workspace_members` | Relación usuario–workspace y rol (`owner`, `admin`, `member`). |
-| `repositories` | Repositorio vinculado vía GitHub App (`installation_id`, `repo_full_name`, rama protegida `main`). |
-| `provider_keys` | Metadatos de API keys BYOK (scope `personal`/`workspace`, `provider`, `last4`, `dek_encrypted`, `ciphertext`, `status`). |
-| `context_versions` | Instantáneas inmutables de `CONTEXT.md` (`context_version_id`, `commit_sha`, `raw_content`, `is_active`, `created_at`). |
-| `context_chunks` | Fragmentos y columna `vector` (`pgvector`) ligados por FK a `context_version_id` para RAG sin fuga entre versiones. |
-| `conversations` / `messages` | Historial de **Chat Multi-IA**, proveedor/modelo usado, tokens, costo y `context_version_id`. |
-| `changesets` | Propuestas de cambio (`id`, `branch_name` `ai/<id>`, `pr_number`, `head_sha`, `base_context_version_id`, `status`, `author_id`). |
-| `audit_reports` | Resultados de checks de GitHub Actions y reporte JSON estructurado del Auditor Semántico (`semaphore`, `risk_level`, `findings`). |
-| `approval_events` | Bitácora inmutable (append-only) de aprobaciones, solicitudes de ajuste y rechazos del Admin. |
-| `research_entries` | Registros del módulo **Investigaciones** (título, tipo `finding`/`adr`/`spike`, contenido Markdown, enlaces a commits/PRs/`ChangeSets`). |
-| `calendar_annotations` | Notas, hitos, bloqueos y recordatorios del módulo **Calendario & Notas**, con visibilidad (`personal`/`shared`) y referencias cruzadas. |
-| `usage_ledger` | Contabilidad de consumo de tokens y costos estimados por usuario, workspace, proveedor y tipo (`chat`/`audit`/`embedding`). |
+| `workspaces` | Workspace lógico, presupuesto, lista blanca de proveedores IA. |
+| `users` | Perfil unificado de persona (`email`, `display_name`, `avatar_url`). |
+| `auth_identities` | Identidades vinculadas (`google`, `github`, `magic_link`) -> `users.id`. |
+| `sessions` | Refresh tokens con hash SHA-256, expiración y `revoked_at` (soporte offboarding inmediato). |
+| `workspace_members` | Relación usuario–workspace, rol (`owner`/`admin`/`member`) y `status` (`active`/`revoked`). |
+| `invitation_codes` | Códigos `QTZ-XXXX-XXXX` (hash + hint enmascarado, rol, expiración, `max_uses`, `used_count`, `revoked_at`). |
+| `repositories` | Repos vinculados vía GitHub App (`installation_id`, `repo_full_name`, `default_branch`). |
+| `provider_keys` | Metadatos y sobres cifrados BYOK (`storage_mode`: `server_vault` \| `local_keychain`, `scope`, `last4`, `dek_encrypted`, `ciphertext`). |
+| `context_versions` / `context_chunks` | Instantáneas de `CONTEXT.md` (`context_version_id`, `commit_sha`) y embeddings `vector(1536)`. |
+| `conversations` / `messages` | Historial de Chat Multi-IA con proveedor/modelo, tokens, costo y `context_version_id`. |
+| `changesets` / `audit_reports` / `approval_events` | Propuestas en rama `ai/<id>`, resultados deterministas/semánticos y bitácora inmutable de decisiones del Admin. |
+| `research_entries` | Hallazgos, spikes y ADRs ligados a commits, PRs y `ChangeSets`. |
+| `kanban_tasks` | Tablero Kanban ligero (`column`: `todo` \| `in_progress` \| `in_audit` \| `done`, `assignee_id`, `labels`, `due_date`, enlaces a `changeset_id` y `research_entry_id`). |
+| `calendar_annotations` | Notas/hitos/bloqueos/recordatorios en PostgreSQL (exportables a `.ics`) + campo opcional `google_event_id` para sincronización con **Google Calendar**. |
+| `usage_ledger` | Consumo de tokens y costos estimados por usuario, workspace, proveedor y tipo. |
 
 ---
 
-## 5. Seguridad y Gobernanza
+## 6. Gobernanza de Merges, Límites y Despliegue
 
-- **Google OAuth 2.0 + PKCE (RFC 8252):** Sin `client_secret` en el cliente de escritorio; sesión persistida en **OS Keychain** y tokens de acceso de corta duración en memoria.
-- **Bóveda BYOK (Envelope Encryption):** Cifrado `AES-256-GCM` por llave con DEK individual envuelta por KEK en KMS. Desencriptación efímera únicamente dentro del Gateway/Worker al realizar la llamada TLS saliente.
-- **Autorización RBAC en servidor:** Toda acción sensible (`approve`, `reject`, `manage_workspace_keys`, `update_github_config`, `edit_provider_allowlist`) valida rol `owner`/`admin` en backend, nunca solo en la UI.
-- **Integridad de Git y anti-TOCTOU:** Los webhooks se verifican con `X-Hub-Signature-256` (HMAC-SHA256) e idempotencia por `X-GitHub-Delivery`. El merge a `main` siempre envía `expected_head_sha`.
-- **Aislamiento contra RCE:** Ningún comando del repositorio usuario se ejecuta en los servidores de Quetzalcóatl; toda ejecución ocurre en GitHub Actions.
-- **Defensa contra Prompt Injection:** Los diffs se tratan como entrada no confiable, la respuesta del Auditor Semántico pasa por validación Zod estricta y nunca puede anular un fallo de check determinista.
+- **Conflictos de merge (`main` avanzado):** cuando `main` avanza y genera conflicto o cambia `CONTEXT.md`, la API marca el `ChangeSet` como `needs_rebase` / `stale_context`. Debe realizarse rebase de `ai/<id>` y re-ejecutar auditoría antes de aprobar con `expected_head_sha`.
+- **Límites de tamaño de diff en auditoría:** máximo por defecto **150 KB** o **2 500 líneas útiles** (excluyendo lockfiles y binarios). Si un `ChangeSet` excede este límite, se emite semáforo **ámbar** (`diff_limit_exceeded`) recomendando dividir la propuesta.
+- **Rutas protegidas y supply chain:** definidas en `packages/contracts/src/security.ts` y verificadas en preflight API y GitHub Actions (`.github/workflows/ci.yml` + `gitleaks` + `pnpm audit`).
+- **Estrategia simple de despliegue:** un único `docker-compose.yml` con **PostgreSQL 16 (`pgvector` + `pg-boss`)** y el contenedor **`apps/api`** (`Dockerfile`), sin Redis ni orquestadores complejos en Fases 1–2.
 
 ---
 
-## 6. Sistema de Diseño UI/UX
+## 7. Sistema de Diseño UI/UX y Navegación Lateral
 
-Estética minimalista, espaciosa y de alto contraste para escritorio:
+Arquitectura de **3 capas de tokens** (`primitive → semantic → component`) implementada en `apps/desktop/src/styles.css` y documentada en [`docs/brand-guidelines.md`](brand-guidelines.md), siguiendo las skills `.agents/skills/brand`, `.agents/skills/design-system` y `.agents/skills/ui-styling`.
 
-| Token | Valor Hex | Uso |
-| --- | --- | --- |
-| `--bg-canvas` | `#FFFFFF` | Fondo principal de vistas y paneles de lectura |
-| `--bg-surface` | `#F8FAFC` | Barra lateral, tarjetas secundarias y encabezados de tabla |
-| `--border-subtle` | `#E2E8F0` | Divisores finos (1px), bordes de tarjetas e inputs |
-| `--accent-primary` | `#2563EB` | Botones primarios, selección activa, enlaces e indicador de foco |
-| `--text-primary` | `#0F172A` | Títulos y contenido principal |
-| `--text-secondary` | `#475569` | Metadatos, etiquetas, ayudas y timestamps |
-| `--status-pass` | `#16A34A` | Auditoría aprobada / semáforo verde |
-| `--status-warn` | `#D97706` | Riesgo medio / `stale_context` / semáforo ámbar |
-| `--status-fail` | `#DC2626` | Fallo de check / secreto detectado / semáforo rojo |
+Tokens oficiales: fondo `#FFFFFF`, superficies `#F8FAFC`, bordes `#E2E8F0`, acento `#2563EB`, texto `#0F172A` / `#475569`, semáforos `#16A34A` / `#D97706` / `#DC2626`.
 
-### Estructura del Layout de Escritorio
-- **Barra lateral izquierda fija:** Selector de workspace + los 6 módulos (**Auditoría & Cambios**, **Chat Multi-IA**, **Investigaciones**, **Calendario & Notas**, **API Keys (BYOK)**, **Configuración / GitHub**) + perfil Google del usuario.
-- **Barra superior contextual:** Indicador discreto de `context_version_id` activo (con enlace a `CONTEXT.md`), repositorio conectado y rol (`Owner` / `Admin` / `Member`).
-- **Área principal:** Vistas limpias de panel único o maestro–detalle (ej. lista de `ChangeSets` + visor de diff y panel de auditoría).
+### Patrón de ejecución en vivo (`apps/desktop/src/components/live-execution/`)
+Utilizado en **Auditoría & Cambios** y **Chat Multi-IA**:
+- **`ActivityHeader`:** línea compacta `Worked for <tiempo> › <hechos>/<total> steps` con toggle accesible (`aria-expanded`).
+- **`TaskProgressCard`:** tarjeta de progreso con pasos `done` / `in_progress` / `paused` / `pending`.
+- **`ChangeSetReviewCard`:** tarjeta desplegable `<N> files changed +<ins> -<del>` con botón **`Review`**, lista de archivos con icono por tipo, alerta de ruta protegida y footer `<N> task running`.
+
+Barra lateral fija con los **7 módulos**:
+1. **Auditoría & Cambios**
+2. **Tablero / Tareas** *(Kanban estilo Trello)*
+3. **Chat Multi-IA**
+4. **Investigaciones**
+5. **Calendario & Notas** *(PostgreSQL + `.ics` + skill opcional Google Calendar)*
+6. **API Keys (BYOK)**
+7. **Configuración / GitHub** *(Auth, invitaciones `QTZ-XXXX-XXXX`, offboarding, GitHub App)*
 
 ---
 
-## 7. Árbol de Carpetas del Repositorio (Monorepo Previsto)
+## 8. Árbol de Carpetas del Repositorio (Monorepo)
 
 ```text
 quetzalcoatl/
-├── .github/
-│   └── workflows/
-│       ├── ci.yml                  # Lint, typecheck, tests y gitleaks en PRs
-│       └── release-desktop.yml     # Build multiplataforma Tauri v2 (Fase 4)
+├── .github/workflows/
+│   └── ci.yml                      # lint, typecheck, test, gitleaks, rutas protegidas, audit
 ├── apps/
-│   ├── desktop/                    # App de escritorio Tauri v2 + React 19
+│   ├── desktop/                    # Tauri v2 + React 19 + Tailwind CSS v4
 │   │   ├── src/
-│   │   │   ├── app/                # Router, layout lateral y proveedores de estado
-│   │   │   ├── modules/
-│   │   │   │   ├── audit/          # Auditoría & Cambios (diff viewer, semáforos)
-│   │   │   │   ├── chat/           # Chat Multi-IA
-│   │   │   │   ├── research/       # Investigaciones
-│   │   │   │   ├── calendar/       # Calendario & Notas
-│   │   │   │   ├── byok/           # API Keys (BYOK)
-│   │   │   │   └── settings/       # Configuración / GitHub
-│   │   │   ├── components/         # UI primitiva (tokens #FFFFFF/#F8FAFC/#E2E8F0/#2563EB)
-│   │   │   └── lib/                # Cliente API, SSE, hooks
-│   │   └── src-tauri/              # Núcleo Rust, capabilities, OS Keychain, OAuth loopback
-│   ├── api/                        # Control Plane API + AI Gateway (Fastify + TS)
-│   │   └── src/
-│   │       ├── modules/            # auth, workspaces, keys, context, chat, changesets, webhooks, research, calendar
-│   │       ├── plugins/            # CORS, rate-limit, RBAC, audit logging
-│   │       └── server.ts
-│   └── worker/                     # Worker asíncrono (Auditor Semántico IA + RAG pgvector)
+│   │   │   ├── App.tsx             # Layout minimalista con 7 modulos
+│   │   │   ├── modules/            # audit, kanban, chat, research, calendar, byok, settings
+│   │   │   └── lib/                # api.ts, keychain.ts (bridge Tauri keyring)
+│   │   └── src-tauri/              # Rust: capabilities, OS Keychain, loopback OAuth RFC 8252
+│   └── api/                        # Control Plane API + AI Gateway (Fastify 5 + TS)
+│       ├── Dockerfile
 │       └── src/
-│           ├── jobs/               # audit-changeset, reindex-context, notify
-│           └── main.ts
+│           ├── auth/               # JWT, sesiones revocables, RBAC
+│           ├── store/              # memory-store (dev sin Docker) + postgres-store (Drizzle)
+│           └── routes/             # health, auth, invitations, keys, context, chat, kanban, security
 ├── packages/
-│   ├── contracts/                  # Esquemas Zod y tipos compartidos API <-> Desktop <-> Worker
-│   ├── ai-gateway/                 # AIProviderAdapter + implementaciones OpenAI/Gemini/Anthropic/Groq/OpenRouter
-│   ├── crypto/                     # Envelope Encryption (AES-256-GCM + KMS) y utilidades HMAC
-│   └── db/                         # Esquema Drizzle ORM, migraciones SQL y helpers pgvector
+│   ├── contracts/                  # Esquemas Zod y PROTECTED_PATH_PATTERNS
+│   ├── crypto/                     # EnvelopeCipher AES-256-GCM, PKCE, HMAC, QTZ codes, secret scan
+│   ├── db/                         # Drizzle schema (pgvector), migracion SQL inicial y wrapper pg-boss
+│   └── ai-gateway/                 # Adaptadores OpenAI, Gemini, Anthropic, Groq, OpenRouter + router
 ├── docs/
 │   ├── INCONSISTENCIAS_Y_RIESGOS.md
 │   ├── ARQUITECTURA.md
 │   └── ROADMAP.md
-├── CONTEXT.md                      # Fuente Única de Verdad para todas las IAs
-├── README.md
+├── CONTEXT.md
+├── docker-compose.yml              # PostgreSQL 16 (pgvector + pg-boss) + API opcional
+├── eslint.config.mjs
 ├── package.json
 ├── pnpm-workspace.yaml
+├── tsconfig.base.json
 └── turbo.json
 ```

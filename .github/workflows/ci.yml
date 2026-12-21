@@ -1,0 +1,104 @@
+name: Quetzalcoatl CI
+
+on:
+  pull_request:
+    branches: ["main"]
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-typecheck-test:
+    name: Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.4.2
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit & Integration Tests
+        run: pnpm test
+
+      - name: Build packages & apps
+        run: pnpm build
+
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  protected-paths-and-supply-chain:
+    name: Protected Paths & Supply Chain
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout PR with history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.4.2
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Check protected paths modified
+        shell: bash
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          echo "Archivos modificados:"
+          echo "$CHANGED"
+
+          PROTECTED_REGEX='^(\.env(\..+)?|packages/crypto/|apps/api/src/modules/auth/|apps/api/src/routes/auth\.ts|packages/db/drizzle/|packages/db/src/schema\.ts|\.github/workflows/|(.*/)?package\.json$|pnpm-lock\.yaml$|apps/desktop/src-tauri/Cargo\.(toml|lock)$)'
+          MATCHES=$(echo "$CHANGED" | grep -E "$PROTECTED_REGEX" | grep -vE '^\.env\.example$' || true)
+
+          if [ -n "$MATCHES" ]; then
+            echo "::warning title=Rutas protegidas modificadas::Este PR modifica archivos criticos que requieren aprobacion explicita de owner/admin."
+            echo "### ALERTA ROJA — Rutas protegidas modificadas" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            echo "$MATCHES" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Sin modificaciones en rutas protegidas." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Audit dependencies (high/critical)
+        run: pnpm audit --audit-level=high || echo "::warning title=Supply Chain::Revisar hallazgos de pnpm audit antes de fusionar."

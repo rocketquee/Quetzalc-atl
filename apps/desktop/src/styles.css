@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+/*
+ * Quetzalcoatl Design System — Three-Layer Token Architecture
+ * Aligned with .agents/skills/design-system, .agents/skills/brand, and .agents/skills/ui-styling
+ * Layer 1: Primitive -> Layer 2: Semantic -> Layer 3: Component
+ */
+
+@theme {
+  /* Layer 1: Primitive Tokens */
+  --color-qtz-white: #ffffff;
+  --color-qtz-slate-50: #f8fafc;
+  --color-qtz-slate-200: #e2e8f0;
+  --color-qtz-slate-300: #cbd5e1;
+  --color-qtz-slate-400: #94a3b8;
+  --color-qtz-slate-600: #475569;
+  --color-qtz-slate-900: #0f172a;
+
+  --color-qtz-blue-50: #eff6ff;
+  --color-qtz-blue-200: #bfdbfe;
+  --color-qtz-blue-600: #2563eb;
+  --color-qtz-blue-700: #1d4ed8;
+
+  --color-qtz-green-50: #f0fdf4;
+  --color-qtz-green-200: #bbf7d0;
+  --color-qtz-green-600: #16a34a;
+
+  --color-qtz-amber-50: #fffbeb;
+  --color-qtz-amber-200: #fde68a;
+  --color-qtz-amber-600: #d97706;
+  --color-qtz-amber-800: #92400e;
+
+  --color-qtz-red-50: #fef2f2;
+  --color-qtz-red-200: #fecaca;
+  --color-qtz-red-600: #dc2626;
+}
+
+:root {
+  /* Layer 2: Semantic Tokens */
+  --surface-canvas: var(--color-qtz-white);
+  --surface-subtle: var(--color-qtz-slate-50);
+  --surface-elevated: var(--color-qtz-white);
+  --border-default: var(--color-qtz-slate-200);
+  --border-muted: var(--color-qtz-slate-300);
+
+  --accent-primary: var(--color-qtz-blue-600);
+  --accent-primary-hover: var(--color-qtz-blue-700);
+  --accent-soft: var(--color-qtz-blue-50);
+  --accent-border: var(--color-qtz-blue-200);
+
+  --text-primary: var(--color-qtz-slate-900);
+  --text-secondary: var(--color-qtz-slate-600);
+  --text-muted: var(--color-qtz-slate-400);
+
+  --status-pass: var(--color-qtz-green-600);
+  --status-pass-bg: var(--color-qtz-green-50);
+  --status-pass-border: var(--color-qtz-green-200);
+
+  --status-warn: var(--color-qtz-amber-600);
+  --status-warn-bg: var(--color-qtz-amber-50);
+  --status-warn-border: var(--color-qtz-amber-200);
+  --status-warn-text: var(--color-qtz-amber-800);
+
+  --status-fail: var(--color-qtz-red-600);
+  --status-fail-bg: var(--color-qtz-red-50);
+  --status-fail-border: var(--color-qtz-red-200);
+
+  /* Layer 3: Component Tokens */
+  --card-bg: var(--surface-canvas);
+  --card-border: var(--border-default);
+
+  --activity-header-fg: var(--text-secondary);
+  --activity-header-accent: var(--text-primary);
+
+  --progress-card-bg: var(--surface-subtle);
+  --progress-card-border: var(--border-default);
+  --progress-row-active-bg: var(--surface-canvas);
+
+  --review-card-bg: var(--surface-canvas);
+  --review-card-header-bg: var(--surface-subtle);
+  --review-card-footer-bg: var(--surface-subtle);
+  --review-card-border: var(--border-default);
+
+  --button-primary-bg: var(--accent-primary);
+  --button-primary-hover: var(--accent-primary-hover);
+  --button-primary-fg: var(--color-qtz-white);
+
+  --button-secondary-bg: var(--surface-canvas);
+  --button-secondary-border: var(--border-default);
+  --button-secondary-fg: var(--text-primary);
+  --button-secondary-hover-border: var(--accent-primary);
+  --button-secondary-hover-fg: var(--accent-primary);
+
+  --sidebar-bg: var(--surface-subtle);
+  --sidebar-active-bg: var(--accent-soft);
+  --sidebar-active-fg: var(--accent-primary);
+
+  /* Legacy alias compatibility */
+  --bg-canvas: var(--surface-canvas);
+  --bg-surface: var(--surface-subtle);
+  --border-subtle: var(--border-default);
+}
+
+body {
+  font-family:
+    'Inter',
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+}

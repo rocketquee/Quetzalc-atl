@@ -1,0 +1,889 @@
+import { and, eq, isNull } from 'drizzle-orm';
+import {
+  PROTECTED_PATH_PATTERNS,
+  type AIProvider,
+  type AuthProvider,
+  type AuthUser,
+  type ContextSnapshot,
+  type ConversationSummary,
+  type KanbanTask,
+  type WorkspaceMember,
+  type WorkspaceMembershipSummary,
+  type WorkspaceRole,
+} from '@quetzalcoatl/contracts';
+import type { EncryptedEnvelope } from '@quetzalcoatl/crypto';
+import {
+  authIdentities,
+  contextVersions,
+  conversations,
+  createDb,
+  invitationCodes,
+  kanbanTasks,
+  providerKeys,
+  sessions,
+  users,
+  workspaceMembers,
+  workspaces,
+  type QuetzalcoatlDb,
+} from '@quetzalcoatl/db';
+import { loadLocalContextSnapshot } from './context-loader.js';
+import type {
+  DataStore,
+  PkcePendingState,
+  StoredInvitation,
+  StoredProviderKey,
+  StoredSession,
+  StoredWorkspace,
+} from './types.js';
+
+export class PostgresDataStore implements DataStore {
+  readonly mode = 'postgres' as const;
+  private readonly db: QuetzalcoatlDb;
+  private readonly pkceStates = new Map<string, PkcePendingState>();
+  private readonly fallbackContext = loadLocalContextSnapshot();
+
+  constructor(connectionString: string) {
+    this.db = createDb(connectionString).db;
+  }
+
+  async getDefaultWorkspace(): Promise<StoredWorkspace> {
+    const existing = await this.db
+      .select()
+      .from(workspaces)
+      .where(eq(workspaces.slug, 'quetzalcoatl-core'))
+      .limit(1);
+
+    if (existing[0]) {
+      return {
+        id: existing[0].id,
+        name: existing[0].name,
+        slug: existing[0].slug,
+        allowedProviders: existing[0].allowedProviders as AIProvider[],
+        createdAt: existing[0].createdAt.toISOString(),
+      };
+    }
+
+    const [created] = await this.db
+      .insert(workspaces)
+      .values({
+        name: 'Quetzalcóatl Core',
+        slug: 'quetzalcoatl-core',
+        allowedProviders: ['openai', 'gemini', 'anthropic', 'groq', 'openrouter'],
+      })
+      .returning();
+
+    if (!created) throw new Error('Failed to create default workspace');
+    return {
+      id: created.id,
+      name: created.name,
+      slug: created.slug,
+      allowedProviders: created.allowedProviders as AIProvider[],
+      createdAt: created.createdAt.toISOString(),
+    };
+  }
+
+  async getWorkspace(workspaceId: string): Promise<StoredWorkspace | null> {
+    const [row] = await this.db
+      .select()
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .limit(1);
+    if (!row) return null;
+    return {
+      id: row.id,
+      name: row.name,
+      slug: row.slug,
+      allowedProviders: row.allowedProviders as AIProvider[],
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async findOrCreateUserByIdentity(input: {
+    provider: AuthProvider;
+    providerSubject: string;
+    email: string;
+    displayName: string;
+    avatarUrl?: string | null;
+  }): Promise<AuthUser> {
+    const emailNormalized = input.email.toLowerCase();
+
+    const [identity] = await this.db
+      .select()
+      .from(authIdentities)
+      .where(
+        and(
+          eq(authIdentities.provider, input.provider),
+          eq(authIdentities.providerSubject, input.providerSubject),
+        ),
+      )
+      .limit(1);
+
+    if (identity) {
+      const user = await this.getUserById(identity.userId);
+      if (user) return user;
+    }
+
+    let [userRow] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.email, emailNormalized))
+      .limit(1);
+
+    if (!userRow) {
+      const [created] = await this.db
+        .insert(users)
+        .values({
+          email: emailNormalized,
+          displayName: input.displayName,
+          avatarUrl: input.avatarUrl ?? null,
+          primaryProvider: input.provider,
+        })
+        .returning();
+      userRow = created;
+    }
+
+    if (!userRow) throw new Error('Failed to create user');
+
+    await this.db
+      .insert(authIdentities)
+      .values({
+        userId: userRow.id,
+        provider: input.provider,
+        providerSubject: input.providerSubject,
+        email: emailNormalized,
+      })
+      .onConflictDoNothing();
+
+    return {
+      id: userRow.id,
+      email: userRow.email,
+      displayName: userRow.displayName,
+      avatarUrl: userRow.avatarUrl,
+      primaryProvider: userRow.primaryProvider as AuthProvider,
+    };
+  }
+
+  async getUserById(userId: string): Promise<AuthUser | null> {
+    const [row] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (!row) return null;
+    return {
+      id: row.id,
+      email: row.email,
+      displayName: row.displayName,
+      avatarUrl: row.avatarUrl,
+      primaryProvider: row.primaryProvider as AuthProvider,
+    };
+  }
+
+  async createSession(input: {
+    userId: string;
+    refreshTokenHash: string;
+    expiresAt: string;
+  }): Promise<StoredSession> {
+    const [row] = await this.db
+      .insert(sessions)
+      .values({
+        userId: input.userId,
+        refreshTokenHash: input.refreshTokenHash,
+        expiresAt: new Date(input.expiresAt),
+      })
+      .returning();
+    if (!row) throw new Error('Failed to create session');
+    return {
+      id: row.id,
+      userId: row.userId,
+      refreshTokenHash: row.refreshTokenHash,
+      expiresAt: row.expiresAt.toISOString(),
+      revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+    };
+  }
+
+  async findSessionByRefreshHash(
+    refreshTokenHash: string,
+  ): Promise<StoredSession | null> {
+    const [row] = await this.db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.refreshTokenHash, refreshTokenHash))
+      .limit(1);
+    if (!row) return null;
+    return {
+      id: row.id,
+      userId: row.userId,
+      refreshTokenHash: row.refreshTokenHash,
+      expiresAt: row.expiresAt.toISOString(),
+      revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+    };
+  }
+
+  async isSessionActive(sessionId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select()
+      .from(sessions)
+      .where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt)))
+      .limit(1);
+    if (!row) return false;
+    return row.expiresAt.getTime() > Date.now();
+  }
+
+  async revokeSession(sessionId: string): Promise<void> {
+    await this.db
+      .update(sessions)
+      .set({ revokedAt: new Date() })
+      .where(eq(sessions.id, sessionId));
+  }
+
+  async revokeAllUserSessions(userId: string): Promise<void> {
+    await this.db
+      .update(sessions)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
+  }
+
+  async ensureMembership(input: {
+    workspaceId: string;
+    userId: string;
+    role: WorkspaceRole;
+  }): Promise<WorkspaceMembershipSummary> {
+    const ws = await this.getWorkspace(input.workspaceId);
+    if (!ws) throw new Error('Workspace not found');
+
+    const [existing] = await this.db
+      .select()
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, input.workspaceId),
+          eq(workspaceMembers.userId, input.userId),
+        ),
+      )
+      .limit(1);
+
+    if (existing) {
+      if (existing.status === 'revoked') {
+        await this.db
+          .update(workspaceMembers)
+          .set({ status: 'active', revokedAt: null, role: input.role })
+          .where(eq(workspaceMembers.id, existing.id));
+        return {
+          workspaceId: ws.id,
+          workspaceName: ws.name,
+          workspaceSlug: ws.slug,
+          role: input.role,
+          status: 'active',
+        };
+      }
+      return {
+        workspaceId: ws.id,
+        workspaceName: ws.name,
+        workspaceSlug: ws.slug,
+        role: existing.role as WorkspaceRole,
+        status: existing.status as 'active' | 'revoked',
+      };
+    }
+
+    await this.db.insert(workspaceMembers).values({
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      role: input.role,
+      status: 'active',
+    });
+
+    return {
+      workspaceId: ws.id,
+      workspaceName: ws.name,
+      workspaceSlug: ws.slug,
+      role: input.role,
+      status: 'active',
+    };
+  }
+
+  async getActiveMembership(
+    workspaceId: string,
+    userId: string,
+  ): Promise<WorkspaceMembershipSummary | null> {
+    const [row] = await this.db
+      .select({
+        workspaceId: workspaces.id,
+        workspaceName: workspaces.name,
+        workspaceSlug: workspaces.slug,
+        role: workspaceMembers.role,
+        status: workspaceMembers.status,
+      })
+      .from(workspaceMembers)
+      .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, workspaceId),
+          eq(workspaceMembers.userId, userId),
+          eq(workspaceMembers.status, 'active'),
+        ),
+      )
+      .limit(1);
+
+    if (!row) return null;
+    return {
+      workspaceId: row.workspaceId,
+      workspaceName: row.workspaceName,
+      workspaceSlug: row.workspaceSlug,
+      role: row.role as WorkspaceRole,
+      status: row.status as 'active' | 'revoked',
+    };
+  }
+
+  async listUserMemberships(
+    userId: string,
+  ): Promise<WorkspaceMembershipSummary[]> {
+    const rows = await this.db
+      .select({
+        workspaceId: workspaces.id,
+        workspaceName: workspaces.name,
+        workspaceSlug: workspaces.slug,
+        role: workspaceMembers.role,
+        status: workspaceMembers.status,
+      })
+      .from(workspaceMembers)
+      .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
+      .where(
+        and(
+          eq(workspaceMembers.userId, userId),
+          eq(workspaceMembers.status, 'active'),
+        ),
+      );
+    return rows.map((r) => ({
+      workspaceId: r.workspaceId,
+      workspaceName: r.workspaceName,
+      workspaceSlug: r.workspaceSlug,
+      role: r.role as WorkspaceRole,
+      status: r.status as 'active' | 'revoked',
+    }));
+  }
+
+  async listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]> {
+    const rows = await this.db
+      .select({
+        userId: users.id,
+        email: users.email,
+        displayName: users.displayName,
+        role: workspaceMembers.role,
+        status: workspaceMembers.status,
+        joinedAt: workspaceMembers.joinedAt,
+        revokedAt: workspaceMembers.revokedAt,
+      })
+      .from(workspaceMembers)
+      .innerJoin(users, eq(workspaceMembers.userId, users.id))
+      .where(eq(workspaceMembers.workspaceId, workspaceId));
+
+    return rows.map((r) => ({
+      userId: r.userId,
+      email: r.email,
+      displayName: r.displayName,
+      role: r.role as WorkspaceRole,
+      status: r.status as 'active' | 'revoked',
+      joinedAt: r.joinedAt.toISOString(),
+      revokedAt: r.revokedAt ? r.revokedAt.toISOString() : null,
+    }));
+  }
+
+  async revokeMember(
+    workspaceId: string,
+    targetUserId: string,
+  ): Promise<{ ok: boolean; reason?: string }> {
+    const members = await this.listWorkspaceMembers(workspaceId);
+    const target = members.find((m) => m.userId === targetUserId);
+    if (!target || target.status === 'revoked') {
+      return { ok: false, reason: 'Miembro no encontrado o ya revocado' };
+    }
+    if (target.role === 'owner') {
+      const activeOwners = members.filter(
+        (m) => m.role === 'owner' && m.status === 'active',
+      ).length;
+      if (activeOwners <= 1) {
+        return {
+          ok: false,
+          reason: 'No se puede revocar al último owner activo del workspace',
+        };
+      }
+    }
+    await this.db
+      .update(workspaceMembers)
+      .set({ status: 'revoked', revokedAt: new Date() })
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, workspaceId),
+          eq(workspaceMembers.userId, targetUserId),
+        ),
+      );
+    await this.revokeAllUserSessions(targetUserId);
+    return { ok: true };
+  }
+
+  async savePkceState(entry: PkcePendingState): Promise<void> {
+    this.pkceStates.set(entry.state, entry);
+  }
+
+  async consumePkceState(state: string): Promise<PkcePendingState | null> {
+    const entry = this.pkceStates.get(state) ?? null;
+    if (entry) this.pkceStates.delete(state);
+    return entry;
+  }
+
+  async createInvitation(input: {
+    workspaceId: string;
+    codeHash: string;
+    codeHint: string;
+    role: 'admin' | 'member';
+    maxUses: number;
+    expiresAt: string;
+    note?: string;
+    createdByUserId: string;
+  }): Promise<StoredInvitation> {
+    const [row] = await this.db
+      .insert(invitationCodes)
+      .values({
+        workspaceId: input.workspaceId,
+        codeHash: input.codeHash,
+        codeHint: input.codeHint,
+        role: input.role,
+        maxUses: input.maxUses,
+        expiresAt: new Date(input.expiresAt),
+        note: input.note ?? null,
+        createdByUserId: input.createdByUserId,
+      })
+      .returning();
+    if (!row) throw new Error('Failed to create invitation');
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      codeHash: row.codeHash,
+      codeHint: row.codeHint,
+      role: row.role as 'admin' | 'member',
+      maxUses: row.maxUses,
+      usedCount: row.usedCount,
+      expiresAt: row.expiresAt.toISOString(),
+      revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+      note: row.note,
+      createdByUserId: row.createdByUserId,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async listInvitations(workspaceId: string): Promise<StoredInvitation[]> {
+    const rows = await this.db
+      .select()
+      .from(invitationCodes)
+      .where(eq(invitationCodes.workspaceId, workspaceId));
+    return rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspaceId,
+      codeHash: row.codeHash,
+      codeHint: row.codeHint,
+      role: row.role as 'admin' | 'member',
+      maxUses: row.maxUses,
+      usedCount: row.usedCount,
+      expiresAt: row.expiresAt.toISOString(),
+      revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+      note: row.note,
+      createdByUserId: row.createdByUserId,
+      createdAt: row.createdAt.toISOString(),
+    }));
+  }
+
+  async revokeInvitation(
+    workspaceId: string,
+    invitationId: string,
+  ): Promise<StoredInvitation | null> {
+    const [row] = await this.db
+      .update(invitationCodes)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          eq(invitationCodes.workspaceId, workspaceId),
+          eq(invitationCodes.id, invitationId),
+        ),
+      )
+      .returning();
+    if (!row) return null;
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      codeHash: row.codeHash,
+      codeHint: row.codeHint,
+      role: row.role as 'admin' | 'member',
+      maxUses: row.maxUses,
+      usedCount: row.usedCount,
+      expiresAt: row.expiresAt.toISOString(),
+      revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+      note: row.note,
+      createdByUserId: row.createdByUserId,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async redeemInvitation(
+    codeHash: string,
+    userId: string,
+  ): Promise<
+    | { ok: true; membership: WorkspaceMembershipSummary }
+    | { ok: false; status: number; error: string }
+  > {
+    const [inv] = await this.db
+      .select()
+      .from(invitationCodes)
+      .where(eq(invitationCodes.codeHash, codeHash))
+      .limit(1);
+    if (!inv) {
+      return { ok: false, status: 404, error: 'Código de invitación inválido' };
+    }
+    if (inv.revokedAt) {
+      return { ok: false, status: 410, error: 'Este código fue revocado' };
+    }
+    if (inv.expiresAt.getTime() <= Date.now()) {
+      return { ok: false, status: 410, error: 'Este código ha expirado' };
+    }
+    if (inv.usedCount >= inv.maxUses) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'Este código alcanzó el límite máximo de usos',
+      };
+    }
+
+    await this.db
+      .update(invitationCodes)
+      .set({ usedCount: inv.usedCount + 1 })
+      .where(eq(invitationCodes.id, inv.id));
+
+    const membership = await this.ensureMembership({
+      workspaceId: inv.workspaceId,
+      userId,
+      role: inv.role as WorkspaceRole,
+    });
+    return { ok: true, membership };
+  }
+
+  async listProviderKeys(
+    workspaceId: string,
+    requesterUserId: string,
+    requesterRole: WorkspaceRole,
+  ): Promise<StoredProviderKey[]> {
+    const isAdmin = requesterRole === 'owner' || requesterRole === 'admin';
+    const rows = await this.db
+      .select()
+      .from(providerKeys)
+      .where(eq(providerKeys.workspaceId, workspaceId));
+
+    return rows
+      .filter((k) => {
+        if (k.scope === 'personal') return k.ownerUserId === requesterUserId;
+        return isAdmin || k.status === 'active';
+      })
+      .map((r) => ({
+        id: r.id,
+        workspaceId: r.workspaceId,
+        ownerUserId: r.ownerUserId,
+        provider: r.provider as AIProvider,
+        scope: r.scope as 'personal' | 'workspace',
+        storageMode: r.storageMode as 'server_vault' | 'local_keychain',
+        label: r.label,
+        maskedPreview: r.maskedPreview,
+        envelope: (r.envelopeJson as EncryptedEnvelope | null) ?? null,
+        status: r.status as 'active' | 'invalid' | 'revoked',
+        monthlyBudgetUsd: r.monthlyBudgetUsd ? Number(r.monthlyBudgetUsd) : null,
+        lastValidatedAt: r.lastValidatedAt
+          ? r.lastValidatedAt.toISOString()
+          : null,
+        createdAt: r.createdAt.toISOString(),
+      }));
+  }
+
+  async getProviderKeyById(keyId: string): Promise<StoredProviderKey | null> {
+    const [r] = await this.db
+      .select()
+      .from(providerKeys)
+      .where(eq(providerKeys.id, keyId))
+      .limit(1);
+    if (!r) return null;
+    return {
+      id: r.id,
+      workspaceId: r.workspaceId,
+      ownerUserId: r.ownerUserId,
+      provider: r.provider as AIProvider,
+      scope: r.scope as 'personal' | 'workspace',
+      storageMode: r.storageMode as 'server_vault' | 'local_keychain',
+      label: r.label,
+      maskedPreview: r.maskedPreview,
+      envelope: (r.envelopeJson as EncryptedEnvelope | null) ?? null,
+      status: r.status as 'active' | 'invalid' | 'revoked',
+      monthlyBudgetUsd: r.monthlyBudgetUsd ? Number(r.monthlyBudgetUsd) : null,
+      lastValidatedAt: r.lastValidatedAt
+        ? r.lastValidatedAt.toISOString()
+        : null,
+      createdAt: r.createdAt.toISOString(),
+    };
+  }
+
+  async createProviderKey(input: {
+    workspaceId: string;
+    ownerUserId: string | null;
+    provider: StoredProviderKey['provider'];
+    scope: StoredProviderKey['scope'];
+    storageMode: StoredProviderKey['storageMode'];
+    label: string;
+    maskedPreview: string;
+    envelope: StoredProviderKey['envelope'];
+    monthlyBudgetUsd?: number;
+  }): Promise<StoredProviderKey> {
+    const [r] = await this.db
+      .insert(providerKeys)
+      .values({
+        workspaceId: input.workspaceId,
+        ownerUserId: input.ownerUserId,
+        provider: input.provider,
+        scope: input.scope,
+        storageMode: input.storageMode,
+        label: input.label,
+        maskedPreview: input.maskedPreview,
+        envelopeJson: input.envelope,
+        monthlyBudgetUsd:
+          input.monthlyBudgetUsd !== undefined
+            ? String(input.monthlyBudgetUsd)
+            : null,
+      })
+      .returning();
+    if (!r) throw new Error('Failed to create provider key');
+    return {
+      id: r.id,
+      workspaceId: r.workspaceId,
+      ownerUserId: r.ownerUserId,
+      provider: r.provider as AIProvider,
+      scope: r.scope as 'personal' | 'workspace',
+      storageMode: r.storageMode as 'server_vault' | 'local_keychain',
+      label: r.label,
+      maskedPreview: r.maskedPreview,
+      envelope: (r.envelopeJson as EncryptedEnvelope | null) ?? null,
+      status: r.status as 'active' | 'invalid' | 'revoked',
+      monthlyBudgetUsd: r.monthlyBudgetUsd ? Number(r.monthlyBudgetUsd) : null,
+      lastValidatedAt: r.lastValidatedAt
+        ? r.lastValidatedAt.toISOString()
+        : null,
+      createdAt: r.createdAt.toISOString(),
+    };
+  }
+
+  async updateProviderKeyValidation(
+    keyId: string,
+    status: 'active' | 'invalid',
+  ): Promise<StoredProviderKey | null> {
+    const [r] = await this.db
+      .update(providerKeys)
+      .set({ status, lastValidatedAt: new Date() })
+      .where(eq(providerKeys.id, keyId))
+      .returning();
+    if (!r) return null;
+    return this.getProviderKeyById(r.id);
+  }
+
+  async deleteProviderKey(keyId: string): Promise<void> {
+    await this.db.delete(providerKeys).where(eq(providerKeys.id, keyId));
+  }
+
+  async getActiveContext(workspaceId: string): Promise<ContextSnapshot> {
+    const [row] = await this.db
+      .select()
+      .from(contextVersions)
+      .where(
+        and(
+          eq(contextVersions.workspaceId, workspaceId),
+          eq(contextVersions.isActive, true),
+        ),
+      )
+      .limit(1);
+
+    if (!row) return this.fallbackContext;
+    return {
+      contextVersionId: row.contextVersionId,
+      commitSha: row.commitSha,
+      rawContent: row.rawContent,
+      updatedAt: row.createdAt.toISOString(),
+      isActive: row.isActive,
+      protectedPaths: [...PROTECTED_PATH_PATTERNS],
+    };
+  }
+
+  async listConversations(
+    workspaceId: string,
+    userId: string,
+  ): Promise<ConversationSummary[]> {
+    const rows = await this.db
+      .select()
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.workspaceId, workspaceId),
+          eq(conversations.userId, userId),
+        ),
+      );
+    return rows.map((r) => ({
+      id: r.id,
+      workspaceId: r.workspaceId,
+      title: r.title,
+      provider: r.provider as AIProvider,
+      modelId: r.modelId,
+      contextVersionId: r.contextVersionId,
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+  }
+
+  async upsertConversation(input: {
+    id?: string;
+    workspaceId: string;
+    userId: string;
+    title: string;
+    provider: AIProvider;
+    modelId: string;
+    contextVersionId: string;
+  }): Promise<ConversationSummary> {
+    const [row] = await this.db
+      .insert(conversations)
+      .values({
+        workspaceId: input.workspaceId,
+        userId: input.userId,
+        title: input.title,
+        provider: input.provider,
+        modelId: input.modelId,
+        contextVersionId: input.contextVersionId,
+      })
+      .returning();
+    if (!row) throw new Error('Failed to upsert conversation');
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      title: row.title,
+      provider: row.provider as AIProvider,
+      modelId: row.modelId,
+      contextVersionId: row.contextVersionId,
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async listKanbanTasks(workspaceId: string): Promise<KanbanTask[]> {
+    const rows = await this.db
+      .select()
+      .from(kanbanTasks)
+      .where(eq(kanbanTasks.workspaceId, workspaceId));
+    return rows.map((r) => ({
+      id: r.id,
+      workspaceId: r.workspaceId,
+      title: r.title,
+      description: r.description,
+      column: r.column as KanbanTask['column'],
+      priority: r.priority as KanbanTask['priority'],
+      assigneeUserId: r.assigneeUserId,
+      labels: r.labels,
+      dueDate: r.dueDate,
+      changesetId: r.changesetId,
+      researchEntryId: r.researchEntryId,
+      googleCalendarEventId: r.googleCalendarEventId,
+      createdByUserId: r.createdByUserId,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+  }
+
+  async createKanbanTask(input: {
+    workspaceId: string;
+    title: string;
+    description: string;
+    column: KanbanTask['column'];
+    priority: KanbanTask['priority'];
+    assigneeUserId: string | null;
+    labels: string[];
+    dueDate: string | null;
+    changesetId: string | null;
+    researchEntryId: string | null;
+    createdByUserId: string;
+  }): Promise<KanbanTask> {
+    const [r] = await this.db
+      .insert(kanbanTasks)
+      .values(input)
+      .returning();
+    if (!r) throw new Error('Failed to create task');
+    return {
+      id: r.id,
+      workspaceId: r.workspaceId,
+      title: r.title,
+      description: r.description,
+      column: r.column as KanbanTask['column'],
+      priority: r.priority as KanbanTask['priority'],
+      assigneeUserId: r.assigneeUserId,
+      labels: r.labels,
+      dueDate: r.dueDate,
+      changesetId: r.changesetId,
+      researchEntryId: r.researchEntryId,
+      googleCalendarEventId: r.googleCalendarEventId,
+      createdByUserId: r.createdByUserId,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    };
+  }
+
+  async updateKanbanTask(
+    workspaceId: string,
+    taskId: string,
+    patch: Partial<
+      Pick<
+        KanbanTask,
+        | 'title'
+        | 'description'
+        | 'column'
+        | 'priority'
+        | 'assigneeUserId'
+        | 'labels'
+        | 'dueDate'
+        | 'changesetId'
+        | 'researchEntryId'
+      >
+    >,
+  ): Promise<KanbanTask | null> {
+    const [r] = await this.db
+      .update(kanbanTasks)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(
+        and(eq(kanbanTasks.workspaceId, workspaceId), eq(kanbanTasks.id, taskId)),
+      )
+      .returning();
+    if (!r) return null;
+    return {
+      id: r.id,
+      workspaceId: r.workspaceId,
+      title: r.title,
+      description: r.description,
+      column: r.column as KanbanTask['column'],
+      priority: r.priority as KanbanTask['priority'],
+      assigneeUserId: r.assigneeUserId,
+      labels: r.labels,
+      dueDate: r.dueDate,
+      changesetId: r.changesetId,
+      researchEntryId: r.researchEntryId,
+      googleCalendarEventId: r.googleCalendarEventId,
+      createdByUserId: r.createdByUserId,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    };
+  }
+
+  async deleteKanbanTask(workspaceId: string, taskId: string): Promise<boolean> {
+    const rows = await this.db
+      .delete(kanbanTasks)
+      .where(
+        and(eq(kanbanTasks.workspaceId, workspaceId), eq(kanbanTasks.id, taskId)),
+      )
+      .returning({ id: kanbanTasks.id });
+    return rows.length > 0;
+  }
+}

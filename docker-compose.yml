@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: quetzalcoatl-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: quetzalcoatl
+      POSTGRES_PASSWORD: quetzalcoatl_dev_password
+      POSTGRES_DB: quetzalcoatl
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./packages/db/drizzle/0000_initial.sql:/docker-entrypoint-initdb.d/0000_initial.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quetzalcoatl -d quetzalcoatl"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: quetzalcoatl-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: postgresql://quetzalcoatl:quetzalcoatl_dev_password@postgres:5432/quetzalcoatl
+      ALLOW_DEV_AUTH: "false"
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in environment}
+      QUETZALCOATL_KMS_MASTER_KEY: ${QUETZALCOATL_KMS_MASTER_KEY:?Set 64-hex KMS key in environment}
+    ports:
+      - "3001:3001"
+
+volumes:
+  pgdata:

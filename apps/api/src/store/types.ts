@@ -1,0 +1,189 @@
+import type {
+  AIProvider,
+  AuthProvider,
+  AuthUser,
+  ByokScope,
+  ByokStorageMode,
+  ContextSnapshot,
+  ConversationSummary,
+  InvitationSummary,
+  KanbanTask,
+  MaskedProviderKey,
+  WorkspaceMember,
+  WorkspaceMembershipSummary,
+  WorkspaceRole,
+} from '@quetzalcoatl/contracts';
+import type { EncryptedEnvelope } from '@quetzalcoatl/crypto';
+
+export interface StoredWorkspace {
+  id: string;
+  name: string;
+  slug: string;
+  allowedProviders: AIProvider[];
+  createdAt: string;
+}
+
+export interface StoredSession {
+  id: string;
+  userId: string;
+  refreshTokenHash: string;
+  expiresAt: string;
+  revokedAt: string | null;
+}
+
+export interface StoredInvitation extends InvitationSummary {
+  codeHash: string;
+}
+
+export interface StoredProviderKey extends MaskedProviderKey {
+  envelope: EncryptedEnvelope | null;
+}
+
+export interface PkcePendingState {
+  state: string;
+  provider: AuthProvider;
+  codeChallenge: string | null;
+  redirectUri: string;
+  email?: string;
+  createdAt: number;
+}
+
+export interface DataStore {
+  readonly mode: 'memory' | 'postgres';
+  getDefaultWorkspace(): Promise<StoredWorkspace>;
+  getWorkspace(workspaceId: string): Promise<StoredWorkspace | null>;
+
+  findOrCreateUserByIdentity(input: {
+    provider: AuthProvider;
+    providerSubject: string;
+    email: string;
+    displayName: string;
+    avatarUrl?: string | null;
+  }): Promise<AuthUser>;
+  getUserById(userId: string): Promise<AuthUser | null>;
+
+  createSession(input: {
+    userId: string;
+    refreshTokenHash: string;
+    expiresAt: string;
+  }): Promise<StoredSession>;
+  findSessionByRefreshHash(refreshTokenHash: string): Promise<StoredSession | null>;
+  isSessionActive(sessionId: string): Promise<boolean>;
+  revokeSession(sessionId: string): Promise<void>;
+  revokeAllUserSessions(userId: string): Promise<void>;
+
+  ensureMembership(input: {
+    workspaceId: string;
+    userId: string;
+    role: WorkspaceRole;
+  }): Promise<WorkspaceMembershipSummary>;
+  getActiveMembership(
+    workspaceId: string,
+    userId: string,
+  ): Promise<WorkspaceMembershipSummary | null>;
+  listUserMemberships(userId: string): Promise<WorkspaceMembershipSummary[]>;
+  listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]>;
+  revokeMember(
+    workspaceId: string,
+    targetUserId: string,
+  ): Promise<{ ok: boolean; reason?: string }>;
+
+  savePkceState(entry: PkcePendingState): Promise<void>;
+  consumePkceState(state: string): Promise<PkcePendingState | null>;
+
+  createInvitation(input: {
+    workspaceId: string;
+    codeHash: string;
+    codeHint: string;
+    role: 'admin' | 'member';
+    maxUses: number;
+    expiresAt: string;
+    note?: string;
+    createdByUserId: string;
+  }): Promise<StoredInvitation>;
+  listInvitations(workspaceId: string): Promise<StoredInvitation[]>;
+  revokeInvitation(
+    workspaceId: string,
+    invitationId: string,
+  ): Promise<StoredInvitation | null>;
+  redeemInvitation(
+    codeHash: string,
+    userId: string,
+  ): Promise<
+    | { ok: true; membership: WorkspaceMembershipSummary }
+    | { ok: false; status: number; error: string }
+  >;
+
+  listProviderKeys(
+    workspaceId: string,
+    requesterUserId: string,
+    requesterRole: WorkspaceRole,
+  ): Promise<StoredProviderKey[]>;
+  getProviderKeyById(keyId: string): Promise<StoredProviderKey | null>;
+  createProviderKey(input: {
+    workspaceId: string;
+    ownerUserId: string | null;
+    provider: AIProvider;
+    scope: ByokScope;
+    storageMode: ByokStorageMode;
+    label: string;
+    maskedPreview: string;
+    envelope: EncryptedEnvelope | null;
+    monthlyBudgetUsd?: number;
+  }): Promise<StoredProviderKey>;
+  updateProviderKeyValidation(
+    keyId: string,
+    status: 'active' | 'invalid',
+  ): Promise<StoredProviderKey | null>;
+  deleteProviderKey(keyId: string): Promise<void>;
+
+  getActiveContext(workspaceId: string): Promise<ContextSnapshot>;
+
+  listConversations(
+    workspaceId: string,
+    userId: string,
+  ): Promise<ConversationSummary[]>;
+  upsertConversation(input: {
+    id?: string;
+    workspaceId: string;
+    userId: string;
+    title: string;
+    provider: AIProvider;
+    modelId: string;
+    contextVersionId: string;
+  }): Promise<ConversationSummary>;
+
+  listKanbanTasks(workspaceId: string): Promise<KanbanTask[]>;
+  createKanbanTask(input: {
+    workspaceId: string;
+    title: string;
+    description: string;
+    column: KanbanTask['column'];
+    priority: KanbanTask['priority'];
+    assigneeUserId: string | null;
+    labels: string[];
+    dueDate: string | null;
+    changesetId: string | null;
+    researchEntryId: string | null;
+    createdByUserId: string;
+  }): Promise<KanbanTask>;
+  updateKanbanTask(
+    workspaceId: string,
+    taskId: string,
+    patch: Partial<
+      Pick<
+        KanbanTask,
+        | 'title'
+        | 'description'
+        | 'column'
+        | 'priority'
+        | 'assigneeUserId'
+        | 'labels'
+        | 'dueDate'
+        | 'changesetId'
+        | 'researchEntryId'
+      >
+    >,
+  ): Promise<KanbanTask | null>;
+  deleteKanbanTask(workspaceId: string, taskId: string): Promise<boolean>;
+}
