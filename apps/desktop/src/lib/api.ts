@@ -6,10 +6,14 @@ import type {
   AuthSessionResponse,
   ByokScope,
   ByokStorageMode,
+  CalendarSkillStatus,
+  CalendarSyncResult,
   ChangeSetFileEntry,
   ChangeSetRecord,
   CheckRunSummary,
+  ContextChunkMatch,
   ContextSnapshot,
+  ContextSourceType,
   CreateInvitationResponse,
   DecisionImpact,
   DecisionRecord,
@@ -24,6 +28,8 @@ import type {
   PromptHistoryEntry,
   PromptTargetAi,
   PromptTaskType,
+  ResearchEntry,
+  ResearchKind,
   WorkspaceMember,
   WorkspaceMetrics,
   WorkspaceRole,
@@ -590,6 +596,129 @@ export const api = {
     }>(
       `/api/changesets/${changesetId}/reject`,
       { method: 'POST', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  searchContext(
+    workspaceId: string,
+    token: string,
+    payload: {
+      query: string;
+      topK?: number;
+      sourceTypes?: ContextSourceType[];
+    },
+  ) {
+    return apiFetch<{
+      workspaceId: string;
+      contextVersionId: string;
+      matches: ContextChunkMatch[];
+    }>(
+      `/api/workspaces/${workspaceId}/context/search`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  reindexContext(workspaceId: string, token: string) {
+    return apiFetch<{ queued: boolean; chunkCount?: number; jobId?: string | null }>(
+      `/api/workspaces/${workspaceId}/context/reindex`,
+      { method: 'POST' },
+      token,
+    );
+  },
+
+  listResearch(
+    workspaceId: string,
+    token: string,
+    filter?: { kind?: ResearchKind; q?: string },
+  ) {
+    const params = new URLSearchParams();
+    if (filter?.kind) params.set('kind', filter.kind);
+    if (filter?.q) params.set('q', filter.q);
+    const qs = params.toString();
+    return apiFetch<{ entries: ResearchEntry[] }>(
+      `/api/workspaces/${workspaceId}/research${qs ? `?${qs}` : ''}`,
+      {},
+      token,
+    );
+  },
+
+  createResearch(
+    workspaceId: string,
+    token: string,
+    payload: {
+      kind: ResearchKind;
+      title: string;
+      contentMarkdown: string;
+      linkedChangesetId?: string | null;
+      linkedDecisionCode?: string | null;
+      tags: string[];
+    },
+  ) {
+    return apiFetch<{ entry: ResearchEntry }>(
+      `/api/workspaces/${workspaceId}/research`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  updateResearch(
+    workspaceId: string,
+    entryId: string,
+    token: string,
+    patch: Partial<{
+      kind: ResearchKind;
+      title: string;
+      contentMarkdown: string;
+      linkedChangesetId: string | null;
+      linkedDecisionCode: string | null;
+      tags: string[];
+    }>,
+  ) {
+    return apiFetch<{ entry: ResearchEntry }>(
+      `/api/workspaces/${workspaceId}/research/${entryId}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+      token,
+    );
+  },
+
+  deleteResearch(workspaceId: string, entryId: string, token: string) {
+    return apiFetch<{ ok: boolean }>(
+      `/api/workspaces/${workspaceId}/research/${entryId}`,
+      { method: 'DELETE' },
+      token,
+    );
+  },
+
+  getCalendarSkill(workspaceId: string, token: string) {
+    return apiFetch<{ skill: CalendarSkillStatus }>(
+      `/api/workspaces/${workspaceId}/calendar/skill`,
+      {},
+      token,
+    );
+  },
+
+  updateCalendarSkill(
+    workspaceId: string,
+    token: string,
+    payload: {
+      enabled: boolean;
+      calendarId?: string;
+      accessToken?: string;
+    },
+  ) {
+    return apiFetch<{ skill: CalendarSkillStatus }>(
+      `/api/workspaces/${workspaceId}/calendar/skill`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  syncCalendar(workspaceId: string, token: string, taskId?: string) {
+    return apiFetch<{ queued: boolean } & Partial<CalendarSyncResult>>(
+      `/api/workspaces/${workspaceId}/calendar/sync`,
+      { method: 'POST', body: JSON.stringify({ taskId }) },
       token,
     );
   },

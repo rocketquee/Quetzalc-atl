@@ -24,6 +24,7 @@ import type {
   KanbanTask,
   MaskedProviderKey,
   PromptHistoryEntry,
+  ResearchEntry,
   WorkspaceMember,
   WorkspaceMetrics,
   WorkspaceRole,
@@ -104,6 +105,7 @@ export function App() {
   const [warnings, setWarnings] = useState<WorkspaceWarning[]>([]);
   const [decisions, setDecisions] = useState<DecisionRecord[]>([]);
   const [promptHistory, setPromptHistory] = useState<PromptHistoryEntry[]>([]);
+  const [researchEntries, setResearchEntries] = useState<ResearchEntry[]>([]);
   const [changesets, setChangesets] = useState<ChangeSetRecord[]>([]);
   const [selectedChangeSetId, setSelectedChangeSetId] = useState<string | null>(
     null,
@@ -159,6 +161,7 @@ export function App() {
       govRes,
       promptsRes,
       csRes,
+      resRes,
     ] = await Promise.all([
       api.getActiveContext(workspaceId, session.accessToken),
       api.listKeys(workspaceId, session.accessToken),
@@ -168,6 +171,7 @@ export function App() {
       api.getGovernance(workspaceId, session.accessToken),
       api.listPrompts(workspaceId, session.accessToken),
       api.listChangeSets(workspaceId, session.accessToken),
+      api.listResearch(workspaceId, session.accessToken),
     ]);
     setContext(ctxRes.context);
     setKeys(keysRes.keys);
@@ -178,6 +182,7 @@ export function App() {
     setDecisions(govRes.decisions);
     setPromptHistory(promptsRes.prompts);
     setChangesets(csRes.changesets);
+    setResearchEntries(resRes.entries);
     setSelectedChangeSetId((prev) =>
       prev && csRes.changesets.some((c) => c.id === prev)
         ? prev
@@ -572,8 +577,26 @@ export function App() {
               onDraftConsumed={() => setDraftPrompt(null)}
             />
           )}
-          {activeNav === 'research' && <ResearchModule />}
-          {activeNav === 'calendar' && <CalendarModule tasks={tasks} />}
+          {activeNav === 'research' && (
+            <ResearchModule
+              workspaceId={workspaceId}
+              token={session.accessToken}
+              role={role}
+              currentUserId={session.user.id}
+              entries={researchEntries}
+              changesets={changesets}
+              decisions={decisions}
+              onRefresh={loadWorkspaceData}
+            />
+          )}
+          {activeNav === 'calendar' && (
+            <CalendarModule
+              workspaceId={workspaceId}
+              token={session.accessToken}
+              tasks={tasks}
+              onRefresh={loadWorkspaceData}
+            />
+          )}
           {activeNav === 'byok' && (
             <ByokModule
               workspaceId={workspaceId}

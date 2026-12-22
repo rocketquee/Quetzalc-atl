@@ -3,10 +3,12 @@ import {
   Check,
   Copy,
   History,
+  Search,
   Send,
   Sparkles,
 } from 'lucide-react';
 import type {
+  ContextChunkMatch,
   DecisionRecord,
   KanbanTask,
   PromptAttachment,
@@ -74,6 +76,25 @@ export function PromptStudioModule({
   const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [semanticQuery, setSemanticQuery] = useState('');
+  const [semanticHits, setSemanticHits] = useState<ContextChunkMatch[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  async function handleSemanticSearch() {
+    if (semanticQuery.trim().length < 2) return;
+    setSearching(true);
+    try {
+      const res = await api.searchContext(workspaceId, token, {
+        query: semanticQuery.trim(),
+        topK: 4,
+      });
+      setSemanticHits(res.matches);
+    } catch {
+      setSemanticHits([]);
+    } finally {
+      setSearching(false);
+    }
+  }
 
   const availableChips: PromptAttachment[] = [
     ...KEY_FILES.map((f) => ({ kind: 'file' as const, ref: f, label: f })),
@@ -220,6 +241,66 @@ export function PromptStudioModule({
                     </button>
                   );
                 })}
+              </div>
+
+              <div className="mt-2 space-y-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] p-2.5">
+                <div className="flex items-center gap-1.5">
+                  <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
+                  <input
+                    type="text"
+                    value={semanticQuery}
+                    onChange={(e) => setSemanticQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleSemanticSearch();
+                      }
+                    }}
+                    placeholder="Buscar fragmentos semánticos (pgvector)…"
+                    className="min-w-0 flex-1 bg-transparent text-[11px] text-[var(--text-primary)] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSemanticSearch()}
+                    disabled={searching}
+                    className="shrink-0 rounded border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
+                  >
+                    {searching ? '…' : 'Buscar'}
+                  </button>
+                </div>
+                {semanticHits.length > 0 && (
+                  <div className="space-y-1">
+                    {semanticHits.map((hit) => {
+                      const chip: PromptAttachment = {
+                        kind: hit.sourceType === 'context' ? 'file' : 'research',
+                        ref: hit.sourcePath,
+                        label: `${hit.sourcePath}#${hit.chunkIndex}`,
+                      };
+                      const attached = selectedAttachments.some(
+                        (a) => a.ref === chip.ref && a.label === chip.label,
+                      );
+                      return (
+                        <button
+                          key={hit.id}
+                          type="button"
+                          onClick={() => toggleAttachment(chip)}
+                          className={`flex w-full items-center justify-between gap-2 rounded border px-2 py-1 text-left text-[10px] ${
+                            attached
+                              ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                              : 'border-[var(--border-default)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <span className="truncate font-mono">
+                            @{hit.sourcePath} — {hit.content.slice(0, 64)}
+                          </span>
+                          <span className="shrink-0 font-mono tabular-nums">
+                            {Math.round(Math.max(0, hit.score) * 100)}%
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 

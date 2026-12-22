@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { AIProvider } from '@quetzalcoatl/contracts';
+import { Search } from 'lucide-react';
+import type { AIProvider, ContextChunkMatch } from '@quetzalcoatl/contracts';
 import {
   ActivityHeader,
   ChangeSetReviewCard,
@@ -62,6 +63,33 @@ export function ChatModule({
   }, [draftPrompt, onDraftConsumed]);
   const [traceExpanded, setTraceExpanded] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [citeQuery, setCiteQuery] = useState('');
+  const [citeMatches, setCiteMatches] = useState<ContextChunkMatch[]>([]);
+  const [citing, setCiting] = useState(false);
+
+  async function handleSearchCitations() {
+    if (citeQuery.trim().length < 2) return;
+    setCiting(true);
+    try {
+      const res = await api.searchContext(workspaceId, token, {
+        query: citeQuery.trim(),
+        topK: 3,
+      });
+      setCiteMatches(res.matches);
+    } catch {
+      setCiteMatches([]);
+    } finally {
+      setCiting(false);
+    }
+  }
+
+  function insertCitation(match: ContextChunkMatch) {
+    const snippet = match.content.replace(/\s+/g, ' ').slice(0, 140);
+    const citation = `@${match.sourcePath} ("${snippet}")`;
+    setInput((prev) => (prev.trim() ? `${prev.trim()}\n${citation}` : citation));
+    setCiteMatches([]);
+    setCiteQuery('');
+  }
 
   const traceSteps: LiveExecutionStep[] = [
     {
@@ -199,7 +227,45 @@ export function ChatModule({
       </div>
 
       <div className="shrink-0 border-t border-[var(--border-default)] bg-[var(--surface-subtle)] px-6 py-3">
-        <div className="mx-auto max-w-3xl">
+        <div className="mx-auto max-w-3xl space-y-2">
+          <div className="flex items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1">
+            <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
+            <input
+              type="text"
+              value={citeQuery}
+              onChange={(e) => setCiteQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleSearchCitations();
+                }
+              }}
+              placeholder="Citas @ (pgvector): busca reglas en CONTEXT.md, ADRs o investigaciones…"
+              className="min-w-0 flex-1 bg-transparent text-[11px] text-[var(--text-primary)] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => void handleSearchCitations()}
+              disabled={citing}
+              className="shrink-0 rounded border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+            >
+              {citing ? '…' : 'Citar @'}
+            </button>
+          </div>
+          {citeMatches.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {citeMatches.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => insertCitation(m)}
+                  className="max-w-full truncate rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[10px] text-[var(--accent-primary)]"
+                >
+                  + @{m.sourcePath} ({Math.round(Math.max(0, m.score) * 100)}%)
+                </button>
+              ))}
+            </div>
+          )}
           <UnifiedComposer
             value={input}
             onChange={setInput}

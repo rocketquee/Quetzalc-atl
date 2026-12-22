@@ -1,8 +1,17 @@
-import { Calendar, Download, ExternalLink } from 'lucide-react';
-import type { KanbanTask } from '@quetzalcoatl/contracts';
+import { useCallback, useEffect, useState } from 'react';
+import { Calendar, Download, RefreshCw } from 'lucide-react';
+import {
+  GOOGLE_CALENDAR_MIN_SCOPE,
+  type CalendarSkillStatus,
+  type KanbanTask,
+} from '@quetzalcoatl/contracts';
+import { api } from '../lib/api.ts';
 
 interface Props {
+  workspaceId: string;
+  token: string;
   tasks: KanbanTask[];
+  onRefresh: () => Promise<void>;
 }
 
 function downloadIcs(tasks: KanbanTask[]) {
@@ -38,7 +47,71 @@ function downloadIcs(tasks: KanbanTask[]) {
   URL.revokeObjectURL(url);
 }
 
-export function CalendarModule({ tasks }: Props) {
+export function CalendarModule({ workspaceId, token, tasks, onRefresh }: Props) {
+  const [skill, setSkill] = useState<CalendarSkillStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadSkill = useCallback(async () => {
+    try {
+      const res = await api.getCalendarSkill(workspaceId, token);
+      setSkill(res.skill);
+    } catch {
+      // keep default state gracefully
+    }
+  }, [workspaceId, token]);
+
+  useEffect(() => {
+    void loadSkill();
+  }, [loadSkill]);
+
+  async function handleToggleSkill() {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    const nextEnabled = !(skill?.enabled ?? false);
+    try {
+      const res = await api.updateCalendarSkill(workspaceId, token, {
+        enabled: nextEnabled,
+      });
+      setSkill(res.skill);
+      setMessage(
+        nextEnabled
+          ? 'Skill Google Calendar habilitado (scope mínimo calendar.events).'
+          : 'Skill desactivado. La exportación .ics sigue funcionando.',
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'No se pudo actualizar el skill.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSyncNow() {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await api.syncCalendar(workspaceId, token);
+      await loadSkill();
+      await onRefresh();
+      if (res.queued) {
+        setMessage('Sincronización encolada en pg-boss (calendar-sync).');
+      } else if (res.skippedReason === 'missing_oauth_token') {
+        setMessage('Conecta el token OAuth incremental de calendar.events para sincronizar.');
+      } else {
+        setMessage(`Sincronización completada (${res.syncedCount ?? 0} tarea(s)).`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error sincronizando calendario.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const scheduled = tasks
     .filter((t) => t.dueDate)
     .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''));
@@ -87,6 +160,7 @@ export function CalendarModule({ tasks }: Props) {
                       </div>
                       <div className="text-[11px] text-[var(--text-secondary)]">
                         {task.column} · prioridad {task.priority}
+                        {task.googleCalendarEventId ? ' · synced' : ''}
                       </div>
                     </div>
                   </div>
@@ -98,26 +172,64 @@ export function CalendarModule({ tasks }: Props) {
             )}
           </div>
 
-          <aside className="space-y-2.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)] p-4">
-            <div className="flex items-center justify-between">
+          <aside className="space-y-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)] p-4">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-semibold text-[var(--text-primary)]">
                 Skill Google Calendar
               </h3>
-              <span className="rounded-full border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
-                Fase 3
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                  skill?.enabled
+                    ? 'border-[var(--status-pass-border)] bg-[var(--status-pass-bg)] text-[var(--status-pass)]'
+                    : 'border-[var(--border-default)] bg-[var(--surface-canvas)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {skill?.enabled ? 'Activo' : 'Desactivado'}
               </span>
             </div>
             <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-              Conector opcional con scope mínimo{' '}
+              Conector opcional (off por defecto) con scope mínimo{' '}
               <code className="rounded border border-[var(--border-default)] bg-[var(--surface-canvas)] px-1 py-0.5 text-[10px]">
-                calendar.events
+                {GOOGLE_CALENDAR_MIN_SCOPE.split('/').pop()}
               </code>{' '}
-              para sincronizar hitos y recordatorios del equipo.
+              vía <code className="font-mono">pg-boss</code> (<code className="font-mono">calendar-sync</code>).
             </p>
-            <div className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)]">
-              <ExternalLink className="h-3 w-3" />
-              OAuth incremental listo en diseño
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleToggleSkill()}
+                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] disabled:opacity-50"
+              >
+                {skill?.enabled ? 'Desactivar skill' : 'Activar skill opcional'}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !skill?.enabled}
+                onClick={() => void handleSyncNow()}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--button-primary-bg)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--button-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3 w-3 ${busy ? 'animate-spin' : ''}`} />
+                Sincronizar ahora
+              </button>
             </div>
+
+            {message && (
+              <div className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-[10.5px] text-[var(--text-primary)]">
+                {message}
+              </div>
+            )}
+            {error && (
+              <div className="rounded-lg border border-[var(--status-fail-border)] bg-[var(--status-fail-bg)] px-2.5 py-1.5 text-[10.5px] text-[var(--status-fail)]">
+                {error}
+              </div>
+            )}
+            {skill?.lastSyncedAt && (
+              <div className="font-mono text-[10px] text-[var(--text-secondary)]">
+                Última sync: {new Date(skill.lastSyncedAt).toLocaleString('es-MX')}
+              </div>
+            )}
           </aside>
         </div>
       </div>

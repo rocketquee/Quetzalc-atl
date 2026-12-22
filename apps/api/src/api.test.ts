@@ -513,10 +513,13 @@ describe('@quetzalcoatl/api integration', () => {
       headers: { authorization: `Bearer ${ownerToken}` },
     });
     expect(reindexOwner.statusCode).toBe(200);
-    expect(reindexOwner.json()).toEqual({
+    expect(reindexOwner.json()).toMatchObject({
       queued: false,
-      reason: 'pg-boss no activo (modo memoria)',
+      mode: 'inline',
+      workspaceId: 'ws-quetzalcoatl-main',
+      contextVersionId: 'v0.2.0-phase1',
     });
+    expect(reindexOwner.json().chunkCount).toBeGreaterThan(0);
 
     // Owner generates invitation code QTZ-XXXX-XXXX
     const invRes = await app.inject({

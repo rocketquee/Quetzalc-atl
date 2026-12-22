@@ -6,3 +6,4 @@ export * from './kanban.js';
 export * from './security.js';
 export * from './governance.js';
 export * from './changesets.js';
+export * from './knowledge.js';

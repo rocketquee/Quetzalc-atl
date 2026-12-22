@@ -1,5 +1,6 @@
 import { and, desc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import {
+  GOOGLE_CALENDAR_MIN_SCOPE,
   PROTECTED_PATH_PATTERNS,
   type AIProvider,
   type ApprovalAction,
@@ -11,7 +12,9 @@ import {
   type ChangeSetFileEntry,
   type ChangeSetRecord,
   type ChangeSetStatus,
+  type ContextChunkMatch,
   type ContextSnapshot,
+  type ContextSourceType,
   type ConversationSummary,
   type DecisionImpact,
   type DecisionRecord,
@@ -21,6 +24,8 @@ import {
   type PromptHistoryEntry,
   type PromptTargetAi,
   type PromptTaskType,
+  type ResearchEntry,
+  type ResearchKind,
   type SemanticAuditOutput,
   type WarningCategory,
   type WarningSeverity,
@@ -34,7 +39,9 @@ import {
   approvalEvents,
   auditReports,
   authIdentities,
+  calendarIntegrations,
   changesets,
+  contextChunks,
   contextVersions,
   conversations,
   createDb,
@@ -44,6 +51,7 @@ import {
   oauthPkceStates,
   promptHistory,
   providerKeys,
+  researchEntries,
   sessions,
   users,
   warnings,
@@ -56,6 +64,8 @@ import { loadLocalContextSnapshot } from './context-loader.js';
 import type {
   DataStore,
   PkcePendingState,
+  StoredCalendarIntegration,
+  StoredContextChunk,
   StoredInvitation,
   StoredProviderKey,
   StoredSession,
@@ -129,6 +139,28 @@ export class PostgresDataStore implements DataStore {
       .where(eq(workspaces.id, workspaceId))
       .limit(1);
     if (!row) return null;
+    return {
+      id: row.id,
+      name: row.name,
+      slug: row.slug,
+      allowedProviders: row.allowedProviders as AIProvider[],
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async createWorkspace(input: {
+    name: string;
+    slug: string;
+  }): Promise<StoredWorkspace> {
+    const [row] = await this.db
+      .insert(workspaces)
+      .values({
+        name: input.name,
+        slug: input.slug,
+        allowedProviders: ['openai', 'gemini', 'anthropic', 'groq', 'openrouter'],
+      })
+      .returning();
+    if (!row) throw new Error('Failed to create workspace');
     return {
       id: row.id,
       name: row.name,
@@ -927,6 +959,7 @@ export class PostgresDataStore implements DataStore {
         | 'dueDate'
         | 'changesetId'
         | 'researchEntryId'
+        | 'googleCalendarEventId'
       >
     >,
   ): Promise<KanbanTask | null> {
@@ -1436,5 +1469,372 @@ export class PostgresDataStore implements DataStore {
       .onConflictDoNothing()
       .returning({ deliveryId: webhookDeliveries.deliveryId });
     return inserted.length > 0;
+  }
+
+  private inferSourceType(sourcePath: string): ContextSourceType {
+    if (sourcePath.startsWith('adr/')) return 'adr';
+    if (sourcePath.startsWith('research/')) return 'research';
+    return 'context';
+  }
+
+  private mapResearchEntry(
+    row: typeof researchEntries.$inferSelect,
+  ): ResearchEntry {
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      authorUserId: row.authorUserId,
+      kind: row.kind as ResearchKind,
+      title: row.title,
+      contentMarkdown: row.contentMarkdown,
+      linkedChangesetId: row.linkedChangesetRef ?? row.linkedChangesetId ?? null,
+      linkedDecisionCode: row.linkedDecisionCode ?? null,
+      tags: row.tags,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private mapCalendarIntegration(
+    row: typeof calendarIntegrations.$inferSelect,
+  ): StoredCalendarIntegration {
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      userId: row.userId,
+      enabled: row.enabled,
+      calendarId: row.calendarId,
+      scope: row.scope,
+      encryptedToken: (row.encryptedTokenJson as EncryptedEnvelope | null) ?? null,
+      lastSyncedAt: row.lastSyncedAt ? row.lastSyncedAt.toISOString() : null,
+      lastSyncStatus: row.lastSyncStatus as 'idle' | 'synced' | 'error',
+      lastSyncError: row.lastSyncError,
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async replaceContextChunks(
+    workspaceId: string,
+    contextVersionId: string,
+    chunks: Array<Omit<StoredContextChunk, 'id'>>,
+  ): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      let [versionRow] = await tx
+        .select()
+        .from(contextVersions)
+        .where(
+          and(
+            eq(contextVersions.workspaceId, workspaceId),
+            eq(contextVersions.contextVersionId, contextVersionId),
+          ),
+        )
+        .limit(1);
+
+      if (!versionRow) {
+        const [created] = await tx
+          .insert(contextVersions)
+          .values({
+            workspaceId,
+            contextVersionId,
+            rawContent: this.fallbackContext.rawContent,
+            isActive: true,
+          })
+          .returning();
+        versionRow = created;
+      }
+      if (!versionRow) {
+        throw new Error('Failed to resolve active context_versions row');
+      }
+
+      await tx
+        .delete(contextChunks)
+        .where(eq(contextChunks.workspaceId, workspaceId));
+
+      if (chunks.length > 0) {
+        await tx.insert(contextChunks).values(
+          chunks.map((chunk) => ({
+            workspaceId,
+            contextVersionId: versionRow.id,
+            sourcePath: chunk.sourcePath,
+            chunkIndex: chunk.chunkIndex,
+            content: chunk.content,
+            embedding: chunk.embedding,
+          })),
+        );
+      }
+    });
+  }
+
+  async searchContextChunks(
+    workspaceId: string,
+    queryEmbedding: number[],
+    topK: number,
+    sourceTypes?: ContextSourceType[],
+  ): Promise<ContextChunkMatch[]> {
+    const vectorLiteral = `[${queryEmbedding.join(',')}]`;
+    const scoreExpr = sql<number>`1 - (${contextChunks.embedding} <=> ${vectorLiteral}::vector)`;
+
+    const rows = await this.db
+      .select({
+        id: contextChunks.id,
+        workspaceId: contextChunks.workspaceId,
+        contextVersionLabel: contextVersions.contextVersionId,
+        sourcePath: contextChunks.sourcePath,
+        chunkIndex: contextChunks.chunkIndex,
+        content: contextChunks.content,
+        score: scoreExpr,
+      })
+      .from(contextChunks)
+      .innerJoin(
+        contextVersions,
+        eq(contextChunks.contextVersionId, contextVersions.id),
+      )
+      .where(eq(contextChunks.workspaceId, workspaceId))
+      .orderBy(sql`${contextChunks.embedding} <=> ${vectorLiteral}::vector`)
+      .limit(Math.max(topK * 2, topK));
+
+    const mapped = rows.map((r) => ({
+      id: r.id,
+      workspaceId: r.workspaceId,
+      contextVersionId: r.contextVersionLabel,
+      sourcePath: r.sourcePath,
+      sourceType: this.inferSourceType(r.sourcePath),
+      chunkIndex: r.chunkIndex,
+      content: r.content,
+      score: Number(Number(r.score).toFixed(4)),
+    }));
+
+    const filtered = sourceTypes?.length
+      ? mapped.filter((m) => sourceTypes.includes(m.sourceType))
+      : mapped;
+    return filtered.slice(0, topK);
+  }
+
+  async countContextChunks(workspaceId: string): Promise<number> {
+    const [row] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(contextChunks)
+      .where(eq(contextChunks.workspaceId, workspaceId));
+    return row?.count ?? 0;
+  }
+
+  async listResearchEntries(
+    workspaceId: string,
+    filter?: { kind?: ResearchKind; q?: string },
+  ): Promise<ResearchEntry[]> {
+    const conditions = [eq(researchEntries.workspaceId, workspaceId)];
+    if (filter?.kind) {
+      conditions.push(eq(researchEntries.kind, filter.kind));
+    }
+    const rows = await this.db
+      .select()
+      .from(researchEntries)
+      .where(and(...conditions))
+      .orderBy(desc(researchEntries.updatedAt));
+
+    const mapped = rows.map((r) => this.mapResearchEntry(r));
+    const qNorm = filter?.q?.trim().toLowerCase();
+    if (!qNorm) return mapped;
+    return mapped.filter((entry) => {
+      const hay =
+        `${entry.title} ${entry.contentMarkdown} ${entry.tags.join(' ')} ${entry.linkedDecisionCode ?? ''}`.toLowerCase();
+      return hay.includes(qNorm);
+    });
+  }
+
+  async getResearchEntryById(
+    workspaceId: string,
+    entryId: string,
+  ): Promise<ResearchEntry | null> {
+    const [row] = await this.db
+      .select()
+      .from(researchEntries)
+      .where(
+        and(
+          eq(researchEntries.workspaceId, workspaceId),
+          eq(researchEntries.id, entryId),
+        ),
+      )
+      .limit(1);
+    return row ? this.mapResearchEntry(row) : null;
+  }
+
+  async createResearchEntry(input: {
+    workspaceId: string;
+    authorUserId: string;
+    kind: ResearchKind;
+    title: string;
+    contentMarkdown: string;
+    linkedChangesetId: string | null;
+    linkedDecisionCode: string | null;
+    tags: string[];
+  }): Promise<ResearchEntry> {
+    const [row] = await this.db
+      .insert(researchEntries)
+      .values({
+        workspaceId: input.workspaceId,
+        authorUserId: input.authorUserId,
+        kind: input.kind,
+        title: input.title,
+        contentMarkdown: input.contentMarkdown,
+        linkedChangesetRef: input.linkedChangesetId,
+        linkedDecisionCode: input.linkedDecisionCode,
+        tags: input.tags,
+      })
+      .returning();
+    if (!row) throw new Error('Failed to create research entry');
+    return this.mapResearchEntry(row);
+  }
+
+  async updateResearchEntry(
+    workspaceId: string,
+    entryId: string,
+    patch: Partial<{
+      kind: ResearchKind;
+      title: string;
+      contentMarkdown: string;
+      linkedChangesetId: string | null;
+      linkedDecisionCode: string | null;
+      tags: string[];
+    }>,
+  ): Promise<ResearchEntry | null> {
+    const payload: Partial<typeof researchEntries.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+    if (patch.kind !== undefined) payload.kind = patch.kind;
+    if (patch.title !== undefined) payload.title = patch.title;
+    if (patch.contentMarkdown !== undefined)
+      payload.contentMarkdown = patch.contentMarkdown;
+    if (patch.linkedChangesetId !== undefined)
+      payload.linkedChangesetRef = patch.linkedChangesetId;
+    if (patch.linkedDecisionCode !== undefined)
+      payload.linkedDecisionCode = patch.linkedDecisionCode;
+    if (patch.tags !== undefined) payload.tags = patch.tags;
+
+    const [row] = await this.db
+      .update(researchEntries)
+      .set(payload)
+      .where(
+        and(
+          eq(researchEntries.workspaceId, workspaceId),
+          eq(researchEntries.id, entryId),
+        ),
+      )
+      .returning();
+    return row ? this.mapResearchEntry(row) : null;
+  }
+
+  async deleteResearchEntry(
+    workspaceId: string,
+    entryId: string,
+  ): Promise<boolean> {
+    const deleted = await this.db
+      .delete(researchEntries)
+      .where(
+        and(
+          eq(researchEntries.workspaceId, workspaceId),
+          eq(researchEntries.id, entryId),
+        ),
+      )
+      .returning({ id: researchEntries.id });
+    return deleted.length > 0;
+  }
+
+  async getCalendarIntegration(
+    workspaceId: string,
+    userId: string,
+  ): Promise<StoredCalendarIntegration | null> {
+    const [row] = await this.db
+      .select()
+      .from(calendarIntegrations)
+      .where(
+        and(
+          eq(calendarIntegrations.workspaceId, workspaceId),
+          eq(calendarIntegrations.userId, userId),
+        ),
+      )
+      .limit(1);
+    return row ? this.mapCalendarIntegration(row) : null;
+  }
+
+  async getEnabledWorkspaceCalendarIntegration(
+    workspaceId: string,
+  ): Promise<StoredCalendarIntegration | null> {
+    const [row] = await this.db
+      .select()
+      .from(calendarIntegrations)
+      .where(
+        and(
+          eq(calendarIntegrations.workspaceId, workspaceId),
+          eq(calendarIntegrations.enabled, true),
+        ),
+      )
+      .limit(1);
+    return row ? this.mapCalendarIntegration(row) : null;
+  }
+
+  async upsertCalendarIntegration(input: {
+    workspaceId: string;
+    userId: string;
+    enabled: boolean;
+    calendarId: string;
+    encryptedToken?: EncryptedEnvelope | null;
+    lastSyncedAt?: string | null;
+    lastSyncStatus?: 'idle' | 'synced' | 'error';
+    lastSyncError?: string | null;
+  }): Promise<StoredCalendarIntegration> {
+    const existing = await this.getCalendarIntegration(
+      input.workspaceId,
+      input.userId,
+    );
+    const nextToken =
+      input.encryptedToken !== undefined
+        ? input.encryptedToken
+        : (existing?.encryptedToken ?? null);
+    const nextLastSynced =
+      input.lastSyncedAt !== undefined
+        ? input.lastSyncedAt
+          ? new Date(input.lastSyncedAt)
+          : null
+        : existing?.lastSyncedAt
+          ? new Date(existing.lastSyncedAt)
+          : null;
+
+    const [row] = await this.db
+      .insert(calendarIntegrations)
+      .values({
+        workspaceId: input.workspaceId,
+        userId: input.userId,
+        enabled: input.enabled,
+        calendarId: input.calendarId,
+        scope: GOOGLE_CALENDAR_MIN_SCOPE,
+        encryptedTokenJson: nextToken,
+        lastSyncedAt: nextLastSynced,
+        lastSyncStatus: input.lastSyncStatus ?? existing?.lastSyncStatus ?? 'idle',
+        lastSyncError:
+          input.lastSyncError !== undefined
+            ? input.lastSyncError
+            : (existing?.lastSyncError ?? null),
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [calendarIntegrations.workspaceId, calendarIntegrations.userId],
+        set: {
+          enabled: input.enabled,
+          calendarId: input.calendarId,
+          encryptedTokenJson: nextToken,
+          lastSyncedAt: nextLastSynced,
+          lastSyncStatus:
+            input.lastSyncStatus ?? existing?.lastSyncStatus ?? 'idle',
+          lastSyncError:
+            input.lastSyncError !== undefined
+              ? input.lastSyncError
+              : (existing?.lastSyncError ?? null),
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    if (!row) throw new Error('Failed to upsert calendar integration');
+    return this.mapCalendarIntegration(row);
   }
 }

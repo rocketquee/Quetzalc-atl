@@ -9,10 +9,17 @@ import { createJobQueue, type JobQueueHandle } from '@quetzalcoatl/db';
 import { loadConfig, type AppConfig } from './config.js';
 import { runChangeSetAudit } from './modules/audit/pipeline.js';
 import {
+  GoogleCalendarClient,
+  type GoogleCalendarGateway,
+} from './modules/calendar/google-calendar.js';
+import { runCalendarSync } from './modules/calendar/google-calendar.js';
+import { runContextReindex } from './modules/context/indexer.js';
+import {
   GitHubAppClient,
   type GitHubGateway,
 } from './modules/github/client.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerCalendarRoutes } from './routes/calendar.js';
 import { registerChangeSetRoutes } from './routes/changesets.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerContextRoutes } from './routes/context.js';
@@ -23,6 +30,7 @@ import { registerKanbanRoutes } from './routes/kanban.js';
 import { registerKeyRoutes } from './routes/keys.js';
 import { registerMetricsRoutes } from './routes/metrics.js';
 import { registerPromptRoutes } from './routes/prompts.js';
+import { registerResearchRoutes } from './routes/research.js';
 import { registerSecurityRoutes } from './routes/security.js';
 import { registerWebhookRoutes } from './routes/webhooks.js';
 import { InMemoryDataStore } from './store/memory-store.js';
@@ -34,6 +42,7 @@ export interface BuildAppOptions {
   store?: DataStore;
   router?: MultiAIRouter;
   github?: GitHubGateway;
+  calendarGateway?: GoogleCalendarGateway;
   enablePgBoss?: boolean;
 }
 
@@ -55,6 +64,8 @@ export async function buildApp(options: BuildAppOptions = {}) {
       appId: config.githubAppId,
       privateKey: config.githubPrivateKey,
     });
+  const calendarGateway: GoogleCalendarGateway =
+    options.calendarGateway ?? new GoogleCalendarClient();
 
   let jobQueue: JobQueueHandle | null = null;
   if (
@@ -71,6 +82,22 @@ export async function buildApp(options: BuildAppOptions = {}) {
             router,
             cipher,
             changesetId: payload.changesetId,
+          });
+        },
+        onReindexContext: async (payload) => {
+          await runContextReindex({
+            store,
+            workspaceId: payload.workspaceId,
+            commitSha: payload.commitSha,
+          });
+        },
+        onCalendarSync: async (payload) => {
+          await runCalendarSync({
+            store,
+            cipher,
+            calendarGateway,
+            workspaceId: payload.workspaceId,
+            taskId: payload.taskId,
           });
         },
       });
@@ -126,6 +153,14 @@ export async function buildApp(options: BuildAppOptions = {}) {
     cipher,
     jobQueue,
   });
+  await registerResearchRoutes(app, { store, config, jobQueue });
+  await registerCalendarRoutes(app, {
+    store,
+    config,
+    cipher,
+    calendarGateway,
+    jobQueue,
+  });
 
-  return { app, config, store, cipher, router, github, jobQueue };
+  return { app, config, store, cipher, router, github, calendarGateway, jobQueue };
 }

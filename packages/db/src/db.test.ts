@@ -35,6 +35,7 @@ describe('@quetzalcoatl/db schema & migrations', () => {
       decisions: dbModule.decisions,
       promptHistory: dbModule.promptHistory,
       webhookDeliveries: dbModule.webhookDeliveries,
+      calendarIntegrations: dbModule.calendarIntegrations,
     };
 
     for (const [exportName, table] of Object.entries(tables)) {
@@ -126,9 +127,34 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     expect(changesetCols).toContain('prUrl');
     expect(changesetCols).toContain('filesJson');
     expect(changesetCols).toContain('diffContent');
+
+    const researchCols = Object.keys(getTableColumns(dbModule.researchEntries));
+    expect(researchCols).toContain('linkedChangesetRef');
+    expect(researchCols).toContain('linkedDecisionCode');
+    expect(researchCols).toContain('tags');
+    expect(researchCols).toContain('updatedAt');
+
+    expect(getTableName(dbModule.calendarIntegrations)).toBe(
+      'calendar_integrations',
+    );
+    expect(
+      Object.keys(getTableColumns(dbModule.calendarIntegrations)).sort(),
+    ).toEqual([
+      'calendarId',
+      'enabled',
+      'encryptedTokenJson',
+      'id',
+      'lastSyncError',
+      'lastSyncStatus',
+      'lastSyncedAt',
+      'scope',
+      'updatedAt',
+      'userId',
+      'workspaceId',
+    ]);
   });
 
-  it('includes valid 0000..0003 SQL migrations', async () => {
+  it('includes valid 0000..0004 SQL migrations', async () => {
     const initialSql = await readFile(
       resolve(drizzleDir, '0000_initial.sql'),
       'utf8',
@@ -143,6 +169,10 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     );
     const phase2Sql = await readFile(
       resolve(drizzleDir, '0003_phase2_changesets_webhooks.sql'),
+      'utf8',
+    );
+    const phase3Sql = await readFile(
+      resolve(drizzleDir, '0004_phase3_knowledge_calendar.sql'),
       'utf8',
     );
 
@@ -176,5 +206,12 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     expect(phase2Sql).toContain('changesets_repo_pr_idx');
     expect(phase2Sql).toContain('audit_reports_changeset_created_idx');
     expect(phase2Sql).toContain('approval_events_changeset_created_idx');
+
+    expect(phase3Sql).toContain('ALTER TABLE research_entries');
+    expect(phase3Sql).toContain('linked_changeset_ref');
+    expect(phase3Sql).toContain('linked_decision_code');
+    expect(phase3Sql).toContain('context_chunks_workspace_idx');
+    expect(phase3Sql).toContain('CREATE TABLE IF NOT EXISTS calendar_integrations');
+    expect(phase3Sql).toContain('calendar_integrations_ws_user_idx');
   });
 });

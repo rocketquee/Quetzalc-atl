@@ -1,36 +1,45 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  ApprovalAction,
-  ApprovalEventRecord,
-  AuditReportRecord,
-  AuditSemaphore,
-  AuthProvider,
-  AuthUser,
-  ChangeSetFileEntry,
-  ChangeSetRecord,
-  ChangeSetStatus,
-  ContextSnapshot,
-  ConversationSummary,
-  DecisionImpact,
-  DecisionRecord,
-  DeterministicAuditSummary,
-  KanbanTask,
-  PromptAttachment,
-  PromptHistoryEntry,
-  PromptTargetAi,
-  PromptTaskType,
-  SemanticAuditOutput,
-  WarningCategory,
-  WarningSeverity,
-  WorkspaceMember,
-  WorkspaceMembershipSummary,
-  WorkspaceRole,
-  WorkspaceWarning,
+import {
+  GOOGLE_CALENDAR_MIN_SCOPE,
+  type ApprovalAction,
+  type ApprovalEventRecord,
+  type AuditReportRecord,
+  type AuditSemaphore,
+  type AuthProvider,
+  type AuthUser,
+  type ChangeSetFileEntry,
+  type ChangeSetRecord,
+  type ChangeSetStatus,
+  type ContextChunkMatch,
+  type ContextSnapshot,
+  type ContextSourceType,
+  type ConversationSummary,
+  type DecisionImpact,
+  type DecisionRecord,
+  type DeterministicAuditSummary,
+  type KanbanTask,
+  type PromptAttachment,
+  type PromptHistoryEntry,
+  type PromptTargetAi,
+  type PromptTaskType,
+  type ResearchEntry,
+  type ResearchKind,
+  type SemanticAuditOutput,
+  type WarningCategory,
+  type WarningSeverity,
+  type WorkspaceMember,
+  type WorkspaceMembershipSummary,
+  type WorkspaceRole,
+  type WorkspaceWarning,
 } from '@quetzalcoatl/contracts';
+import type { EncryptedEnvelope } from '@quetzalcoatl/crypto';
+import { cosineSimilarity } from '../modules/context/embeddings.js';
 import { loadLocalContextSnapshot } from './context-loader.js';
 import type {
   DataStore,
   PkcePendingState,
+  StoredCalendarIntegration,
+  StoredContextChunk,
   StoredInvitation,
   StoredProviderKey,
   StoredSession,
@@ -66,6 +75,12 @@ export class InMemoryDataStore implements DataStore {
   private readonly promptHistory: PromptHistoryEntry[] = [];
   private readonly changesets = new Map<string, ChangeSetRecord>();
   private readonly webhookDeliveries = new Set<string>();
+  private readonly contextChunks = new Map<string, StoredContextChunk[]>();
+  private readonly researchEntries = new Map<string, ResearchEntry>();
+  private readonly calendarIntegrations = new Map<
+    string,
+    StoredCalendarIntegration
+  >();
   private readonly contextSnapshot: ContextSnapshot;
 
   constructor() {
@@ -398,6 +413,40 @@ export class InMemoryDataStore implements DataStore {
       updatedAt: now,
     };
     this.changesets.set(seedChangeSet.id, seedChangeSet);
+
+    const seedResearch: ResearchEntry[] = [
+      {
+        id: 'res-seed-1',
+        workspaceId: defaultWs.id,
+        authorUserId: 'system',
+        kind: 'benchmark',
+        title: 'Evaluación pgvector HNSW vs IVFFlat para contexto multi-repo',
+        contentMarkdown:
+          'Con vectores de 1536 dimensiones y menos de 500k fragmentos por workspace, el filtro estricto por `workspace_id` + índice HNSW ofrece latencia sub-20ms sin fugas entre equipos.',
+        linkedChangesetId: 'cs-seed-201',
+        linkedDecisionCode: 'ADR-006',
+        tags: ['pgvector', 'rag', 'fase-3'],
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'res-seed-2',
+        workspaceId: defaultWs.id,
+        authorUserId: 'system',
+        kind: 'rfc',
+        title: 'Diseño de skill opcional Google Calendar (scope mínimo)',
+        contentMarkdown:
+          'La sincronización permanece desactivada por defecto para respetar privacidad. Cuando el usuario la habilita, solicita únicamente `calendar.events` mediante OAuth incremental sin alterar la exportación `.ics`.',
+        linkedChangesetId: null,
+        linkedDecisionCode: 'ADR-001',
+        tags: ['calendar', 'oauth', 'privacidad'],
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+    for (const r of seedResearch) {
+      this.researchEntries.set(r.id, r);
+    }
   }
 
   private membershipKey(workspaceId: string, userId: string): string {
@@ -412,6 +461,21 @@ export class InMemoryDataStore implements DataStore {
 
   async getWorkspace(workspaceId: string): Promise<StoredWorkspace | null> {
     return this.workspaces.get(workspaceId) ?? null;
+  }
+
+  async createWorkspace(input: {
+    name: string;
+    slug: string;
+  }): Promise<StoredWorkspace> {
+    const ws: StoredWorkspace = {
+      id: `ws-${randomUUID()}`,
+      name: input.name,
+      slug: input.slug,
+      allowedProviders: ['openai', 'gemini', 'anthropic', 'groq', 'openrouter'],
+      createdAt: new Date().toISOString(),
+    };
+    this.workspaces.set(ws.id, ws);
+    return ws;
   }
 
   async findOrCreateUserByIdentity(input: {
@@ -875,6 +939,7 @@ export class InMemoryDataStore implements DataStore {
         | 'dueDate'
         | 'changesetId'
         | 'researchEntryId'
+        | 'googleCalendarEventId'
       >
     >,
   ): Promise<KanbanTask | null> {
@@ -1145,6 +1210,188 @@ export class InMemoryDataStore implements DataStore {
     if (this.webhookDeliveries.has(deliveryId)) return false;
     this.webhookDeliveries.add(deliveryId);
     return true;
+  }
+
+  async replaceContextChunks(
+    workspaceId: string,
+    _contextVersionId: string,
+    chunks: Array<Omit<StoredContextChunk, 'id'>>,
+  ): Promise<void> {
+    const stored: StoredContextChunk[] = chunks.map((chunk) => ({
+      ...chunk,
+      workspaceId,
+      id: `chk-${randomUUID()}`,
+    }));
+    this.contextChunks.set(workspaceId, stored);
+  }
+
+  async searchContextChunks(
+    workspaceId: string,
+    queryEmbedding: number[],
+    topK: number,
+    sourceTypes?: ContextSourceType[],
+  ): Promise<ContextChunkMatch[]> {
+    const pool = this.contextChunks.get(workspaceId) ?? [];
+    const filtered = sourceTypes?.length
+      ? pool.filter((c) => sourceTypes.includes(c.sourceType))
+      : pool;
+
+    return filtered
+      .map((chunk) => ({
+        id: chunk.id,
+        workspaceId: chunk.workspaceId,
+        contextVersionId: chunk.contextVersionId,
+        sourcePath: chunk.sourcePath,
+        sourceType: chunk.sourceType,
+        chunkIndex: chunk.chunkIndex,
+        content: chunk.content,
+        score: Number(cosineSimilarity(queryEmbedding, chunk.embedding).toFixed(4)),
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, topK);
+  }
+
+  async countContextChunks(workspaceId: string): Promise<number> {
+    return (this.contextChunks.get(workspaceId) ?? []).length;
+  }
+
+  async listResearchEntries(
+    workspaceId: string,
+    filter?: { kind?: ResearchKind; q?: string },
+  ): Promise<ResearchEntry[]> {
+    const qNorm = filter?.q?.trim().toLowerCase();
+    return [...this.researchEntries.values()]
+      .filter((entry) => {
+        if (entry.workspaceId !== workspaceId) return false;
+        if (filter?.kind && entry.kind !== filter.kind) return false;
+        if (qNorm) {
+          const hay =
+            `${entry.title} ${entry.contentMarkdown} ${entry.tags.join(' ')} ${entry.linkedDecisionCode ?? ''}`.toLowerCase();
+          if (!hay.includes(qNorm)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async getResearchEntryById(
+    workspaceId: string,
+    entryId: string,
+  ): Promise<ResearchEntry | null> {
+    const entry = this.researchEntries.get(entryId);
+    if (!entry || entry.workspaceId !== workspaceId) return null;
+    return entry;
+  }
+
+  async createResearchEntry(input: {
+    workspaceId: string;
+    authorUserId: string;
+    kind: ResearchKind;
+    title: string;
+    contentMarkdown: string;
+    linkedChangesetId: string | null;
+    linkedDecisionCode: string | null;
+    tags: string[];
+  }): Promise<ResearchEntry> {
+    const now = new Date().toISOString();
+    const entry: ResearchEntry = {
+      id: `res-${randomUUID()}`,
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.researchEntries.set(entry.id, entry);
+    return entry;
+  }
+
+  async updateResearchEntry(
+    workspaceId: string,
+    entryId: string,
+    patch: Partial<{
+      kind: ResearchKind;
+      title: string;
+      contentMarkdown: string;
+      linkedChangesetId: string | null;
+      linkedDecisionCode: string | null;
+      tags: string[];
+    }>,
+  ): Promise<ResearchEntry | null> {
+    const entry = this.researchEntries.get(entryId);
+    if (!entry || entry.workspaceId !== workspaceId) return null;
+    if (patch.kind !== undefined) entry.kind = patch.kind;
+    if (patch.title !== undefined) entry.title = patch.title;
+    if (patch.contentMarkdown !== undefined)
+      entry.contentMarkdown = patch.contentMarkdown;
+    if (patch.linkedChangesetId !== undefined)
+      entry.linkedChangesetId = patch.linkedChangesetId;
+    if (patch.linkedDecisionCode !== undefined)
+      entry.linkedDecisionCode = patch.linkedDecisionCode;
+    if (patch.tags !== undefined) entry.tags = patch.tags;
+    entry.updatedAt = new Date().toISOString();
+    return entry;
+  }
+
+  async deleteResearchEntry(
+    workspaceId: string,
+    entryId: string,
+  ): Promise<boolean> {
+    const entry = this.researchEntries.get(entryId);
+    if (!entry || entry.workspaceId !== workspaceId) return false;
+    return this.researchEntries.delete(entryId);
+  }
+
+  async getCalendarIntegration(
+    workspaceId: string,
+    userId: string,
+  ): Promise<StoredCalendarIntegration | null> {
+    return this.calendarIntegrations.get(`${workspaceId}:${userId}`) ?? null;
+  }
+
+  async getEnabledWorkspaceCalendarIntegration(
+    workspaceId: string,
+  ): Promise<StoredCalendarIntegration | null> {
+    for (const item of this.calendarIntegrations.values()) {
+      if (item.workspaceId === workspaceId && item.enabled) return item;
+    }
+    return null;
+  }
+
+  async upsertCalendarIntegration(input: {
+    workspaceId: string;
+    userId: string;
+    enabled: boolean;
+    calendarId: string;
+    encryptedToken?: EncryptedEnvelope | null;
+    lastSyncedAt?: string | null;
+    lastSyncStatus?: 'idle' | 'synced' | 'error';
+    lastSyncError?: string | null;
+  }): Promise<StoredCalendarIntegration> {
+    const key = `${input.workspaceId}:${input.userId}`;
+    const existing = this.calendarIntegrations.get(key);
+    const updated: StoredCalendarIntegration = {
+      id: existing?.id ?? `cal-${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      enabled: input.enabled,
+      calendarId: input.calendarId,
+      scope: GOOGLE_CALENDAR_MIN_SCOPE,
+      encryptedToken:
+        input.encryptedToken !== undefined
+          ? input.encryptedToken
+          : (existing?.encryptedToken ?? null),
+      lastSyncedAt:
+        input.lastSyncedAt !== undefined
+          ? input.lastSyncedAt
+          : (existing?.lastSyncedAt ?? null),
+      lastSyncStatus: input.lastSyncStatus ?? existing?.lastSyncStatus ?? 'idle',
+      lastSyncError:
+        input.lastSyncError !== undefined
+          ? input.lastSyncError
+          : (existing?.lastSyncError ?? null),
+      updatedAt: new Date().toISOString(),
+    };
+    this.calendarIntegrations.set(key, updated);
+    return updated;
   }
 
   async close(): Promise<void> {

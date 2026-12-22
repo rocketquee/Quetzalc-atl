@@ -292,20 +292,62 @@ export const approvalEvents = pgTable('approval_events', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
-export const researchEntries = pgTable('research_entries', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  workspaceId: uuid('workspace_id')
-    .notNull()
-    .references(() => workspaces.id, { onDelete: 'cascade' }),
-  authorUserId: uuid('author_user_id')
-    .notNull()
-    .references(() => users.id),
-  kind: text('kind').notNull().default('finding'),
-  title: text('title').notNull(),
-  contentMarkdown: text('content_markdown').notNull(),
-  linkedChangesetId: uuid('linked_changeset_id').references(() => changesets.id),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const researchEntries = pgTable(
+  'research_entries',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    authorUserId: uuid('author_user_id')
+      .notNull()
+      .references(() => users.id),
+    kind: text('kind').notNull().default('finding'),
+    title: text('title').notNull(),
+    contentMarkdown: text('content_markdown').notNull(),
+    linkedChangesetId: uuid('linked_changeset_id').references(() => changesets.id),
+    linkedChangesetRef: text('linked_changeset_ref'),
+    linkedDecisionCode: text('linked_decision_code'),
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('research_entries_workspace_kind_idx').on(
+      table.workspaceId,
+      table.kind,
+    ),
+  ],
+);
+
+export const calendarIntegrations = pgTable(
+  'calendar_integrations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    enabled: boolean('enabled').notNull().default(false),
+    calendarId: text('calendar_id').notNull().default('primary'),
+    scope: text('scope')
+      .notNull()
+      .default('https://www.googleapis.com/auth/calendar.events'),
+    encryptedTokenJson: jsonb('encrypted_token_json'),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    lastSyncStatus: text('last_sync_status').notNull().default('idle'),
+    lastSyncError: text('last_sync_error'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('calendar_integrations_ws_user_idx').on(
+      table.workspaceId,
+      table.userId,
+    ),
+  ],
+);
 
 export const kanbanTasks = pgTable('kanban_tasks', {
   id: uuid('id').defaultRandom().primaryKey(),

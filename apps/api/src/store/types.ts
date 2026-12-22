@@ -11,6 +11,8 @@ import type {
   ChangeSetFileEntry,
   ChangeSetRecord,
   ChangeSetStatus,
+  ContextChunkMatch,
+  ContextSourceType,
   ContextSnapshot,
   ConversationSummary,
   DecisionImpact,
@@ -23,6 +25,8 @@ import type {
   PromptHistoryEntry,
   PromptTargetAi,
   PromptTaskType,
+  ResearchEntry,
+  ResearchKind,
   SemanticAuditOutput,
   WarningCategory,
   WarningSeverity,
@@ -66,10 +70,36 @@ export interface PkcePendingState {
   createdAt: number;
 }
 
+export interface StoredContextChunk {
+  id: string;
+  workspaceId: string;
+  contextVersionId: string;
+  sourcePath: string;
+  sourceType: ContextSourceType;
+  chunkIndex: number;
+  content: string;
+  embedding: number[];
+}
+
+export interface StoredCalendarIntegration {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  enabled: boolean;
+  calendarId: string;
+  scope: string;
+  encryptedToken: EncryptedEnvelope | null;
+  lastSyncedAt: string | null;
+  lastSyncStatus: 'idle' | 'synced' | 'error';
+  lastSyncError: string | null;
+  updatedAt: string;
+}
+
 export interface DataStore {
   readonly mode: 'memory' | 'postgres';
   getDefaultWorkspace(): Promise<StoredWorkspace>;
   getWorkspace(workspaceId: string): Promise<StoredWorkspace | null>;
+  createWorkspace(input: { name: string; slug: string }): Promise<StoredWorkspace>;
 
   findOrCreateUserByIdentity(input: {
     provider: AuthProvider;
@@ -200,6 +230,7 @@ export interface DataStore {
         | 'dueDate'
         | 'changesetId'
         | 'researchEntryId'
+        | 'googleCalendarEventId'
       >
     >,
   ): Promise<KanbanTask | null>;
@@ -304,6 +335,69 @@ export interface DataStore {
     expectedHeadSha: string | null;
   }): Promise<ApprovalEventRecord>;
   recordWebhookDelivery(deliveryId: string, event: string): Promise<boolean>;
+
+  replaceContextChunks(
+    workspaceId: string,
+    contextVersionId: string,
+    chunks: Array<Omit<StoredContextChunk, 'id'>>,
+  ): Promise<void>;
+  searchContextChunks(
+    workspaceId: string,
+    queryEmbedding: number[],
+    topK: number,
+    sourceTypes?: ContextSourceType[],
+  ): Promise<ContextChunkMatch[]>;
+  countContextChunks(workspaceId: string): Promise<number>;
+
+  listResearchEntries(
+    workspaceId: string,
+    filter?: { kind?: ResearchKind; q?: string },
+  ): Promise<ResearchEntry[]>;
+  getResearchEntryById(
+    workspaceId: string,
+    entryId: string,
+  ): Promise<ResearchEntry | null>;
+  createResearchEntry(input: {
+    workspaceId: string;
+    authorUserId: string;
+    kind: ResearchKind;
+    title: string;
+    contentMarkdown: string;
+    linkedChangesetId: string | null;
+    linkedDecisionCode: string | null;
+    tags: string[];
+  }): Promise<ResearchEntry>;
+  updateResearchEntry(
+    workspaceId: string,
+    entryId: string,
+    patch: Partial<{
+      kind: ResearchKind;
+      title: string;
+      contentMarkdown: string;
+      linkedChangesetId: string | null;
+      linkedDecisionCode: string | null;
+      tags: string[];
+    }>,
+  ): Promise<ResearchEntry | null>;
+  deleteResearchEntry(workspaceId: string, entryId: string): Promise<boolean>;
+
+  getCalendarIntegration(
+    workspaceId: string,
+    userId: string,
+  ): Promise<StoredCalendarIntegration | null>;
+  getEnabledWorkspaceCalendarIntegration(
+    workspaceId: string,
+  ): Promise<StoredCalendarIntegration | null>;
+  upsertCalendarIntegration(input: {
+    workspaceId: string;
+    userId: string;
+    enabled: boolean;
+    calendarId: string;
+    encryptedToken?: EncryptedEnvelope | null;
+    lastSyncedAt?: string | null;
+    lastSyncStatus?: 'idle' | 'synced' | 'error';
+    lastSyncError?: string | null;
+  }): Promise<StoredCalendarIntegration>;
 
   close?(): Promise<void>;
 }
