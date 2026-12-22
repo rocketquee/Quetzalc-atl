@@ -8,14 +8,94 @@ export const JOB_QUEUES = {
 
 export type JobQueueName = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];
 
-export async function createJobQueue(connectionString: string) {
+export interface AuditChangesetPayload {
+  workspaceId: string;
+  changesetId: string;
+  headSha: string;
+}
+
+export interface ReindexContextPayload {
+  workspaceId: string;
+  commitSha: string | null;
+}
+
+export interface CalendarSyncPayload {
+  workspaceId: string;
+  taskId?: string;
+  annotationId?: string;
+}
+
+export interface JobQueueHandle {
+  boss: PgBoss;
+  enqueueAuditChangeset(payload: AuditChangesetPayload): Promise<string | null>;
+  enqueueReindexContext(payload: ReindexContextPayload): Promise<string | null>;
+  enqueueCalendarSync(payload: CalendarSyncPayload): Promise<string | null>;
+  stop(): Promise<void>;
+}
+
+export async function createJobQueue(
+  connectionString: string,
+): Promise<JobQueueHandle> {
   const boss = new PgBoss({
     connectionString,
     schema: 'pgboss',
   });
+
+  boss.on('error', (error) => {
+    console.error('[pg-boss] error:', error);
+  });
+
   await boss.start();
   await boss.createQueue(JOB_QUEUES.AUDIT_CHANGESET);
   await boss.createQueue(JOB_QUEUES.REINDEX_CONTEXT);
   await boss.createQueue(JOB_QUEUES.CALENDAR_SYNC);
-  return boss;
+
+  await boss.work<AuditChangesetPayload>(
+    JOB_QUEUES.AUDIT_CHANGESET,
+    async (jobs) => {
+      for (const job of jobs) {
+        console.log(
+          `[pg-boss:${JOB_QUEUES.AUDIT_CHANGESET}] job=${job.id} workspace=${job.data.workspaceId} changeset=${job.data.changesetId} headSha=${job.data.headSha}`,
+        );
+      }
+    },
+  );
+
+  await boss.work<ReindexContextPayload>(
+    JOB_QUEUES.REINDEX_CONTEXT,
+    async (jobs) => {
+      for (const job of jobs) {
+        console.log(
+          `[pg-boss:${JOB_QUEUES.REINDEX_CONTEXT}] job=${job.id} workspace=${job.data.workspaceId} commitSha=${job.data.commitSha ?? 'none'}`,
+        );
+      }
+    },
+  );
+
+  await boss.work<CalendarSyncPayload>(
+    JOB_QUEUES.CALENDAR_SYNC,
+    async (jobs) => {
+      for (const job of jobs) {
+        console.log(
+          `[pg-boss:${JOB_QUEUES.CALENDAR_SYNC}] job=${job.id} workspace=${job.data.workspaceId} task=${job.data.taskId ?? 'none'} annotation=${job.data.annotationId ?? 'none'}`,
+        );
+      }
+    },
+  );
+
+  return {
+    boss,
+    enqueueAuditChangeset(payload) {
+      return boss.send(JOB_QUEUES.AUDIT_CHANGESET, payload);
+    },
+    enqueueReindexContext(payload) {
+      return boss.send(JOB_QUEUES.REINDEX_CONTEXT, payload);
+    },
+    enqueueCalendarSync(payload) {
+      return boss.send(JOB_QUEUES.CALENDAR_SYNC, payload);
+    },
+    async stop() {
+      await boss.stop({ graceful: true, close: true });
+    },
+  };
 }

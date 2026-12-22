@@ -1,6 +1,7 @@
 import {
   boolean,
   customType,
+  index,
   integer,
   jsonb,
   numeric,
@@ -78,6 +79,20 @@ export const sessions = pgTable('sessions', {
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const oauthPkceStates = pgTable(
+  'oauth_pkce_states',
+  {
+    state: text('state').primaryKey(),
+    provider: text('provider').notNull(),
+    codeChallenge: text('code_challenge'),
+    redirectUri: text('redirect_uri').notNull(),
+    email: text('email'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('oauth_pkce_states_expires_at_idx').on(table.expiresAt)],
+);
 
 export const workspaceMembers = pgTable(
   'workspace_members',
