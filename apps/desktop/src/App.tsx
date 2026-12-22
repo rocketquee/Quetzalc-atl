@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
+  BarChart3,
   CalendarDays,
   FileSearch,
   KanbanSquare,
@@ -9,17 +11,22 @@ import {
   PanelRightOpen,
   Settings,
   ShieldCheck,
+  Sparkles,
   UserPlus,
   X,
 } from 'lucide-react';
 import type {
   AuthSessionResponse,
   ContextSnapshot,
+  DecisionRecord,
   InvitationSummary,
   KanbanTask,
   MaskedProviderKey,
+  PromptHistoryEntry,
   WorkspaceMember,
+  WorkspaceMetrics,
   WorkspaceRole,
+  WorkspaceWarning,
 } from '@quetzalcoatl/contracts';
 import { LoginView } from './components/auth/LoginView.tsx';
 import { WorkspaceOnboardingView } from './components/auth/WorkspaceOnboardingView.tsx';
@@ -40,12 +47,18 @@ import { AuditModule } from './modules/AuditModule.tsx';
 import { ByokModule } from './modules/ByokModule.tsx';
 import { CalendarModule } from './modules/CalendarModule.tsx';
 import { ChatModule } from './modules/ChatModule.tsx';
+import { GovernanceModule } from './modules/GovernanceModule.tsx';
 import { KanbanModule } from './modules/KanbanModule.tsx';
+import { MetricsModule } from './modules/MetricsModule.tsx';
+import { PromptStudioModule } from './modules/PromptStudioModule.tsx';
 import { ResearchModule } from './modules/ResearchModule.tsx';
 import { SettingsModule } from './modules/SettingsModule.tsx';
 
 type NavId =
   | 'audit'
+  | 'metrics'
+  | 'governance'
+  | 'prompts'
   | 'kanban'
   | 'chat'
   | 'research'
@@ -55,6 +68,9 @@ type NavId =
 
 const NAV_ITEMS: Array<{ id: NavId; label: string; icon: typeof ShieldCheck }> = [
   { id: 'audit', label: 'Auditoría & Cambios', icon: ShieldCheck },
+  { id: 'metrics', label: 'Métricas / Progreso', icon: BarChart3 },
+  { id: 'governance', label: 'Advertencias & ADRs', icon: AlertTriangle },
+  { id: 'prompts', label: 'Prompt Studio', icon: Sparkles },
   { id: 'chat', label: 'Chat Multi-IA', icon: MessageSquare },
   { id: 'kanban', label: 'Tablero / Tareas', icon: KanbanSquare },
   { id: 'research', label: 'Investigaciones', icon: FileSearch },
@@ -82,6 +98,11 @@ export function App() {
   const [tasks, setTasks] = useState<KanbanTask[]>([]);
   const [invitations, setInvitations] = useState<InvitationSummary[]>([]);
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [metrics, setMetrics] = useState<WorkspaceMetrics | null>(null);
+  const [warnings, setWarnings] = useState<WorkspaceWarning[]>([]);
+  const [decisions, setDecisions] = useState<DecisionRecord[]>([]);
+  const [promptHistory, setPromptHistory] = useState<PromptHistoryEntry[]>([]);
+  const [draftPrompt, setDraftPrompt] = useState<string | null>(null);
   const [showContextModal, setShowContextModal] = useState(false);
 
   const activeMembership = session?.memberships[0] ?? null;
@@ -123,16 +144,24 @@ export function App() {
 
   const loadWorkspaceData = useCallback(async () => {
     if (!session || !workspaceId) return;
-    const [ctxRes, keysRes, tasksRes, membersRes] = await Promise.all([
-      api.getActiveContext(workspaceId, session.accessToken),
-      api.listKeys(workspaceId, session.accessToken),
-      api.listTasks(workspaceId, session.accessToken),
-      api.listMembers(workspaceId, session.accessToken),
-    ]);
+    const [ctxRes, keysRes, tasksRes, membersRes, metricsRes, govRes, promptsRes] =
+      await Promise.all([
+        api.getActiveContext(workspaceId, session.accessToken),
+        api.listKeys(workspaceId, session.accessToken),
+        api.listTasks(workspaceId, session.accessToken),
+        api.listMembers(workspaceId, session.accessToken),
+        api.getMetrics(workspaceId, session.accessToken),
+        api.getGovernance(workspaceId, session.accessToken),
+        api.listPrompts(workspaceId, session.accessToken),
+      ]);
     setContext(ctxRes.context);
     setKeys(keysRes.keys);
     setTasks(tasksRes.tasks);
     setMembers(membersRes.members);
+    setMetrics(metricsRes.metrics);
+    setWarnings(govRes.warnings);
+    setDecisions(govRes.decisions);
+    setPromptHistory(promptsRes.prompts);
 
     if (role === 'owner' || role === 'admin') {
       const invRes = await api.listInvitations(workspaceId, session.accessToken);
@@ -337,6 +366,12 @@ export function App() {
                     <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">{item.label}</span>
                   </span>
+                  {item.id === 'governance' &&
+                    warnings.filter((w) => w.status === 'open').length > 0 && (
+                      <span className="rounded-full bg-[var(--status-fail-bg)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--status-fail)] tabular-nums">
+                        {warnings.filter((w) => w.status === 'open').length}
+                      </span>
+                    )}
                   {item.id === 'kanban' && tasks.length > 0 && (
                     <span className="font-mono text-[10px] opacity-70 tabular-nums">
                       {tasks.length}
@@ -421,6 +456,33 @@ export function App() {
               onInspectDiff={openDiffInspector}
             />
           )}
+          {activeNav === 'metrics' && <MetricsModule metrics={metrics} />}
+          {activeNav === 'governance' && (
+            <GovernanceModule
+              workspaceId={workspaceId}
+              token={session.accessToken}
+              role={role}
+              warnings={warnings}
+              decisions={decisions}
+              onRefresh={loadWorkspaceData}
+              onInspectDiff={openDiffInspector}
+            />
+          )}
+          {activeNav === 'prompts' && (
+            <PromptStudioModule
+              workspaceId={workspaceId}
+              token={session.accessToken}
+              contextVersionId={context?.contextVersionId ?? 'v0.2.0-phase1'}
+              tasks={tasks}
+              decisions={decisions}
+              history={promptHistory}
+              onHistoryChange={setPromptHistory}
+              onSendToChat={(promptText) => {
+                setDraftPrompt(promptText);
+                setActiveNav('chat');
+              }}
+            />
+          )}
           {activeNav === 'kanban' && (
             <KanbanModule
               workspaceId={workspaceId}
@@ -436,6 +498,8 @@ export function App() {
               contextVersionId={context?.contextVersionId ?? 'v0.2.0-phase1'}
               providers={providers}
               onOpenReview={(path) => openDiffInspector(path)}
+              draftPrompt={draftPrompt}
+              onDraftConsumed={() => setDraftPrompt(null)}
             />
           )}
           {activeNav === 'research' && <ResearchModule />}

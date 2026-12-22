@@ -6,12 +6,19 @@ import type {
   ByokStorageMode,
   ContextSnapshot,
   ConversationSummary,
+  DecisionImpact,
+  DecisionRecord,
   InvitationSummary,
   KanbanTask,
   MaskedProviderKey,
+  PromptAttachment,
+  PromptHistoryEntry,
+  PromptTargetAi,
+  PromptTaskType,
   WorkspaceMember,
   WorkspaceMembershipSummary,
   WorkspaceRole,
+  WorkspaceWarning,
 } from '@quetzalcoatl/contracts';
 import type { EncryptedEnvelope } from '@quetzalcoatl/crypto';
 
@@ -186,6 +193,46 @@ export interface DataStore {
     >,
   ): Promise<KanbanTask | null>;
   deleteKanbanTask(workspaceId: string, taskId: string): Promise<boolean>;
+
+  listWarnings(workspaceId: string): Promise<WorkspaceWarning[]>;
+  getWarningById(
+    workspaceId: string,
+    warningId: string,
+  ): Promise<WorkspaceWarning | null>;
+  reviewWarning(
+    workspaceId: string,
+    warningId: string,
+    reviewerUserId: string,
+  ): Promise<WorkspaceWarning | null>;
+
+  listDecisions(workspaceId: string): Promise<DecisionRecord[]>;
+  createDecision(input: {
+    workspaceId: string;
+    title: string;
+    summary: string;
+    impact: DecisionImpact;
+    status: 'approved' | 'proposed';
+    affectedFiles: string[];
+    changesetId: string | null;
+    prUrl: string | null;
+    authorUserId: string;
+  }): Promise<DecisionRecord>;
+
+  listPromptHistory(
+    workspaceId: string,
+    userId: string,
+  ): Promise<PromptHistoryEntry[]>;
+  savePromptHistory(input: {
+    workspaceId: string;
+    userId: string;
+    brief: string;
+    taskType: PromptTaskType;
+    targetAi: PromptTargetAi;
+    contextVersionId: string;
+    attachments: PromptAttachment[];
+    generatedPrompt: string;
+    engine: 'deterministic_template' | 'ai_gateway';
+  }): Promise<PromptHistoryEntry>;
 
   close?(): Promise<void>;
 }

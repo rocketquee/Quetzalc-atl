@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AIProvider } from '@quetzalcoatl/contracts';
 import {
   ActivityHeader,
@@ -17,6 +17,8 @@ interface Props {
   contextVersionId: string;
   providers: ProviderInfo[];
   onOpenReview: (path?: string) => void;
+  draftPrompt?: string | null;
+  onDraftConsumed?: () => void;
 }
 
 interface UiMessage {
@@ -30,6 +32,8 @@ export function ChatModule({
   contextVersionId,
   providers,
   onOpenReview,
+  draftPrompt,
+  onDraftConsumed,
 }: Props) {
   const [provider, setProvider] = useState<AIProvider>('openai');
   const currentInfo = providers.find((p) => p.id === provider) ?? providers[0];
@@ -49,6 +53,13 @@ export function ChatModule({
   ]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
+
+  useEffect(() => {
+    if (draftPrompt && draftPrompt.trim().length > 0) {
+      setInput(draftPrompt);
+      onDraftConsumed?.();
+    }
+  }, [draftPrompt, onDraftConsumed]);
   const [traceExpanded, setTraceExpanded] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

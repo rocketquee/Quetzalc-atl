@@ -713,4 +713,102 @@ describe('@quetzalcoatl/api integration', () => {
 
     await app.close();
   });
+
+  it('serves workspace metrics, enforces RBAC on critical warnings, creates ADRs, and generates contextual prompts', async () => {
+    const store = new InMemoryDataStore();
+    const config = loadConfig({ NODE_ENV: 'test', ALLOW_DEV_AUTH: 'true' });
+    const { app } = await buildApp({ config, store, enablePgBoss: false });
+
+    const owner = await loginAs(app, 'owner@metrics.dev', 'Owner', 'owner');
+    const member = await loginAs(app, 'member@metrics.dev', 'Member', 'member');
+    const workspaceId = owner.memberships[0]?.workspaceId ?? '';
+
+    // 1. Metrics endpoint
+    const metricsRes = await app.inject({
+      method: 'GET',
+      url: `/api/workspaces/${workspaceId}/metrics`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(metricsRes.statusCode).toBe(200);
+    expect(metricsRes.json().metrics.kpis.totalTasks).toBeGreaterThanOrEqual(4);
+    expect(metricsRes.json().metrics.kanbanByColumn).toHaveLength(4);
+    expect(metricsRes.json().metrics.providerUsage).toHaveLength(5);
+
+    // 2. Governance warnings: member cannot close critical warning, owner can
+    const govRes = await app.inject({
+      method: 'GET',
+      url: `/api/workspaces/${workspaceId}/governance`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(govRes.statusCode).toBe(200);
+    expect(govRes.json().warnings.length).toBeGreaterThanOrEqual(3);
+    expect(govRes.json().decisions.length).toBeGreaterThanOrEqual(4);
+
+    const memberReviewCritical = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/governance/warnings/warn-seed-1/review`,
+      headers: { authorization: `Bearer ${member.accessToken}` },
+    });
+    expect(memberReviewCritical.statusCode).toBe(403);
+
+    const ownerReviewCritical = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/governance/warnings/warn-seed-1/review`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(ownerReviewCritical.statusCode).toBe(200);
+    expect(ownerReviewCritical.json().warning.status).toBe('reviewed');
+
+    // Create decision (ADR)
+    const createDecRes = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/governance/decisions`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+      payload: {
+        title: 'Adoptar Recharts para métricas',
+        summary: 'Librería ligera compatible con React 19 y tokens CSS.',
+        impact: 'low',
+        status: 'approved',
+        affectedFiles: ['apps/desktop/src/modules/MetricsModule.tsx'],
+        changesetId: 'CS-102',
+      },
+    });
+    expect(createDecRes.statusCode).toBe(201);
+    expect(createDecRes.json().decision.code).toMatch(/^ADR-/);
+
+    // 3. Prompt Studio generation + history
+    const genRes = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/prompts/generate`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+      payload: {
+        brief: 'Implementar notificaciones de escritorio en Tauri v2 para alertas rojas.',
+        taskType: 'code',
+        targetAi: 'claude',
+        attachments: [
+          { kind: 'file', ref: 'apps/desktop/src-tauri/src/lib.rs', label: 'lib.rs' },
+        ],
+      },
+    });
+    expect(genRes.statusCode).toBe(201);
+    const createdPrompt = genRes.json().prompt as {
+      contextVersionId: string;
+      generatedPrompt: string;
+      engine: string;
+    };
+    expect(createdPrompt.contextVersionId).toBe('v0.2.0-phase1');
+    expect(createdPrompt.engine).toBe('deterministic_template');
+    expect(createdPrompt.generatedPrompt).toContain('CONTEXT.md');
+    expect(createdPrompt.generatedPrompt).toContain('lib.rs');
+
+    const historyRes = await app.inject({
+      method: 'GET',
+      url: `/api/workspaces/${workspaceId}/prompts`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(historyRes.statusCode).toBe(200);
+    expect(historyRes.json().prompts).toHaveLength(1);
+
+    await app.close();
+  });
 });

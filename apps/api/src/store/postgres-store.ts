@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { and, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import {
   PROTECTED_PATH_PATTERNS,
@@ -6,10 +7,17 @@ import {
   type AuthUser,
   type ContextSnapshot,
   type ConversationSummary,
+  type DecisionImpact,
+  type DecisionRecord,
   type KanbanTask,
+  type PromptAttachment,
+  type PromptHistoryEntry,
+  type PromptTargetAi,
+  type PromptTaskType,
   type WorkspaceMember,
   type WorkspaceMembershipSummary,
   type WorkspaceRole,
+  type WorkspaceWarning,
 } from '@quetzalcoatl/contracts';
 import type { EncryptedEnvelope } from '@quetzalcoatl/crypto';
 import {
@@ -41,6 +49,9 @@ export class PostgresDataStore implements DataStore {
   readonly mode = 'postgres' as const;
   private readonly pool: ReturnType<typeof createDb>['pool'];
   private readonly db: QuetzalcoatlDb;
+  private readonly warningsCache = new Map<string, WorkspaceWarning[]>();
+  private readonly decisionsCache = new Map<string, DecisionRecord[]>();
+  private readonly promptHistoryCache: PromptHistoryEntry[] = [];
   private readonly fallbackContext = loadLocalContextSnapshot();
 
   constructor(connectionString: string) {
@@ -932,5 +943,98 @@ export class PostgresDataStore implements DataStore {
       )
       .returning({ id: kanbanTasks.id });
     return rows.length > 0;
+  }
+
+  async listWarnings(workspaceId: string): Promise<WorkspaceWarning[]> {
+    return this.warningsCache.get(workspaceId) ?? [];
+  }
+
+  async getWarningById(
+    workspaceId: string,
+    warningId: string,
+  ): Promise<WorkspaceWarning | null> {
+    return (
+      (this.warningsCache.get(workspaceId) ?? []).find(
+        (w) => w.id === warningId,
+      ) ?? null
+    );
+  }
+
+  async reviewWarning(
+    workspaceId: string,
+    warningId: string,
+    reviewerUserId: string,
+  ): Promise<WorkspaceWarning | null> {
+    const list = this.warningsCache.get(workspaceId) ?? [];
+    const target = list.find((w) => w.id === warningId);
+    if (!target) return null;
+    target.status = 'reviewed';
+    target.reviewedByUserId = reviewerUserId;
+    target.reviewedAt = new Date().toISOString();
+    return target;
+  }
+
+  async listDecisions(workspaceId: string): Promise<DecisionRecord[]> {
+    return this.decisionsCache.get(workspaceId) ?? [];
+  }
+
+  async createDecision(input: {
+    workspaceId: string;
+    title: string;
+    summary: string;
+    impact: DecisionImpact;
+    status: 'approved' | 'proposed';
+    affectedFiles: string[];
+    changesetId: string | null;
+    prUrl: string | null;
+    authorUserId: string;
+  }): Promise<DecisionRecord> {
+    const list = this.decisionsCache.get(input.workspaceId) ?? [];
+    const record: DecisionRecord = {
+      id: `dec-${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      code: `ADR-${String(list.length + 1).padStart(3, '0')}`,
+      title: input.title,
+      summary: input.summary,
+      impact: input.impact,
+      status: input.status,
+      affectedFiles: input.affectedFiles,
+      changesetId: input.changesetId,
+      prUrl: input.prUrl,
+      authorUserId: input.authorUserId,
+      createdAt: new Date().toISOString(),
+    };
+    list.push(record);
+    this.decisionsCache.set(input.workspaceId, list);
+    return record;
+  }
+
+  async listPromptHistory(
+    workspaceId: string,
+    userId: string,
+  ): Promise<PromptHistoryEntry[]> {
+    return this.promptHistoryCache
+      .filter((p) => p.workspaceId === workspaceId && p.userId === userId)
+      .slice(0, 25);
+  }
+
+  async savePromptHistory(input: {
+    workspaceId: string;
+    userId: string;
+    brief: string;
+    taskType: PromptTaskType;
+    targetAi: PromptTargetAi;
+    contextVersionId: string;
+    attachments: PromptAttachment[];
+    generatedPrompt: string;
+    engine: 'deterministic_template' | 'ai_gateway';
+  }): Promise<PromptHistoryEntry> {
+    const entry: PromptHistoryEntry = {
+      id: `prm-${randomUUID()}`,
+      ...input,
+      createdAt: new Date().toISOString(),
+    };
+    this.promptHistoryCache.unshift(entry);
+    return entry;
   }
 }

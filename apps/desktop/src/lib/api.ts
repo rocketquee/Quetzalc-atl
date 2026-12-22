@@ -6,6 +6,8 @@ import type {
   ByokStorageMode,
   ContextSnapshot,
   CreateInvitationResponse,
+  DecisionImpact,
+  DecisionRecord,
   InvitationSummary,
   KanbanColumn,
   KanbanPriority,
@@ -13,8 +15,14 @@ import type {
   MaskedProviderKey,
   PkceStartResponse,
   PreflightSecurityReport,
+  PromptAttachment,
+  PromptHistoryEntry,
+  PromptTargetAi,
+  PromptTaskType,
   WorkspaceMember,
+  WorkspaceMetrics,
   WorkspaceRole,
+  WorkspaceWarning,
 } from '@quetzalcoatl/contracts';
 
 const API_STORAGE_KEY = 'quetzalcoatl.apiBaseUrl';
@@ -423,6 +431,75 @@ export const api = {
   ) {
     return apiFetch<{ report: PreflightSecurityReport }>(
       `/api/workspaces/${workspaceId}/security/preflight`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  getMetrics(workspaceId: string, token: string) {
+    return apiFetch<{ metrics: WorkspaceMetrics }>(
+      `/api/workspaces/${workspaceId}/metrics`,
+      {},
+      token,
+    );
+  },
+
+  getGovernance(workspaceId: string, token: string) {
+    return apiFetch<{
+      warnings: WorkspaceWarning[];
+      decisions: DecisionRecord[];
+    }>(`/api/workspaces/${workspaceId}/governance`, {}, token);
+  },
+
+  reviewWarning(workspaceId: string, warningId: string, token: string) {
+    return apiFetch<{ warning: WorkspaceWarning }>(
+      `/api/workspaces/${workspaceId}/governance/warnings/${warningId}/review`,
+      { method: 'POST' },
+      token,
+    );
+  },
+
+  createDecision(
+    workspaceId: string,
+    token: string,
+    payload: {
+      title: string;
+      summary: string;
+      impact: DecisionImpact;
+      status: 'approved' | 'proposed';
+      affectedFiles: string[];
+      changesetId?: string | null;
+      prUrl?: string | null;
+    },
+  ) {
+    return apiFetch<{ decision: DecisionRecord }>(
+      `/api/workspaces/${workspaceId}/governance/decisions`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  listPrompts(workspaceId: string, token: string) {
+    return apiFetch<{ prompts: PromptHistoryEntry[] }>(
+      `/api/workspaces/${workspaceId}/prompts`,
+      {},
+      token,
+    );
+  },
+
+  generatePrompt(
+    workspaceId: string,
+    token: string,
+    payload: {
+      brief: string;
+      taskType: PromptTaskType;
+      targetAi: PromptTargetAi;
+      attachments: PromptAttachment[];
+      useAiEnhancement?: boolean;
+    },
+  ) {
+    return apiFetch<{ prompt: PromptHistoryEntry }>(
+      `/api/workspaces/${workspaceId}/prompts/generate`,
       { method: 'POST', body: JSON.stringify(payload) },
       token,
     );

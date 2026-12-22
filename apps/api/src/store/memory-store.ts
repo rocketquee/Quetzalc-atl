@@ -4,10 +4,17 @@ import type {
   AuthUser,
   ContextSnapshot,
   ConversationSummary,
+  DecisionImpact,
+  DecisionRecord,
   KanbanTask,
+  PromptAttachment,
+  PromptHistoryEntry,
+  PromptTargetAi,
+  PromptTaskType,
   WorkspaceMember,
   WorkspaceMembershipSummary,
   WorkspaceRole,
+  WorkspaceWarning,
 } from '@quetzalcoatl/contracts';
 import { loadLocalContextSnapshot } from './context-loader.js';
 import type {
@@ -43,6 +50,9 @@ export class InMemoryDataStore implements DataStore {
   private readonly pkceStates = new Map<string, PkcePendingState>();
   private readonly conversations = new Map<string, ConversationSummary>();
   private readonly tasks = new Map<string, KanbanTask>();
+  private readonly warnings = new Map<string, WorkspaceWarning>();
+  private readonly decisions = new Map<string, DecisionRecord>();
+  private readonly promptHistory: PromptHistoryEntry[] = [];
   private readonly contextSnapshot: ContextSnapshot;
 
   constructor() {
@@ -133,6 +143,126 @@ export class InMemoryDataStore implements DataStore {
     ];
     for (const task of seedTasks) {
       this.tasks.set(task.id, task);
+    }
+
+    const seedWarnings: WorkspaceWarning[] = [
+      {
+        id: 'warn-seed-1',
+        workspaceId: defaultWs.id,
+        severity: 'critical',
+        category: 'protected_path',
+        title: 'Rutas protegidas modificadas en #CS-101',
+        description:
+          'El ChangeSet toca packages/crypto/src/envelope.ts y .github/workflows/ci.yml. Exige revisión y cierre de owner/admin antes de fusionar a main.',
+        status: 'open',
+        affectedFiles: [
+          'packages/crypto/src/envelope.ts',
+          '.github/workflows/ci.yml',
+        ],
+        changesetId: 'CS-101',
+        reviewedByUserId: null,
+        reviewedAt: null,
+        createdAt: now,
+      },
+      {
+        id: 'warn-seed-2',
+        workspaceId: defaultWs.id,
+        severity: 'warning',
+        category: 'byok_budget',
+        title: 'Proveedores BYOK pendientes de vincular',
+        description:
+          'Configura al menos una API key cifrada (server_vault o OS Keychain) para habilitar el refinamiento IA en Prompt Studio y Chat Multi-IA.',
+        status: 'open',
+        affectedFiles: [],
+        changesetId: null,
+        reviewedByUserId: null,
+        reviewedAt: null,
+        createdAt: now,
+      },
+      {
+        id: 'warn-seed-3',
+        workspaceId: defaultWs.id,
+        severity: 'info',
+        category: 'stale_context',
+        title: 'CONTEXT.md sincronizado en v0.2.0-phase1',
+        description:
+          'Todos los módulos del workspace operan sobre la misma versión maestra de contexto.',
+        status: 'reviewed',
+        affectedFiles: ['CONTEXT.md'],
+        changesetId: null,
+        reviewedByUserId: 'system',
+        reviewedAt: now,
+        createdAt: now,
+      },
+    ];
+    for (const w of seedWarnings) {
+      this.warnings.set(w.id, w);
+    }
+
+    const seedDecisions: DecisionRecord[] = [
+      {
+        id: 'dec-seed-1',
+        workspaceId: defaultWs.id,
+        code: 'ADR-001',
+        title: 'Tauri v2 + React 19 como app de escritorio instalable',
+        summary:
+          'Prioriza binarios ligeros (~10–15 MB), OS Keychain nativo y loopback OAuth RFC 8252 sobre Electron.',
+        impact: 'high',
+        status: 'approved',
+        affectedFiles: ['apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/src/lib.rs'],
+        changesetId: 'CS-101',
+        prUrl: 'https://github.com/rocketquee/Quetzalc-atl/pull/new/feat/phase-1-foundation',
+        authorUserId: 'system',
+        createdAt: now,
+      },
+      {
+        id: 'dec-seed-2',
+        workspaceId: defaultWs.id,
+        code: 'ADR-003',
+        title: 'Bóveda BYOK dual (AES-256-GCM + OS Keychain solo local)',
+        summary:
+          'Combina Envelope Encryption en servidor para auditorías y sincronización con un modo opcional solo local sin persistencia en BD.',
+        impact: 'high',
+        status: 'approved',
+        affectedFiles: ['packages/crypto/src/envelope.ts', 'apps/api/src/routes/keys.ts'],
+        changesetId: 'CS-101',
+        prUrl: 'https://github.com/rocketquee/Quetzalc-atl/pull/new/feat/phase-1-foundation',
+        authorUserId: 'system',
+        createdAt: now,
+      },
+      {
+        id: 'dec-seed-3',
+        workspaceId: defaultWs.id,
+        code: 'ADR-006',
+        title: 'Cola pg-boss sobre PostgreSQL 16 (sin Redis en MVP)',
+        summary:
+          'Reduce costos e infraestructura en Fases 1–2 manteniendo colas tipadas y migraciones idempotentes.',
+        impact: 'medium',
+        status: 'approved',
+        affectedFiles: ['packages/db/src/queue.ts', 'packages/db/drizzle/0001_online_ready.sql'],
+        changesetId: 'CS-101',
+        prUrl: null,
+        authorUserId: 'system',
+        createdAt: now,
+      },
+      {
+        id: 'dec-seed-4',
+        workspaceId: defaultWs.id,
+        code: 'ADR-007',
+        title: 'Invitaciones QTZ-XXXX-XXXX y offboarding inmediato',
+        summary:
+          'Canje atómico en BD con revocación instantánea de sesiones y protección del último owner activo.',
+        impact: 'medium',
+        status: 'approved',
+        affectedFiles: ['apps/api/src/routes/invitations.ts', 'apps/api/src/store/postgres-store.ts'],
+        changesetId: 'CS-101',
+        prUrl: null,
+        authorUserId: 'system',
+        createdAt: now,
+      },
+    ];
+    for (const d of seedDecisions) {
+      this.decisions.set(d.id, d);
     }
   }
 
@@ -624,6 +754,102 @@ export class InMemoryDataStore implements DataStore {
     const task = this.tasks.get(taskId);
     if (!task || task.workspaceId !== workspaceId) return false;
     return this.tasks.delete(taskId);
+  }
+
+  async listWarnings(workspaceId: string): Promise<WorkspaceWarning[]> {
+    return [...this.warnings.values()].filter(
+      (w) => w.workspaceId === workspaceId,
+    );
+  }
+
+  async getWarningById(
+    workspaceId: string,
+    warningId: string,
+  ): Promise<WorkspaceWarning | null> {
+    const w = this.warnings.get(warningId);
+    if (!w || w.workspaceId !== workspaceId) return null;
+    return w;
+  }
+
+  async reviewWarning(
+    workspaceId: string,
+    warningId: string,
+    reviewerUserId: string,
+  ): Promise<WorkspaceWarning | null> {
+    const w = this.warnings.get(warningId);
+    if (!w || w.workspaceId !== workspaceId) return null;
+    w.status = 'reviewed';
+    w.reviewedByUserId = reviewerUserId;
+    w.reviewedAt = new Date().toISOString();
+    return w;
+  }
+
+  async listDecisions(workspaceId: string): Promise<DecisionRecord[]> {
+    return [...this.decisions.values()].filter(
+      (d) => d.workspaceId === workspaceId,
+    );
+  }
+
+  async createDecision(input: {
+    workspaceId: string;
+    title: string;
+    summary: string;
+    impact: DecisionImpact;
+    status: 'approved' | 'proposed';
+    affectedFiles: string[];
+    changesetId: string | null;
+    prUrl: string | null;
+    authorUserId: string;
+  }): Promise<DecisionRecord> {
+    const nextNum =
+      [...this.decisions.values()].filter(
+        (d) => d.workspaceId === input.workspaceId,
+      ).length + 8;
+    const record: DecisionRecord = {
+      id: `dec-${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      code: `ADR-${String(nextNum).padStart(3, '0')}`,
+      title: input.title,
+      summary: input.summary,
+      impact: input.impact,
+      status: input.status,
+      affectedFiles: input.affectedFiles,
+      changesetId: input.changesetId,
+      prUrl: input.prUrl,
+      authorUserId: input.authorUserId,
+      createdAt: new Date().toISOString(),
+    };
+    this.decisions.set(record.id, record);
+    return record;
+  }
+
+  async listPromptHistory(
+    workspaceId: string,
+    userId: string,
+  ): Promise<PromptHistoryEntry[]> {
+    return this.promptHistory
+      .filter((p) => p.workspaceId === workspaceId && p.userId === userId)
+      .slice(0, 25);
+  }
+
+  async savePromptHistory(input: {
+    workspaceId: string;
+    userId: string;
+    brief: string;
+    taskType: PromptTaskType;
+    targetAi: PromptTargetAi;
+    contextVersionId: string;
+    attachments: PromptAttachment[];
+    generatedPrompt: string;
+    engine: 'deterministic_template' | 'ai_gateway';
+  }): Promise<PromptHistoryEntry> {
+    const entry: PromptHistoryEntry = {
+      id: `prm-${randomUUID()}`,
+      ...input,
+      createdAt: new Date().toISOString(),
+    };
+    this.promptHistory.unshift(entry);
+    return entry;
   }
 
   async close(): Promise<void> {

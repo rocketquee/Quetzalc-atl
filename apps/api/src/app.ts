@@ -10,10 +10,13 @@ import { loadConfig, type AppConfig } from './config.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerContextRoutes } from './routes/context.js';
+import { registerGovernanceRoutes } from './routes/governance.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerInvitationRoutes } from './routes/invitations.js';
 import { registerKanbanRoutes } from './routes/kanban.js';
 import { registerKeyRoutes } from './routes/keys.js';
+import { registerMetricsRoutes } from './routes/metrics.js';
+import { registerPromptRoutes } from './routes/prompts.js';
 import { registerSecurityRoutes } from './routes/security.js';
 import { InMemoryDataStore } from './store/memory-store.js';
 import { PostgresDataStore } from './store/postgres-store.js';
@@ -80,6 +83,9 @@ export async function buildApp(options: BuildAppOptions = {}) {
   await registerChatRoutes(app, { store, config, cipher, router });
   await registerKanbanRoutes(app, { store, config });
   await registerSecurityRoutes(app, { store, config });
+  await registerMetricsRoutes(app, { store, config });
+  await registerGovernanceRoutes(app, { store, config });
+  await registerPromptRoutes(app, { store, config, cipher, router });
 
   return { app, config, store, cipher, router, jobQueue };
 }
