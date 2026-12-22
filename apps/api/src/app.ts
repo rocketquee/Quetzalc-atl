@@ -1,0 +1,175 @@
+import cors from '@fastify/cors';
+import Fastify from 'fastify';
+import { MultiAIRouter } from '@quetzalcoatl/ai-gateway';
+import {
+  EnvelopeCipher,
+  LocalMasterKeyKmsProvider,
+} from '@quetzalcoatl/crypto';
+import { createJobQueue, type JobQueueHandle } from '@quetzalcoatl/db';
+import { loadConfig, type AppConfig } from './config.js';
+import { runChangeSetAudit } from './modules/audit/pipeline.js';
+import {
+  GoogleCalendarClient,
+  type GoogleCalendarGateway,
+} from './modules/calendar/google-calendar.js';
+import { runCalendarSync } from './modules/calendar/google-calendar.js';
+import { runContextReindex } from './modules/context/indexer.js';
+import {
+  GitHubAppClient,
+  type GitHubGateway,
+} from './modules/github/client.js';
+import { registerAiRoutes } from './routes/ai.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { registerCalendarRoutes } from './routes/calendar.js';
+import { registerChangeSetRoutes } from './routes/changesets.js';
+import { registerChatRoutes } from './routes/chat.js';
+import { registerContextRoutes } from './routes/context.js';
+import { registerGovernanceRoutes } from './routes/governance.js';
+import { registerHealthRoutes } from './routes/health.js';
+import { registerInvitationRoutes } from './routes/invitations.js';
+import { registerKanbanRoutes } from './routes/kanban.js';
+import { registerKeyRoutes } from './routes/keys.js';
+import { registerMetricsRoutes } from './routes/metrics.js';
+import { registerPromptRoutes } from './routes/prompts.js';
+import { registerResearchRoutes } from './routes/research.js';
+import { registerSecurityRoutes } from './routes/security.js';
+import { registerWebhookRoutes } from './routes/webhooks.js';
+import { InMemoryDataStore } from './store/memory-store.js';
+import { PostgresDataStore } from './store/postgres-store.js';
+import type { DataStore } from './store/types.js';
+
+export interface BuildAppOptions {
+  config?: AppConfig;
+  store?: DataStore;
+  router?: MultiAIRouter;
+  github?: GitHubGateway;
+  calendarGateway?: GoogleCalendarGateway;
+  aiFetch?: typeof fetch;
+  enablePgBoss?: boolean;
+}
+
+export async function buildApp(options: BuildAppOptions = {}) {
+  const config = options.config ?? loadConfig();
+  const store: DataStore =
+    options.store ??
+    (!config.useInMemoryStore && config.databaseUrl
+      ? new PostgresDataStore(config.databaseUrl)
+      : new InMemoryDataStore());
+
+  const cipher = new EnvelopeCipher(
+    new LocalMasterKeyKmsProvider(config.kmsMasterKeyHex),
+  );
+  const router = options.router ?? new MultiAIRouter();
+  const github: GitHubGateway =
+    options.github ??
+    new GitHubAppClient({
+      appId: config.githubAppId,
+      privateKey: config.githubPrivateKey,
+    });
+  const calendarGateway: GoogleCalendarGateway =
+    options.calendarGateway ?? new GoogleCalendarClient();
+
+  let jobQueue: JobQueueHandle | null = null;
+  if (
+    options.enablePgBoss !== false &&
+    config.databaseUrl &&
+    !config.useInMemoryStore
+  ) {
+    try {
+      jobQueue = await createJobQueue(config.databaseUrl, {
+        onAuditChangeset: async (payload) => {
+          await runChangeSetAudit({
+            store,
+            github,
+            router,
+            cipher,
+            changesetId: payload.changesetId,
+          });
+        },
+        onReindexContext: async (payload) => {
+          await runContextReindex({
+            store,
+            workspaceId: payload.workspaceId,
+            commitSha: payload.commitSha,
+          });
+        },
+        onCalendarSync: async (payload) => {
+          await runCalendarSync({
+            store,
+            cipher,
+            calendarGateway,
+            workspaceId: payload.workspaceId,
+            taskId: payload.taskId,
+          });
+        },
+      });
+    } catch (err) {
+      console.warn('pg-boss no pudo iniciar todavía:', err);
+    }
+  }
+
+  const app = Fastify({ logger: false, trustProxy: config.trustProxy });
+  await app.register(cors, {
+    origin:
+      config.corsAllowedOrigins.length > 0
+        ? config.corsAllowedOrigins
+        : config.nodeEnv === 'production'
+          ? false
+          : true,
+    credentials: true,
+  });
+
+  app.addHook('onClose', async () => {
+    await jobQueue?.stop();
+    await store.close?.();
+  });
+
+  await registerHealthRoutes(app, {
+    store,
+    config,
+    pgBossReady: Boolean(jobQueue),
+  });
+  await registerAuthRoutes(app, { store, config });
+  await registerInvitationRoutes(app, { store, config });
+  await registerKeyRoutes(app, { store, config, cipher, router });
+  await registerAiRoutes(app, {
+    store,
+    config,
+    cipher,
+    router,
+    aiFetch: options.aiFetch,
+  });
+  await registerContextRoutes(app, { store, config, router, jobQueue });
+  await registerChatRoutes(app, { store, config, cipher, router });
+  await registerKanbanRoutes(app, { store, config });
+  await registerSecurityRoutes(app, { store, config });
+  await registerMetricsRoutes(app, { store, config });
+  await registerGovernanceRoutes(app, { store, config });
+  await registerPromptRoutes(app, { store, config, cipher, router });
+  await registerChangeSetRoutes(app, {
+    store,
+    config,
+    github,
+    router,
+    cipher,
+    jobQueue,
+  });
+  await registerWebhookRoutes(app, {
+    store,
+    config,
+    github,
+    router,
+    cipher,
+    jobQueue,
+  });
+  await registerResearchRoutes(app, { store, config, jobQueue });
+  await registerCalendarRoutes(app, {
+    store,
+    config,
+    cipher,
+    calendarGateway,
+    jobQueue,
+  });
+
+  return { app, config, store, cipher, router, github, calendarGateway, jobQueue };
+}

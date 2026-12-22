@@ -1,11 +1,11 @@
 # Quetzalcóatl
 
-> **AI Control Plane colaborativo de escritorio** — Orquesta múltiples APIs de IA bajo un único contexto maestro versionado, con auditoría automática, integración protegida con GitHub y aprobación obligatoria del Administrador (*human-in-the-loop*).
+> **AI Control Plane colaborativo de escritorio** — Orquesta múltiples APIs de IA bajo un único contexto maestro versionado, con autenticación flexible, códigos de invitación, Tablero Kanban, Calendario extensible, auditoría automática e integración protegida con GitHub.
 
-![Estado](https://img.shields.io/badge/Estado-Fase%200%3A%20Documentaci%C3%B3n-2563EB)
+![Estado](https://img.shields.io/badge/Estado-Fase%201%3A%20N%C3%BAcleo%20en%20Progreso-2563EB)
 ![Plataforma](https://img.shields.io/badge/App-Tauri%20v2%20(Win%20%7C%20macOS%20%7C%20Linux)-0F172A)
-![Stack](https://img.shields.io/badge/Stack-React%2019%20%7C%20TypeScript%20%7C%20Fastify-475569)
-![Datos](https://img.shields.io/badge/DB-PostgreSQL%2016%20%2B%20pgvector-16A34A)
+![Stack](https://img.shields.io/badge/Stack-React%2019%20%7C%20TypeScript%20%7C%20Fastify%205-475569)
+![Datos](https://img.shields.io/badge/DB-PostgreSQL%2016%20%2B%20pgvector%20%2B%20pg--boss-16A34A)
 
 ---
 
@@ -13,96 +13,76 @@
 
 **Quetzalcóatl** es una **aplicación de escritorio instalable** (no un sitio web ni un SaaS de navegador) diseñada para equipos que trabajan con varios modelos de IA en paralelo sin perder el control ni comprometer su rama `main`.
 
-Todas las conversaciones, investigaciones y propuestas de código comparten el mismo contexto maestro ([`CONTEXT.md`](CONTEXT.md) + memoria RAG versionada mediante `context_version_id`). Ninguna IA ni integrante puede escribir directamente en `main`: todo cambio nace como un `ChangeSet` en una rama temporal `ai/<id>`, atraviesa una auditoría automática (técnica + semántica) y requiere la aprobación explícita del Administrador.
+Todas las conversaciones, investigaciones, tareas y propuestas de código comparten el mismo contexto maestro ([`CONTEXT.md`](CONTEXT.md) + memoria RAG versionada mediante `context_version_id`). Ninguna IA ni integrante puede escribir directamente en `main`: todo cambio pasa por `ChangeSets`, auditoría automática (GitHub Actions + Auditor Semántico) y aprobación explícita del Administrador.
 
 ---
 
-## Módulos de la Aplicación
-
-La navegación lateral organiza el Control Plane en seis módulos:
+## Módulos de la Aplicación (7)
 
 | Módulo | Función Principal |
 | --- | --- |
-| **Auditoría & Cambios** | Bandeja de `ChangeSets`, visor de diff, semáforo de auditoría (checks + IA auditora) y decisiones del Admin (**Aprobar y fusionar**, **Pedir ajustes**, **Rechazar**). |
-| **Chat Multi-IA** | Conversaciones conectadas a OpenAI, Gemini, Anthropic, Groq y OpenRouter con selector de modelo, `context_version_id` activo y estimación de tokens/costo. |
+| **Auditoría & Cambios** | Bandeja de `ChangeSets`, visor de diff, semáforo de auditoría, preflight de **rutas protegidas / fugas de secretos** y decisiones del Admin. |
+| **Tablero / Tareas** | Kanban ligero estilo Trello (`Por hacer`, `En progreso`, `En auditoría`, `Hecho`), etiquetas, fechas límite sincronizadas con Calendario y enlaces a `ChangeSets` / `Investigaciones`. |
+| **Chat Multi-IA** | Conversaciones conectadas a OpenAI, Gemini, Anthropic, Groq y OpenRouter con streaming SSE, `context_version_id` activo y soporte de llaves servidor o solo local. |
 | **Investigaciones** | Hub de hallazgos, decisiones técnicas (ADRs) y experimentos vinculados bidireccionalmente a commits, PRs y `ChangeSets`. |
-| **Calendario & Notas** | Calendario colaborativo con anotaciones personales o compartidas (notas, hitos, bloqueos y recordatorios) enlazadas a cambios o investigaciones. |
-| **API Keys (BYOK)** | Gestión segura de llaves personales (cifradas en bóveda) y llaves asignadas al workspace, con validación de estado, cuotas y presupuestos. |
-| **Configuración / GitHub** | Autenticación Google, roles (`owner` / `admin` / `member`), vinculación de GitHub App, reglas de protección de `main`, lista blanca de proveedores y estado del índice de contexto. |
+| **Calendario & Notas** | Base interna en PostgreSQL exportable a `.ics`, sincronizada con fechas del Kanban + **skill opcional de Google Calendar** (`calendar.events`). |
+| **API Keys (BYOK)** | Gestión dual: **bóveda cifrada en servidor (`AES-256-GCM` + KMS)** o modo opcional **"solo local en OS Keychain"**, con aviso claro "Login ≠ API Keys". |
+| **Configuración / GitHub** | Auth flexible (Google PKCE principal + extensible GitHub/Magic Link), **códigos de invitación (`QTZ-XXXX-XXXX`)**, **offboarding/revocación**, rutas protegidas y GitHub App. |
 
 ---
 
-## Principios de Arquitectura y Seguridad
+## Principios y Decisiones Cerradas
 
-- **App nativa ligera (Tauri v2):** Instalador multiplataforma (~10–15 MB) con núcleo en Rust, **OS Keychain** para tokens de sesión y comunicación segura por TLS hacia el backend.
-- **Autenticación 100% Google OAuth 2.0 + PKCE:** Inicio de sesión en el navegador del sistema (RFC 8252), intercambio de tokens en el servidor y sin `client_secret` expuesto en el binario.
-- **Bóveda BYOK cifrada:** Envelope Encryption (**AES-256-GCM + KMS**) para proteger las llaves de OpenAI, Gemini, Anthropic, Groq y OpenRouter.
-- **Protección real de `main`:** Integración por **GitHub App** con privilegio mínimo, ramas temporales `ai/<id>`, Pull Requests obligatorios, verificación `expected_head_sha` anti-TOCTOU y webhook HMAC-SHA256.
-- **Auditoría segura sin RCE:** `lint`, `tests` y escaneo de secretos (`gitleaks`) corren en runners efímeros de **GitHub Actions**; el worker interno de Quetzalcóatl ejecuta únicamente reglas de política y el **Auditor Semántico IA**.
-
----
-
-## Lineamientos Visuales (UI/UX)
-
-Interfaz minimalista de alta legibilidad pensada para trabajo prolongado:
-
-- **Fondo principal:** Blanco puro `#FFFFFF`
-- **Superficies secundarias:** `#F8FAFC`
-- **Bordes finos:** `#E2E8F0`
-- **Acento primario:** Azul `#2563EB`
-- **Texto principal / secundario:** `#0F172A` / `#475569`
-- **Semáforos de auditoría:** Aprobado `#16A34A` · Advertencia `#D97706` · Bloqueado/Riesgo `#DC2626`
+- **App nativa ligera (Tauri v2):** Núcleo Rust con **OS Keychain** (`keyring`), loopback OAuth (RFC 8252) y firma Ed25519 para updates internos.
+- **Autenticación flexible + Invitaciones:** Google OAuth 2.0 + PKCE como método principal, extensible a GitHub y Magic Link; acceso al workspace por códigos `QTZ-XXXX-XXXX` y offboarding con revocación inmediata de sesiones.
+- **Bóveda BYOK dual:** `server_vault` (`AES-256-GCM` Envelope Encryption) por defecto + `local_keychain` opcional (envío efímero TLS sin persistencia en BD ni uso en workers).
+- **Auditoría segura sin RCE:** `lint`, `typecheck`, `tests`, `gitleaks` y supply chain corren en **GitHub Actions**; el Control Plane usa **`pg-boss` sobre PostgreSQL 16** (sin Redis en Fases 1–2).
+- **Rutas protegidas y cero fugas:** Lista canónica en `packages/contracts/src/security.ts`, verificada tanto en backend como en CI.
 
 ---
 
-## Documentación del Proyecto
+## Documentación
 
 | Documento | Descripción |
 | --- | --- |
-| [`docs/INCONSISTENCIAS_Y_RIESGOS.md`](docs/INCONSISTENCIAS_Y_RIESGOS.md) | Análisis crítico de riesgos de seguridad, limitaciones técnicas, ambigüedades y decisiones pendientes antes de codificar. |
-| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Justificación del stack, diagramas Mermaid de componentes y secuencia, diseño del AI Gateway, modelo de datos y árbol del monorepo. |
-| [`CONTEXT.md`](CONTEXT.md) | Documento maestro de contexto (`context_version_id`) que rige a todas las IAs y colaboradores del repositorio. |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Plan de implementación por fases (Fase 0 a Fase 4), entregables y criterios de aceptación. |
+| [`docs/INCONSISTENCIAS_Y_RIESGOS.md`](docs/INCONSISTENCIAS_Y_RIESGOS.md) | Decisiones cerradas de Fase 0 y mitigaciones de seguridad (I-01 a I-14). |
+| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Stack justificado, diagramas Mermaid, auth extensible, BYOK dual, gobernanza de merges y árbol del monorepo. |
+| [`CONTEXT.md`](CONTEXT.md) | Contexto maestro (`v0.2.0-phase1`), reglas inviolables y lista oficial de rutas protegidas. |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Plan por fases (Fase 0 completada, Fase 1 en progreso, Fases 2–4). |
 
 ---
 
-## Estado Actual y Arranque Rápido (Preparación Fase 1)
+## Arranque Rápido Local (Fase 1)
 
-> [!NOTE]
-> El repositorio se encuentra actualmente en **Fase 0 (Arquitectura y Documentación)**. Aún no existe código ejecutable; la estructura del monorepo y los scripts se crearán tras la aprobación del Administrador.
+### Prerrequisitos
+- **Node.js** `>= 22` y **pnpm** `>= 9`
+- *(Opcional para DB real)* **Docker** (PostgreSQL 16 + `pgvector` + `pg-boss` vía `docker-compose.yml`)
+- *(Opcional para binario nativo)* **Rust / Cargo** + dependencias de Tauri v2 para tu SO
 
-### Prerrequisitos previstos para Fase 1
-
-- **Node.js** `>= 22 LTS`
-- **pnpm** `>= 9`
-- **Rust / Cargo** (toolchain estable) + dependencias nativas de Tauri v2 para tu sistema operativo
-- **Docker** (o instancia local de **PostgreSQL 16 + `pgvector`** y opcionalmente **Redis**)
-- Credenciales de desarrollo:
-  - Cliente **Google OAuth 2.0** (tipo Web/Backend + URI loopback RFC 8252)
-  - **GitHub App** instalada en un repositorio de pruebas (para Fase 2)
-  - Al menos una API key de prueba (OpenAI, Gemini, Anthropic, Groq u OpenRouter)
-
-### Flujo de comandos previsto (una vez iniciada la Fase 1)
-
+### Opción A — Desarrollo rápido (sin Docker ni Rust)
 ```bash
-# 1. Instalar dependencias del monorepo
 pnpm install
+pnpm dev:api            # Backend en http://localhost:3001 (InMemoryStore + dev auth local)
+pnpm dev:desktop:web    # UI React/Tailwind en http://localhost:1420 (proxy /api)
+```
 
-# 2. Copiar y completar variables de entorno locales del backend
+### Opción B — Con PostgreSQL 16 (`pgvector` + `pg-boss`)
+```bash
+docker compose up -d postgres
 cp apps/api/.env.example apps/api/.env
-
-# 3. Levantar base de datos local (PostgreSQL + pgvector) y ejecutar migraciones
-pnpm --filter @quetzalcoatl/db migrate
-
-# 4. Iniciar backend API + AI Gateway
+pnpm db:migrate
 pnpm dev:api
+```
 
-# 5. En otra terminal, iniciar la app de escritorio Tauri v2
+### Opción C — App de escritorio nativa (requiere Rust / Cargo)
+```bash
 pnpm dev:desktop
 ```
 
----
-
-## Licencia
-
-Por definir antes del primer release público (sugerido: privada/interna durante MVP).
+### Verificación
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```

@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: quetzalcoatl-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: quetzalcoatl
+      POSTGRES_PASSWORD: quetzalcoatl_dev_password
+      POSTGRES_DB: quetzalcoatl
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./packages/db/drizzle/0000_initial.sql:/docker-entrypoint-initdb.d/0000_initial.sql:ro
+      - ./packages/db/drizzle/0001_online_ready.sql:/docker-entrypoint-initdb.d/0001_online_ready.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quetzalcoatl -d quetzalcoatl"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: quetzalcoatl-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3001
+      TRUST_PROXY: "true"
+      DATABASE_URL: postgresql://quetzalcoatl:quetzalcoatl_dev_password@postgres:5432/quetzalcoatl
+      ALLOW_DEV_AUTH: "false"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:1420,tauri://localhost,http://tauri.localhost}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in environment}
+      QUETZALCOATL_KMS_MASTER_KEY: ${QUETZALCOATL_KMS_MASTER_KEY:?Set 64-hex KMS key in environment}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    ports:
+      - "3001:3001"
+
+volumes:
+  pgdata:
