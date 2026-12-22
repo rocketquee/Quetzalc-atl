@@ -21,6 +21,7 @@ export const PkceStartResponseSchema = z.object({
   state: z.string(),
   authorizationUrl: z.string(),
   usesLoopbackRfc8252: z.boolean(),
+  isConfigured: z.boolean().default(false),
   note: z.string(),
 });
 export type PkceStartResponse = z.infer<typeof PkceStartResponseSchema>;

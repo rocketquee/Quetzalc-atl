@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import {
   PROTECTED_PATH_PATTERNS,
   type AIProvider,
@@ -430,7 +430,11 @@ export class PostgresDataStore implements DataStore {
   }
 
   async savePkceState(entry: PkcePendingState): Promise<void> {
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 10 * 60 * 1000);
+    await this.db
+      .delete(oauthPkceStates)
+      .where(lte(oauthPkceStates.expiresAt, now));
     await this.db.insert(oauthPkceStates).values({
       state: entry.state,
       provider: entry.provider,

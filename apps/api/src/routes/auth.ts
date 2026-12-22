@@ -68,19 +68,38 @@ export async function registerAuthRoutes(
 ) {
   const { store, config } = deps;
 
-  app.post('/api/auth/pkce/start', async (request, reply) => {
-    const parsed = PkceStartRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply
-        .code(400)
-        .send({ error: 'Payload inválido', details: parsed.error.flatten() });
-    }
+  async function buildPkceStart(input: {
+    provider: AuthProvider;
+    redirectUri: string;
+    codeChallenge?: string;
+    email?: string;
+  }) {
+    const { provider, redirectUri, codeChallenge, email } = input;
+    const hasGoogleOAuth = Boolean(
+      config.googleClientId && config.googleClientSecret,
+    );
+    const hasGitHubOAuth = Boolean(
+      config.githubClientId && config.githubClientSecret,
+    );
+    const isConfigured =
+      provider === 'google'
+        ? hasGoogleOAuth
+        : provider === 'github'
+          ? hasGitHubOAuth
+          : false;
 
-    const { provider, redirectUri, codeChallenge, email } = parsed.data;
-    if (provider !== 'magic_link' && !codeChallenge) {
-      return reply.code(400).send({
-        error: 'codeChallenge (PKCE S256) es obligatorio para proveedores OAuth',
-      });
+    if (!isConfigured && !config.allowDevAuth) {
+      const missingVarsMessage =
+        provider === 'google'
+          ? 'Faltan GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET.'
+          : provider === 'github'
+            ? 'Faltan GITHUB_CLIENT_ID y GITHUB_CLIENT_SECRET.'
+            : 'Magic Link en producción requiere configurar proveedor SMTP.';
+      return {
+        ok: false as const,
+        status: 501 as const,
+        error: `OAuth no configurado para ${provider}. ${missingVarsMessage}`,
+      };
     }
 
     const state = generateSecureToken(16);
@@ -106,13 +125,16 @@ export async function registerAuthRoutes(
         redirect_uri: redirectUri,
         response_type: 'code',
         scope: 'openid email profile',
+        prompt: 'select_account',
+        access_type: 'online',
         state,
         code_challenge: codeChallenge ?? '',
         code_challenge_method: 'S256',
       });
       authorizationUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
-      note =
-        'Recuerda: iniciar sesión con Google solo autentica tu identidad; las API keys BYOK se configuran por separado.';
+      note = isConfigured
+        ? 'Abre el navegador del sistema y elige tu cuenta de Google. Las API keys BYOK se configuran por separado.'
+        : 'Google OAuth aún no está configurado en el backend (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).';
     } else if (provider === 'github') {
       const params = new URLSearchParams({
         client_id: config.githubClientId ?? 'CONFIGURE_GITHUB_CLIENT_ID',
@@ -123,21 +145,78 @@ export async function registerAuthRoutes(
         code_challenge_method: 'S256',
       });
       authorizationUrl = `https://github.com/login/oauth/authorize?${params.toString()}`;
-      note =
-        'Autenticación GitHub OAuth extensible. Las API keys de IA se gestionan en el módulo BYOK.';
+      note = isConfigured
+        ? 'Autenticación GitHub OAuth real. Las API keys de IA se gestionan en el módulo BYOK.'
+        : 'GitHub OAuth aún no está configurado en el backend (GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET).';
     } else {
       authorizationUrl = `${redirectUri}?state=${encodeURIComponent(state)}&provider=magic_link`;
       note =
         'Magic Link preparado para cualquier correo electrónico (requiere proveedor SMTP en producción).';
     }
 
-    return reply.send({
-      provider,
-      state,
-      authorizationUrl,
-      usesLoopbackRfc8252,
-      note,
+    return {
+      ok: true as const,
+      payload: {
+        provider,
+        state,
+        authorizationUrl,
+        usesLoopbackRfc8252,
+        isConfigured,
+        note,
+      },
+    };
+  }
+
+  app.get('/api/auth/google/start', async (request, reply) => {
+    const query = request.query as {
+      redirect_uri?: string;
+      code_challenge?: string;
+    };
+    const redirectUri = query.redirect_uri?.trim();
+    const codeChallenge = query.code_challenge?.trim();
+    if (!redirectUri || !codeChallenge || codeChallenge.length < 43) {
+      return reply.code(400).send({
+        error:
+          'Los parámetros redirect_uri y code_challenge (PKCE S256) son obligatorios.',
+      });
+    }
+
+    const result = await buildPkceStart({
+      provider: 'google',
+      redirectUri,
+      codeChallenge,
     });
+    if (!result.ok) {
+      return reply.code(result.status).send({ error: result.error });
+    }
+    return reply.send(result.payload);
+  });
+
+  app.post('/api/auth/pkce/start', async (request, reply) => {
+    const parsed = PkceStartRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply
+        .code(400)
+        .send({ error: 'Payload inválido', details: parsed.error.flatten() });
+    }
+
+    const { provider, redirectUri, codeChallenge, email } = parsed.data;
+    if (provider !== 'magic_link' && !codeChallenge) {
+      return reply.code(400).send({
+        error: 'codeChallenge (PKCE S256) es obligatorio para proveedores OAuth',
+      });
+    }
+
+    const result = await buildPkceStart({
+      provider,
+      redirectUri,
+      codeChallenge,
+      email,
+    });
+    if (!result.ok) {
+      return reply.code(result.status).send({ error: result.error });
+    }
+    return reply.send(result.payload);
   });
 
   app.post('/api/auth/pkce/exchange', async (request, reply) => {

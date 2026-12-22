@@ -360,6 +360,12 @@ export class InMemoryDataStore implements DataStore {
   }
 
   async savePkceState(entry: PkcePendingState): Promise<void> {
+    const cutoff = Date.now() - 10 * 60 * 1000;
+    for (const [k, v] of this.pkceStates.entries()) {
+      if (v.createdAt <= cutoff) {
+        this.pkceStates.delete(k);
+      }
+    }
     this.pkceStates.set(entry.state, entry);
   }
 

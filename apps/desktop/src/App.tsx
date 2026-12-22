@@ -29,7 +29,12 @@ import {
   type DockTab,
 } from './components/workspace/RightDock.tsx';
 import { api, onApiLog, type ApiLogEntry, type ProviderInfo } from './lib/api.ts';
-import { keychainDelete, keychainSet } from './lib/keychain.ts';
+import {
+  isTauriRuntime,
+  keychainDelete,
+  keychainGet,
+  keychainSet,
+} from './lib/keychain.ts';
 import { PHASE1_DIFF_PREVIEWS } from './lib/workspace-data.ts';
 import { AuditModule } from './modules/AuditModule.tsx';
 import { ByokModule } from './modules/ByokModule.tsx';
@@ -96,6 +101,26 @@ export function App() {
       .catch(() => setProviders([]));
   }, []);
 
+  // Auto-restore session from OS Keychain when running as native Tauri v2 desktop app
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let cancelled = false;
+    keychainGet('session:refreshToken')
+      .then(async (savedToken) => {
+        if (!savedToken || cancelled) return;
+        const refreshed = await api.refresh(savedToken);
+        if (cancelled) return;
+        await keychainSet('session:refreshToken', refreshed.refreshToken);
+        setSession(refreshed);
+      })
+      .catch(async () => {
+        await keychainDelete('session:refreshToken').catch(() => {});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const loadWorkspaceData = useCallback(async () => {
     if (!session || !workspaceId) return;
     const [ctxRes, keysRes, tasksRes, membersRes] = await Promise.all([
@@ -145,6 +170,9 @@ export function App() {
   }
 
   async function handleLogout() {
+    if (session) {
+      await api.logout(session.accessToken).catch(() => {});
+    }
     await keychainDelete('session:refreshToken');
     setSession(null);
     setPendingInviteCode(undefined);

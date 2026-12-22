@@ -186,21 +186,30 @@ Configura `CORS_ALLOWED_ORIGINS` únicamente con los orígenes legítimos de tu 
 
 No uses `*` en producción con credenciales habilitadas.
 
-### Consola de Google Cloud OAuth 2.0
+### Consola de Google Cloud OAuth 2.0 (Selector de cuentas real)
+
+> Quetzalcóatl envía siempre `prompt=select_account` + PKCE `S256` al navegador predeterminado del sistema (nunca WebView embebido). Cualquier cuenta de Google puede iniciar sesión; este login es 100% independiente de las API keys BYOK.
 
 1. Ve a **Google Cloud Console → APIs & Services → OAuth consent screen**:
-   - Configura nombre de la aplicación, correo de soporte y dominios autorizados.
-   - Si el equipo usa Google Workspace propio, elige **Internal**; si hay cuentas externas, usa **External** y publica o añade usuarios de prueba.
-   - Scopes mínimos: `openid`, `email`, `profile` (y solo si activas sincronización de calendario, el scope correspondiente de Google Calendar).
+   - **User Type:** selecciona **`External`** para permitir cuentas fuera de tu proyecto u organización (Gmail personales y Google Workspace de terceros).
+   - Mientras la app esté en modo **Testing**, agrega las cuentas que probarán hoy en **Test users** (hasta 100 cuentas externas). Cuando esté lista para el equipo general, pulsa **Publish app**.
+   - **Scopes mínimos:** `openid`, `email`, `profile`.
 2. Ve a **APIs & Services → Credentials → Create Credentials → OAuth client ID**:
-   - **Para `apps/desktop` (flujo PKCE loopback RFC 8252):**
-     - Crea un cliente tipo **Desktop app** (o **Web application** con soporte loopback).
-     - En clientes loopback conforme a RFC 8252 (`http://127.0.0.1:<puerto>/callback` o `http://localhost:<puerto>/callback`), el servidor API valida y persiste el `state` + `code_challenge` en la tabla `oauth_pkce_states` con expiración corta (`expires_at`).
-     - Si usas tipo **Web application**, registra las URIs de redirección autorizadas exactas del callback del servidor y los puertos loopback que utilice tu entorno (por ejemplo `https://api.tu-dominio.com/auth/google/callback` y, para pruebas locales, `http://127.0.0.1:1420/auth/callback` / `http://localhost:1420/auth/callback`).
-   - **Orígenes JavaScript autorizados (si usas web):**
-     - `https://app.tu-dominio.com`
-3. Copia `Client ID` y `Client Secret` a `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` en `apps/api`.
-4. Si usas GitHub OAuth, configura la callback URL `https://api.tu-dominio.com/auth/github/callback` en la OAuth App y carga `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`.
+   - **Para la app de escritorio nativa Tauri v2 (recomendado):**
+     - Application type: **`Desktop app`**.
+     - No necesitas fijar un puerto fijo en `Authorized redirect URIs`: según **RFC 8252**, Google autoriza automáticamente cualquier loopback `http://127.0.0.1:<puerto>/callback` reservado por Rust en `apps/desktop/src-tauri/src/lib.rs`.
+   - **Opcional — solo si también pruebas con vista previa web (`pnpm dev:desktop:web`):**
+     - Application type: **`Web application`**.
+     - `Authorized JavaScript origins`: `http://localhost:1420`
+     - `Authorized redirect URIs`: `http://localhost:1420/auth/callback`
+3. Copia **`Client ID`** y **`Client Secret`** en `apps/api/.env` (o en las variables del PaaS):
+   ```dotenv
+   GOOGLE_CLIENT_ID="tu-client-id.apps.googleusercontent.com"
+   GOOGLE_CLIENT_SECRET="GOCSPX-tu-client-secret"
+   # En producción siempre false; en local puedes dejar false para probar solo OAuth real:
+   ALLOW_DEV_AUTH=false
+   ```
+4. Si usas GitHub OAuth, configura `GITHUB_CLIENT_ID` y `GITHUB_CLIENT_SECRET` con callback loopback o web (`/auth/callback`).
 
 ---
 

@@ -623,7 +623,7 @@ describe('@quetzalcoatl/api integration', () => {
     await app.close();
   });
 
-  it('returns 501 for PKCE exchange when allowDevAuth is false and provider secrets are missing', async () => {
+  it('returns 501 for PKCE start and exchange when allowDevAuth is false and provider secrets are missing', async () => {
     const store = new InMemoryDataStore();
     const config = loadConfig({ NODE_ENV: 'test', ALLOW_DEV_AUTH: 'false' });
     const { app } = await buildApp({ config, store, enablePgBoss: false });
@@ -638,6 +638,16 @@ describe('@quetzalcoatl/api integration', () => {
         codeChallenge: pkce.codeChallenge,
       },
     });
+    expect(startRes.statusCode).toBe(501);
+    expect(startRes.json().error).toContain('GOOGLE_CLIENT_ID');
+
+    await store.savePkceState({
+      state: 'seeded-state-no-creds',
+      provider: 'google',
+      codeChallenge: pkce.codeChallenge,
+      redirectUri: 'http://127.0.0.1:42010/callback',
+      createdAt: Date.now(),
+    });
     const exRes = await app.inject({
       method: 'POST',
       url: '/api/auth/pkce/exchange',
@@ -645,11 +655,61 @@ describe('@quetzalcoatl/api integration', () => {
         provider: 'google',
         code: 'code-123',
         codeVerifier: pkce.codeVerifier,
-        state: startRes.json().state,
+        state: 'seeded-state-no-creds',
       },
     });
     expect(exRes.statusCode).toBe(501);
     expect(exRes.json().error).toContain('GOOGLE_CLIENT_ID');
+
+    await app.close();
+  });
+
+  it('builds Google OAuth URL with prompt=select_account, exposes GET /api/auth/google/start, and purges expired PKCE states', async () => {
+    const store = new InMemoryDataStore();
+    const config = loadConfig({
+      NODE_ENV: 'test',
+      ALLOW_DEV_AUTH: 'true',
+      GOOGLE_CLIENT_ID: 'test-client-id.apps.googleusercontent.com',
+      GOOGLE_CLIENT_SECRET: 'test-secret',
+    });
+    const { app } = await buildApp({ config, store, enablePgBoss: false });
+
+    // Seed an expired PKCE state to verify TTL purge on savePkceState
+    await store.savePkceState({
+      state: 'expired-state-123',
+      provider: 'google',
+      codeChallenge: 'a'.repeat(43),
+      redirectUri: 'http://127.0.0.1:41234/callback',
+      createdAt: Date.now() - 15 * 60 * 1000,
+    });
+
+    const pkce = generatePkcePair();
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/auth/google/start?redirect_uri=${encodeURIComponent('http://127.0.0.1:41234/callback')}&code_challenge=${encodeURIComponent(pkce.codeChallenge)}`,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as {
+      authorizationUrl: string;
+      usesLoopbackRfc8252: boolean;
+      isConfigured: boolean;
+    };
+    expect(body.isConfigured).toBe(true);
+    expect(body.usesLoopbackRfc8252).toBe(true);
+    const url = new URL(body.authorizationUrl);
+    expect(url.origin + url.pathname).toBe(
+      'https://accounts.google.com/o/oauth2/v2/auth',
+    );
+    expect(url.searchParams.get('response_type')).toBe('code');
+    expect(url.searchParams.get('code_challenge')).toBe(pkce.codeChallenge);
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(url.searchParams.get('prompt')).toBe('select_account');
+    expect(url.searchParams.get('client_id')).toBe(
+      'test-client-id.apps.googleusercontent.com',
+    );
+
+    // Expired state should have been purged
+    expect(await store.consumePkceState('expired-state-123')).toBeNull();
 
     await app.close();
   });

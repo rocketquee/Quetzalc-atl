@@ -238,6 +238,21 @@ export const api = {
     });
   },
 
+  refresh(refreshToken: string) {
+    return apiFetch<AuthSessionResponse>('/api/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    });
+  },
+
+  logout(token: string) {
+    return apiFetch<{ ok: boolean }>(
+      '/api/auth/logout',
+      { method: 'POST' },
+      token,
+    );
+  },
+
   me(token: string) {
     return apiFetch<{
       user: AuthSessionResponse['user'];
