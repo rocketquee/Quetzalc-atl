@@ -11,6 +11,8 @@ import type {
   PromptHistoryEntry,
   PromptTargetAi,
   PromptTaskType,
+  WarningCategory,
+  WarningSeverity,
   WorkspaceMember,
   WorkspaceMembershipSummary,
   WorkspaceRole,
@@ -769,6 +771,33 @@ export class InMemoryDataStore implements DataStore {
     const w = this.warnings.get(warningId);
     if (!w || w.workspaceId !== workspaceId) return null;
     return w;
+  }
+
+  async createWarning(input: {
+    workspaceId: string;
+    severity: WarningSeverity;
+    category: WarningCategory;
+    title: string;
+    description: string;
+    affectedFiles: string[];
+    changesetId: string | null;
+  }): Promise<WorkspaceWarning> {
+    const warning: WorkspaceWarning = {
+      id: `warn-${randomUUID()}`,
+      workspaceId: input.workspaceId,
+      severity: input.severity,
+      category: input.category,
+      title: input.title,
+      description: input.description,
+      status: 'open',
+      affectedFiles: input.affectedFiles,
+      changesetId: input.changesetId,
+      reviewedByUserId: null,
+      reviewedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    this.warnings.set(warning.id, warning);
+    return warning;
   }
 
   async reviewWarning(

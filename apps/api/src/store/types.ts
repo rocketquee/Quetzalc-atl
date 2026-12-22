@@ -15,6 +15,8 @@ import type {
   PromptHistoryEntry,
   PromptTargetAi,
   PromptTaskType,
+  WarningCategory,
+  WarningSeverity,
   WorkspaceMember,
   WorkspaceMembershipSummary,
   WorkspaceRole,
@@ -199,6 +201,15 @@ export interface DataStore {
     workspaceId: string,
     warningId: string,
   ): Promise<WorkspaceWarning | null>;
+  createWarning(input: {
+    workspaceId: string;
+    severity: WarningSeverity;
+    category: WarningCategory;
+    title: string;
+    description: string;
+    affectedFiles: string[];
+    changesetId: string | null;
+  }): Promise<WorkspaceWarning>;
   reviewWarning(
     workspaceId: string,
     warningId: string,

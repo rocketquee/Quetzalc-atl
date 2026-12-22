@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { and, eq, gt, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import {
   PROTECTED_PATH_PATTERNS,
   type AIProvider,
@@ -14,6 +13,8 @@ import {
   type PromptHistoryEntry,
   type PromptTargetAi,
   type PromptTaskType,
+  type WarningCategory,
+  type WarningSeverity,
   type WorkspaceMember,
   type WorkspaceMembershipSummary,
   type WorkspaceRole,
@@ -25,12 +26,15 @@ import {
   contextVersions,
   conversations,
   createDb,
+  decisions,
   invitationCodes,
   kanbanTasks,
   oauthPkceStates,
+  promptHistory,
   providerKeys,
   sessions,
   users,
+  warnings,
   workspaceMembers,
   workspaces,
   type QuetzalcoatlDb,
@@ -47,14 +51,19 @@ import type {
 
 export class PostgresDataStore implements DataStore {
   readonly mode = 'postgres' as const;
-  private readonly pool: ReturnType<typeof createDb>['pool'];
+  private readonly pool: { end(): Promise<void> };
   private readonly db: QuetzalcoatlDb;
-  private readonly warningsCache = new Map<string, WorkspaceWarning[]>();
-  private readonly decisionsCache = new Map<string, DecisionRecord[]>();
-  private readonly promptHistoryCache: PromptHistoryEntry[] = [];
   private readonly fallbackContext = loadLocalContextSnapshot();
 
-  constructor(connectionString: string) {
+  constructor(
+    connectionString: string,
+    deps?: { db: QuetzalcoatlDb; pool?: { end(): Promise<void> } },
+  ) {
+    if (deps) {
+      this.db = deps.db;
+      this.pool = deps.pool ?? { end: async () => undefined };
+      return;
+    }
     const { pool, db } = createDb(connectionString);
     this.pool = pool;
     this.db = db;
@@ -945,19 +954,105 @@ export class PostgresDataStore implements DataStore {
     return rows.length > 0;
   }
 
+  private mapWarning(row: typeof warnings.$inferSelect): WorkspaceWarning {
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      severity: row.severity as WarningSeverity,
+      category: row.category as WarningCategory,
+      title: row.title,
+      description: row.description,
+      status: row.status as 'open' | 'reviewed',
+      affectedFiles: row.affectedFiles,
+      changesetId: row.changesetId,
+      reviewedByUserId: row.reviewedByUserId,
+      reviewedAt: row.reviewedAt ? row.reviewedAt.toISOString() : null,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  private mapDecision(row: typeof decisions.$inferSelect): DecisionRecord {
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      code: row.code,
+      title: row.title,
+      summary: row.summary,
+      impact: row.impact as DecisionImpact,
+      status: row.status as 'approved' | 'proposed' | 'superseded',
+      affectedFiles: row.affectedFiles,
+      changesetId: row.changesetId,
+      prUrl: row.prUrl,
+      authorUserId: row.authorUserId,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  private mapPromptHistory(
+    row: typeof promptHistory.$inferSelect,
+  ): PromptHistoryEntry {
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      userId: row.userId,
+      brief: row.brief,
+      taskType: row.taskType as PromptTaskType,
+      targetAi: row.targetAi as PromptTargetAi,
+      contextVersionId: row.contextVersionId,
+      attachments: row.attachments,
+      generatedPrompt: row.generatedPrompt,
+      engine: row.engine as 'deterministic_template' | 'ai_gateway',
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
   async listWarnings(workspaceId: string): Promise<WorkspaceWarning[]> {
-    return this.warningsCache.get(workspaceId) ?? [];
+    const rows = await this.db
+      .select()
+      .from(warnings)
+      .where(eq(warnings.workspaceId, workspaceId))
+      .orderBy(desc(warnings.createdAt));
+    return rows.map((row) => this.mapWarning(row));
   }
 
   async getWarningById(
     workspaceId: string,
     warningId: string,
   ): Promise<WorkspaceWarning | null> {
-    return (
-      (this.warningsCache.get(workspaceId) ?? []).find(
-        (w) => w.id === warningId,
-      ) ?? null
-    );
+    const [row] = await this.db
+      .select()
+      .from(warnings)
+      .where(
+        and(eq(warnings.workspaceId, workspaceId), eq(warnings.id, warningId)),
+      )
+      .limit(1);
+    return row ? this.mapWarning(row) : null;
+  }
+
+  async createWarning(input: {
+    workspaceId: string;
+    severity: WarningSeverity;
+    category: WarningCategory;
+    title: string;
+    description: string;
+    affectedFiles: string[];
+    changesetId: string | null;
+  }): Promise<WorkspaceWarning> {
+    const [row] = await this.db
+      .insert(warnings)
+      .values({
+        workspaceId: input.workspaceId,
+        severity: input.severity,
+        category: input.category,
+        title: input.title,
+        description: input.description,
+        status: 'open',
+        affectedFiles: input.affectedFiles,
+        changesetId: input.changesetId,
+      })
+      .returning();
+    if (!row) throw new Error('Failed to create warning');
+    return this.mapWarning(row);
   }
 
   async reviewWarning(
@@ -965,17 +1060,27 @@ export class PostgresDataStore implements DataStore {
     warningId: string,
     reviewerUserId: string,
   ): Promise<WorkspaceWarning | null> {
-    const list = this.warningsCache.get(workspaceId) ?? [];
-    const target = list.find((w) => w.id === warningId);
-    if (!target) return null;
-    target.status = 'reviewed';
-    target.reviewedByUserId = reviewerUserId;
-    target.reviewedAt = new Date().toISOString();
-    return target;
+    const [row] = await this.db
+      .update(warnings)
+      .set({
+        status: 'reviewed',
+        reviewedByUserId: reviewerUserId,
+        reviewedAt: new Date(),
+      })
+      .where(
+        and(eq(warnings.workspaceId, workspaceId), eq(warnings.id, warningId)),
+      )
+      .returning();
+    return row ? this.mapWarning(row) : null;
   }
 
   async listDecisions(workspaceId: string): Promise<DecisionRecord[]> {
-    return this.decisionsCache.get(workspaceId) ?? [];
+    const rows = await this.db
+      .select()
+      .from(decisions)
+      .where(eq(decisions.workspaceId, workspaceId))
+      .orderBy(desc(decisions.createdAt));
+    return rows.map((row) => this.mapDecision(row));
   }
 
   async createDecision(input: {
@@ -989,33 +1094,60 @@ export class PostgresDataStore implements DataStore {
     prUrl: string | null;
     authorUserId: string;
   }): Promise<DecisionRecord> {
-    const list = this.decisionsCache.get(input.workspaceId) ?? [];
-    const record: DecisionRecord = {
-      id: `dec-${randomUUID()}`,
-      workspaceId: input.workspaceId,
-      code: `ADR-${String(list.length + 1).padStart(3, '0')}`,
-      title: input.title,
-      summary: input.summary,
-      impact: input.impact,
-      status: input.status,
-      affectedFiles: input.affectedFiles,
-      changesetId: input.changesetId,
-      prUrl: input.prUrl,
-      authorUserId: input.authorUserId,
-      createdAt: new Date().toISOString(),
-    };
-    list.push(record);
-    this.decisionsCache.set(input.workspaceId, list);
-    return record;
+    return this.db.transaction(async (tx) => {
+      const existingCodes = await tx
+        .select({ code: decisions.code })
+        .from(decisions)
+        .where(eq(decisions.workspaceId, input.workspaceId));
+
+      let maxNum = 0;
+      for (const entry of existingCodes) {
+        const match = /^ADR-(\d+)$/.exec(entry.code);
+        if (match?.[1]) {
+          const parsed = Number.parseInt(match[1], 10);
+          if (Number.isFinite(parsed) && parsed > maxNum) {
+            maxNum = parsed;
+          }
+        }
+      }
+
+      const code = `ADR-${String(maxNum + 1).padStart(3, '0')}`;
+      const [row] = await tx
+        .insert(decisions)
+        .values({
+          workspaceId: input.workspaceId,
+          code,
+          title: input.title,
+          summary: input.summary,
+          impact: input.impact,
+          status: input.status,
+          affectedFiles: input.affectedFiles,
+          changesetId: input.changesetId,
+          prUrl: input.prUrl,
+          authorUserId: input.authorUserId,
+        })
+        .returning();
+      if (!row) throw new Error('Failed to create decision');
+      return this.mapDecision(row);
+    });
   }
 
   async listPromptHistory(
     workspaceId: string,
     userId: string,
   ): Promise<PromptHistoryEntry[]> {
-    return this.promptHistoryCache
-      .filter((p) => p.workspaceId === workspaceId && p.userId === userId)
-      .slice(0, 25);
+    const rows = await this.db
+      .select()
+      .from(promptHistory)
+      .where(
+        and(
+          eq(promptHistory.workspaceId, workspaceId),
+          eq(promptHistory.userId, userId),
+        ),
+      )
+      .orderBy(desc(promptHistory.createdAt))
+      .limit(25);
+    return rows.map((row) => this.mapPromptHistory(row));
   }
 
   async savePromptHistory(input: {
@@ -1029,12 +1161,21 @@ export class PostgresDataStore implements DataStore {
     generatedPrompt: string;
     engine: 'deterministic_template' | 'ai_gateway';
   }): Promise<PromptHistoryEntry> {
-    const entry: PromptHistoryEntry = {
-      id: `prm-${randomUUID()}`,
-      ...input,
-      createdAt: new Date().toISOString(),
-    };
-    this.promptHistoryCache.unshift(entry);
-    return entry;
+    const [row] = await this.db
+      .insert(promptHistory)
+      .values({
+        workspaceId: input.workspaceId,
+        userId: input.userId,
+        brief: input.brief,
+        taskType: input.taskType,
+        targetAi: input.targetAi,
+        contextVersionId: input.contextVersionId,
+        attachments: input.attachments,
+        generatedPrompt: input.generatedPrompt,
+        engine: input.engine,
+      })
+      .returning();
+    if (!row) throw new Error('Failed to save prompt history');
+    return this.mapPromptHistory(row);
   }
 }

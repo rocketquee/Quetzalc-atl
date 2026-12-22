@@ -1,3 +1,4 @@
+import type { PromptAttachment } from '@quetzalcoatl/contracts';
 import {
   boolean,
   customType,
@@ -338,3 +339,86 @@ export const usageLedger = pgTable('usage_ledger', {
     .default('0'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const warnings = pgTable(
+  'warnings',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    severity: text('severity').notNull().default('warning'),
+    category: text('category').notNull().default('protected_path'),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    status: text('status').notNull().default('open'),
+    affectedFiles: jsonb('affected_files').$type<string[]>().notNull().default([]),
+    changesetId: text('changeset_id'),
+    reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('warnings_workspace_status_idx').on(table.workspaceId, table.status),
+    index('warnings_workspace_created_idx').on(table.workspaceId, table.createdAt),
+  ],
+);
+
+export const decisions = pgTable(
+  'decisions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    code: text('code').notNull(),
+    title: text('title').notNull(),
+    summary: text('summary').notNull(),
+    impact: text('impact').notNull().default('medium'),
+    status: text('status').notNull().default('proposed'),
+    affectedFiles: jsonb('affected_files').$type<string[]>().notNull().default([]),
+    changesetId: text('changeset_id'),
+    prUrl: text('pr_url'),
+    authorUserId: uuid('author_user_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('decisions_workspace_code_idx').on(table.workspaceId, table.code),
+    index('decisions_workspace_created_idx').on(table.workspaceId, table.createdAt),
+  ],
+);
+
+export const promptHistory = pgTable(
+  'prompt_history',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    brief: text('brief').notNull(),
+    taskType: text('task_type').notNull(),
+    targetAi: text('target_ai').notNull(),
+    contextVersionId: text('context_version_id').notNull(),
+    attachments: jsonb('attachments')
+      .$type<PromptAttachment[]>()
+      .notNull()
+      .default([]),
+    generatedPrompt: text('generated_prompt').notNull(),
+    engine: text('engine').notNull().default('deterministic_template'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('prompt_history_workspace_user_created_idx').on(
+      table.workspaceId,
+      table.userId,
+      table.createdAt,
+    ),
+  ],
+);

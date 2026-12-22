@@ -31,6 +31,9 @@ describe('@quetzalcoatl/db schema & migrations', () => {
       kanbanTasks: dbModule.kanbanTasks,
       calendarAnnotations: dbModule.calendarAnnotations,
       usageLedger: dbModule.usageLedger,
+      warnings: dbModule.warnings,
+      decisions: dbModule.decisions,
+      promptHistory: dbModule.promptHistory,
     };
 
     for (const [exportName, table] of Object.entries(tables)) {
@@ -62,13 +65,66 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     expect(typeof dbModule.createJobQueue).toBe('function');
   });
 
-  it('includes valid 0000_initial.sql and 0001_online_ready.sql migrations', async () => {
+  it('defines exact warnings, decisions, and prompt_history columns', () => {
+    expect(getTableName(dbModule.warnings)).toBe('warnings');
+    expect(Object.keys(getTableColumns(dbModule.warnings)).sort()).toEqual([
+      'affectedFiles',
+      'category',
+      'changesetId',
+      'createdAt',
+      'description',
+      'id',
+      'reviewedAt',
+      'reviewedByUserId',
+      'severity',
+      'status',
+      'title',
+      'workspaceId',
+    ]);
+
+    expect(getTableName(dbModule.decisions)).toBe('decisions');
+    expect(Object.keys(getTableColumns(dbModule.decisions)).sort()).toEqual([
+      'affectedFiles',
+      'authorUserId',
+      'changesetId',
+      'code',
+      'createdAt',
+      'id',
+      'impact',
+      'prUrl',
+      'status',
+      'summary',
+      'title',
+      'workspaceId',
+    ]);
+
+    expect(getTableName(dbModule.promptHistory)).toBe('prompt_history');
+    expect(Object.keys(getTableColumns(dbModule.promptHistory)).sort()).toEqual([
+      'attachments',
+      'brief',
+      'contextVersionId',
+      'createdAt',
+      'engine',
+      'generatedPrompt',
+      'id',
+      'targetAi',
+      'taskType',
+      'userId',
+      'workspaceId',
+    ]);
+  });
+
+  it('includes valid 0000_initial.sql, 0001_online_ready.sql, and 0002_governance_and_prompts.sql migrations', async () => {
     const initialSql = await readFile(
       resolve(drizzleDir, '0000_initial.sql'),
       'utf8',
     );
     const onlineSql = await readFile(
       resolve(drizzleDir, '0001_online_ready.sql'),
+      'utf8',
+    );
+    const govSql = await readFile(
+      resolve(drizzleDir, '0002_governance_and_prompts.sql'),
       'utf8',
     );
 
@@ -81,5 +137,17 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     expect(onlineSql).toContain('ON kanban_tasks (workspace_id, "column")');
     expect(onlineSql).toContain('ON invitation_codes (workspace_id)');
     expect(onlineSql).toContain('ON context_versions (workspace_id, is_active)');
+
+    expect(govSql).toContain('CREATE TABLE IF NOT EXISTS warnings');
+    expect(govSql).toContain('CREATE TABLE IF NOT EXISTS decisions');
+    expect(govSql).toContain('CREATE TABLE IF NOT EXISTS prompt_history');
+    expect(govSql).toContain('ON DELETE CASCADE');
+    expect(govSql).toContain('ON DELETE SET NULL');
+    expect(govSql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS decisions_workspace_code_idx');
+    expect(govSql).toContain('ON decisions (workspace_id, code)');
+    expect(govSql).toContain('warnings_workspace_status_idx');
+    expect(govSql).toContain('warnings_workspace_created_idx');
+    expect(govSql).toContain('decisions_workspace_created_idx');
+    expect(govSql).toContain('prompt_history_workspace_user_created_idx');
   });
 });
