@@ -176,6 +176,20 @@ export async function registerAuthRoutes(
       displayName: parsed.data.displayName ?? email.split('@')[0] ?? 'Usuario',
     });
 
+    // Bootstrap: first user in an empty default workspace becomes owner automatically.
+    // Subsequent unknown users enter with memberships: [] to redeem an invitation code (QTZ-XXXX-XXXX).
+    const defaultWs = await store.getDefaultWorkspace();
+    const activeMembers = (
+      await store.listWorkspaceMembers(defaultWs.id)
+    ).filter((m) => m.status === 'active');
+    if (activeMembers.length === 0) {
+      await store.ensureMembership({
+        workspaceId: defaultWs.id,
+        userId: user.id,
+        role: 'owner',
+      });
+    }
+
     const sessionResponse = await issueSessionResponse(
       store,
       config.jwtSecret,

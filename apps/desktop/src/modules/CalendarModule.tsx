@@ -44,77 +44,82 @@ export function CalendarModule({ tasks }: Props) {
     .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''));
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E8F0] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold text-[#0F172A]">Calendario & Notas</h1>
-          <p className="mt-1 text-sm text-[#475569]">
-            Base interna en PostgreSQL sincronizada con fechas límite del Tablero Kanban y exportable a <code className="text-xs">.ics</code>.
-          </p>
+    <div className="h-full overflow-y-auto px-6 py-5">
+      <div className="mx-auto max-w-4xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-semibold text-[var(--text-primary)]">
+              Calendario & Notas
+            </h1>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Hitos sincronizados con el Tablero Kanban y exportables a <code className="font-mono">.ics</code>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => downloadIcs(tasks)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Exportar .ics
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => downloadIcs(tasks)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC]"
-        >
-          <Download className="h-3.5 w-3.5" />
-          Exportar .ics
-        </button>
-      </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-3 lg:col-span-2">
-          <h2 className="text-sm font-semibold text-[#0F172A]">
-            Próximos hitos y fechas límite ({scheduled.length})
-          </h2>
-          {scheduled.length === 0 ? (
-            <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-6 text-sm text-[#475569]">
-              Añade una fecha límite a cualquier tarea en <strong>Tablero / Tareas</strong> para verla aquí.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {scheduled.map((task) => (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="divide-y divide-[var(--border-default)] overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] lg:col-span-2">
+            {scheduled.length === 0 ? (
+              <div className="p-5 text-xs text-[var(--text-secondary)]">
+                Añade una fecha límite en <strong>Tablero / Tareas</strong> para reflejarla aquí.
+              </div>
+            ) : (
+              scheduled.map((task) => (
                 <div
                   key={task.id}
-                  className="flex items-center justify-between gap-4 rounded-xl border border-[#E2E8F0] bg-white p-4"
+                  className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--surface-subtle)]"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-[#2563EB]">
-                      <Calendar className="h-4 w-4" />
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] text-[var(--accent-primary)]">
+                      <Calendar className="h-3.5 w-3.5" />
                     </div>
-                    <div>
-                      <div className="text-sm font-medium text-[#0F172A]">{task.title}</div>
-                      <div className="text-xs text-[#475569]">
-                        Columna: {task.column} · Prioridad: {task.priority}
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-medium text-[var(--text-primary)]">
+                        {task.title}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)]">
+                        {task.column} · prioridad {task.priority}
                       </div>
                     </div>
                   </div>
-                  <span className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-xs text-[#0F172A]">
+                  <span className="shrink-0 rounded-md border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)] tabular-nums">
                     {task.dueDate}
                   </span>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+              ))
+            )}
+          </div>
 
-        <aside className="space-y-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-[#0F172A]">
-              Skill Google Calendar (Opcional)
-            </h3>
-            <span className="rounded-full border border-[#E2E8F0] bg-white px-2 py-0.5 text-[10px] font-medium text-[#475569]">
-              Fase 3
-            </span>
-          </div>
-          <p className="text-xs leading-relaxed text-[#475569]">
-            Conector incremental con scope mínimo <code className="rounded bg-white px-1 py-0.5 text-[11px] border border-[#E2E8F0]">calendar.events</code> para sincronizar hitos, recordatorios y fechas límite del equipo con Google Calendar.
-          </p>
-          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#2563EB]">
-            <ExternalLink className="h-3.5 w-3.5" />
-            OAuth incremental preparado en arquitectura
-          </div>
-        </aside>
+          <aside className="space-y-2.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)] p-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                Skill Google Calendar
+              </h3>
+              <span className="rounded-full border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                Fase 3
+              </span>
+            </div>
+            <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+              Conector opcional con scope mínimo{' '}
+              <code className="rounded border border-[var(--border-default)] bg-[var(--surface-canvas)] px-1 py-0.5 text-[10px]">
+                calendar.events
+              </code>{' '}
+              para sincronizar hitos y recordatorios del equipo.
+            </p>
+            <div className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)]">
+              <ExternalLink className="h-3 w-3" />
+              OAuth incremental listo en diseño
+            </div>
+          </aside>
+        </div>
       </div>
     </div>
   );

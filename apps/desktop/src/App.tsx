@@ -6,12 +6,13 @@ import {
   KeyRound,
   LogOut,
   MessageSquare,
+  PanelRightOpen,
   Settings,
   ShieldCheck,
+  UserPlus,
   X,
 } from 'lucide-react';
 import type {
-  AuthProvider,
   AuthSessionResponse,
   ContextSnapshot,
   InvitationSummary,
@@ -20,8 +21,16 @@ import type {
   WorkspaceMember,
   WorkspaceRole,
 } from '@quetzalcoatl/contracts';
-import { api, type ProviderInfo } from './lib/api.ts';
-import { isTauriRuntime, keychainDelete, keychainSet } from './lib/keychain.ts';
+import { LoginView } from './components/auth/LoginView.tsx';
+import { WorkspaceOnboardingView } from './components/auth/WorkspaceOnboardingView.tsx';
+import {
+  RightDock,
+  type BackgroundTaskItem,
+  type DockTab,
+} from './components/workspace/RightDock.tsx';
+import { api, onApiLog, type ApiLogEntry, type ProviderInfo } from './lib/api.ts';
+import { keychainDelete, keychainSet } from './lib/keychain.ts';
+import { PHASE1_DIFF_PREVIEWS } from './lib/workspace-data.ts';
 import { AuditModule } from './modules/AuditModule.tsx';
 import { ByokModule } from './modules/ByokModule.tsx';
 import { CalendarModule } from './modules/CalendarModule.tsx';
@@ -41,17 +50,27 @@ type NavId =
 
 const NAV_ITEMS: Array<{ id: NavId; label: string; icon: typeof ShieldCheck }> = [
   { id: 'audit', label: 'Auditoría & Cambios', icon: ShieldCheck },
-  { id: 'kanban', label: 'Tablero / Tareas', icon: KanbanSquare },
   { id: 'chat', label: 'Chat Multi-IA', icon: MessageSquare },
+  { id: 'kanban', label: 'Tablero / Tareas', icon: KanbanSquare },
   { id: 'research', label: 'Investigaciones', icon: FileSearch },
   { id: 'calendar', label: 'Calendario & Notas', icon: CalendarDays },
   { id: 'byok', label: 'API Keys (BYOK)', icon: KeyRound },
-  { id: 'settings', label: 'Configuración / GitHub', icon: Settings },
+  { id: 'settings', label: 'Configuración', icon: Settings },
 ];
 
 export function App() {
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
-  const [activeNav, setActiveNav] = useState<NavId>('kanban');
+  const [pendingInviteCode, setPendingInviteCode] = useState<string | undefined>();
+  const [showJoinOtherWorkspace, setShowJoinOtherWorkspace] = useState(false);
+
+  const [activeNav, setActiveNav] = useState<NavId>('audit');
+  const [dockOpen, setDockOpen] = useState(true);
+  const [dockTab, setDockTab] = useState<DockTab>('diff');
+  const [selectedDiffPath, setSelectedDiffPath] = useState(
+    PHASE1_DIFF_PREVIEWS[0]?.path ?? '',
+  );
+  const [apiLogs, setApiLogs] = useState<ApiLogEntry[]>([]);
+
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [context, setContext] = useState<ContextSnapshot | null>(null);
   const [keys, setKeys] = useState<MaskedProviderKey[]>([]);
@@ -60,17 +79,15 @@ export function App() {
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [showContextModal, setShowContextModal] = useState(false);
 
-  // Login form state
-  const [loginEmail, setLoginEmail] = useState('owner@quetzalcoatl.dev');
-  const [loginName, setLoginName] = useState('Administrador');
-  const [loginProvider, setLoginProvider] = useState<AuthProvider>('google');
-  const [loginRole, setLoginRole] = useState<WorkspaceRole>('owner');
-  const [loginError, setLoginError] = useState<string | null>(null);
-  const [loggingIn, setLoggingIn] = useState(false);
-
   const activeMembership = session?.memberships[0] ?? null;
   const workspaceId = activeMembership?.workspaceId ?? '';
   const role: WorkspaceRole = activeMembership?.role ?? 'member';
+
+  useEffect(() => {
+    return onApiLog((entry) => {
+      setApiLogs((prev) => [entry, ...prev].slice(0, 60));
+    });
+  }, []);
 
   useEffect(() => {
     api
@@ -104,33 +121,34 @@ export function App() {
     loadWorkspaceData().catch(() => {});
   }, [loadWorkspaceData]);
 
-  async function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setLoggingIn(true);
-    setLoginError(null);
-    try {
-      const res = await api.devLogin({
-        email: loginEmail.trim(),
-        displayName: loginName.trim(),
-        provider: loginProvider,
-        preferredRole: loginRole,
-      });
-      await keychainSet('session:refreshToken', res.refreshToken);
-      setSession(res);
-    } catch (err) {
-      setLoginError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo conectar con la API local (¿corre pnpm dev:api?).',
-      );
-    } finally {
-      setLoggingIn(false);
-    }
+  async function handleAuthenticated(
+    nextSession: AuthSessionResponse,
+    inviteCode?: string,
+  ) {
+    await keychainSet('session:refreshToken', nextSession.refreshToken);
+    setPendingInviteCode(inviteCode);
+    setSession(nextSession);
+    setShowJoinOtherWorkspace(false);
+    setActiveNav('audit');
+  }
+
+  function handleJoinedWorkspace(
+    membership: AuthSessionResponse['memberships'][number],
+  ) {
+    if (!session) return;
+    setSession({
+      ...session,
+      memberships: [membership, ...session.memberships],
+    });
+    setPendingInviteCode(undefined);
+    setShowJoinOtherWorkspace(false);
   }
 
   async function handleLogout() {
     await keychainDelete('session:refreshToken');
     setSession(null);
+    setPendingInviteCode(undefined);
+    setShowJoinOtherWorkspace(false);
     setContext(null);
     setKeys([]);
     setTasks([]);
@@ -138,147 +156,190 @@ export function App() {
     setMembers([]);
   }
 
+  function openDiffInspector(path?: string) {
+    if (path) {
+      const match = PHASE1_DIFF_PREVIEWS.find((f) => f.path === path);
+      if (match) setSelectedDiffPath(match.path);
+    }
+    setDockTab('diff');
+    setDockOpen(true);
+  }
+
   if (!session) {
+    return <LoginView onAuthenticated={(s, code) => void handleAuthenticated(s, code)} />;
+  }
+
+  if (!activeMembership || showJoinOtherWorkspace) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-6">
-        <div className="w-full max-w-md space-y-6 rounded-2xl border border-[#E2E8F0] bg-white p-8">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#2563EB]">
-              <span className="h-2 w-2 rounded-full bg-[#2563EB]" />
-              Quetzalcóatl · AI Control Plane
-            </div>
-            <h1 className="text-2xl font-semibold text-[#0F172A]">
-              Iniciar sesión
-            </h1>
-            <p className="text-sm text-[#475569]">
-              Autenticación principal con Google OAuth 2.0 + PKCE (extensible a GitHub y correo). Tu login está separado de tus API keys BYOK.
-            </p>
-          </div>
-
-          <form onSubmit={handleLogin} className="space-y-3">
-            <label className="block space-y-1 text-xs font-medium text-[#475569]">
-              <span>Proveedor de cuenta</span>
-              <select
-                value={loginProvider}
-                onChange={(e) => setLoginProvider(e.target.value as AuthProvider)}
-                className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A]"
-              >
-                <option value="google">Google (Gmail / Workspace)</option>
-                <option value="github">GitHub OAuth</option>
-                <option value="magic_link">Correo (Magic Link)</option>
-              </select>
-            </label>
-
-            <label className="block space-y-1 text-xs font-medium text-[#475569]">
-              <span>Correo</span>
-              <input
-                type="email"
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                required
-                className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1 text-xs font-medium text-[#475569]">
-              <span>Nombre</span>
-              <input
-                type="text"
-                value={loginName}
-                onChange={(e) => setLoginName(e.target.value)}
-                required
-                className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1 text-xs font-medium text-[#475569]">
-              <span>Rol de prueba local (dev-login)</span>
-              <select
-                value={loginRole}
-                onChange={(e) => setLoginRole(e.target.value as WorkspaceRole)}
-                className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0F172A]"
-              >
-                <option value="owner">owner</option>
-                <option value="admin">admin</option>
-                <option value="member">member</option>
-              </select>
-            </label>
-
-            {loginError && (
-              <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#DC2626]">
-                {loginError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loggingIn}
-              className="w-full rounded-lg bg-[#2563EB] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-60"
-            >
-              {loggingIn ? 'Conectando…' : 'Entrar al Workspace (modo dev local)'}
-            </button>
-          </form>
-
-          <p className="text-[11px] text-[#475569]">
-            Entorno detectado: <strong>{isTauriRuntime() ? 'Tauri v2 Desktop (OS Keychain nativo)' : 'Vista previa Vite (mem-fallback)'}</strong>
-          </p>
-        </div>
-      </div>
+      <WorkspaceOnboardingView
+        session={session}
+        initialCode={pendingInviteCode}
+        onJoined={handleJoinedWorkspace}
+        onCancel={activeMembership ? () => setShowJoinOtherWorkspace(false) : undefined}
+        onLogout={() => void handleLogout()}
+      />
     );
   }
 
+  const backgroundTasks: BackgroundTaskItem[] = [
+    {
+      id: 'bg-audit',
+      label: 'Auditoría Preflight (#CS-101)',
+      meta: 'feat/phase-1-foundation',
+      status: 'running',
+    },
+    {
+      id: 'bg-ctx',
+      label: `Context Sync (${context?.contextVersionId ?? 'v0.2.0-phase1'})`,
+      meta: 'SSOT: main/CONTEXT.md',
+      status: 'done',
+    },
+    {
+      id: 'bg-ci',
+      label: 'Gitleaks & Supply Chain CI',
+      meta: '.github/workflows/ci.yml',
+      status: 'done',
+    },
+    {
+      id: 'bg-queue',
+      label: 'pg-boss Worker Queue',
+      meta: 'PostgreSQL 16 (Fase 2)',
+      status: 'idle',
+    },
+  ];
+
+  const activeNavLabel =
+    NAV_ITEMS.find((i) => i.id === activeNav)?.label ?? 'Workspace';
+
   return (
-    <div className="flex h-screen overflow-hidden bg-white text-[#0F172A]">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-[#E2E8F0] bg-[#F8FAFC]">
-        <div className="border-b border-[#E2E8F0] px-5 py-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-[#0F172A]">
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#2563EB] text-xs font-bold text-white">
-              Q
+    <div className="flex h-screen overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+      {/* Compact Antigravity-style Left Sidebar */}
+      <aside className="flex w-60 shrink-0 flex-col border-r border-[var(--border-default)] bg-[var(--sidebar-bg)]">
+        <div className="border-b border-[var(--border-default)] px-3.5 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+              <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[var(--accent-primary)] text-[10px] font-bold text-white">
+                Q
+              </span>
+              Quetzalcóatl
+            </div>
+            <span className="rounded border border-[var(--border-default)] bg-[var(--surface-canvas)] px-1.5 py-0.5 text-[10px] font-medium capitalize text-[var(--text-secondary)]">
+              {role}
             </span>
-            Quetzalcóatl
           </div>
-          <div className="mt-1 truncate text-xs text-[#475569]">
-            {activeMembership?.workspaceName ?? 'Sin workspace'}
+          <div className="mt-2 flex items-center justify-between gap-1 text-[11px] text-[var(--text-secondary)]">
+            <span className="truncate font-medium text-[var(--text-primary)]">
+              {activeMembership.workspaceName}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowJoinOtherWorkspace(true)}
+              title="Canjear código de invitación"
+              className="inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
+            >
+              <UserPlus className="h-3 w-3" />
+              QTZ
+            </button>
           </div>
         </div>
 
-        <nav className="flex-1 space-y-1 p-3">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeNav === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveNav(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
-                  active
-                    ? 'bg-[#EFF6FF] text-[#2563EB]'
-                    : 'text-[#475569] hover:bg-white hover:text-[#0F172A]'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
+        <div className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3">
+          {/* Activity Hierarchy */}
+          <div className="space-y-1">
+            <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              Running
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveNav('audit');
+                openDiffInspector();
+              }}
+              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] transition-colors ${
+                activeNav === 'audit'
+                  ? 'bg-[var(--surface-canvas)] font-medium text-[var(--text-primary)] shadow-[inset_0_0_0_1px_var(--border-default)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--surface-canvas)]'
+              }`}
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-primary)]" />
+              <span className="truncate">CS-101 · feat/phase-1</span>
+            </button>
 
-        <div className="border-t border-[#E2E8F0] p-3">
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2">
+            <div className="px-2 pt-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              Idle
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveNav('chat')}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] text-[var(--text-secondary)] hover:bg-[var(--surface-canvas)]"
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]" />
+              <span className="truncate">Tokens design-system</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveNav('kanban')}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] text-[var(--text-secondary)] hover:bg-[var(--surface-canvas)]"
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]" />
+              <span className="truncate">Bóveda BYOK dual</span>
+            </button>
+          </div>
+
+          {/* Main Modules */}
+          <nav className="space-y-0.5">
+            <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              Módulos
+            </div>
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeNav === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveNav(item.id)}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-[var(--sidebar-active-bg)] text-[var(--sidebar-active-fg)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--surface-canvas)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.id === 'kanban' && tasks.length > 0 && (
+                    <span className="font-mono text-[10px] opacity-70 tabular-nums">
+                      {tasks.length}
+                    </span>
+                  )}
+                  {item.id === 'byok' && (
+                    <span className="font-mono text-[10px] opacity-70 tabular-nums">
+                      {keys.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="border-t border-[var(--border-default)] p-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1.5">
             <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-[#0F172A]">
+              <div className="truncate text-[11px] font-medium text-[var(--text-primary)]">
                 {session.user.displayName}
               </div>
-              <div className="truncate text-[11px] text-[#475569]">
-                {session.user.primaryProvider} · {role}
+              <div className="truncate text-[10px] text-[var(--text-secondary)]">
+                {session.user.primaryProvider} · {session.user.email}
               </div>
             </div>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => void handleLogout()}
               title="Cerrar sesión"
-              className="rounded p-1 text-[#475569] hover:bg-[#F8FAFC] hover:text-[#DC2626]"
+              className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--status-fail)]"
             >
               <LogOut className="h-3.5 w-3.5" />
             </button>
@@ -286,30 +347,50 @@ export function App() {
         </div>
       </aside>
 
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#E2E8F0] bg-white px-6">
-          <div className="flex items-center gap-3 text-xs text-[#475569]">
+      {/* Main Center Column */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-default)] bg-[var(--surface-canvas)] px-4">
+          <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+            <span className="font-medium text-[var(--text-primary)]">
+              {activeNavLabel}
+            </span>
+            <span className="opacity-40">/</span>
             <button
               type="button"
               onClick={() => setShowContextModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1 font-mono text-[11px] text-[#0F172A] hover:border-[#2563EB]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
-              CONTEXT.md: {context?.contextVersionId ?? 'cargando…'}
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-pass)]" />
+              {context?.contextVersionId ?? 'v0.2.0-phase1'}
             </button>
-            <span>Rama protegida: <code className="text-[#0F172A]">main</code></span>
           </div>
-          <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-medium capitalize text-[#475569]">
-            Rol: {role}
-          </span>
+
+          <div className="flex items-center gap-2">
+            <span className="hidden text-[11px] text-[var(--text-secondary)] sm:inline">
+              main protegida
+            </span>
+            {!dockOpen && (
+              <button
+                type="button"
+                onClick={() => setDockOpen(true)}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
+              >
+                <PanelRightOpen className="h-3.5 w-3.5" />
+                Dock
+              </button>
+            )}
+          </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-hidden bg-[var(--surface-canvas)]">
           {activeNav === 'audit' && (
             <AuditModule
               workspaceId={workspaceId}
               token={session.accessToken}
+              contextVersionId={context?.contextVersionId ?? 'v0.2.0-phase1'}
               protectedPaths={context?.protectedPaths ?? []}
+              providers={providers}
+              onInspectDiff={openDiffInspector}
             />
           )}
           {activeNav === 'kanban' && (
@@ -326,7 +407,7 @@ export function App() {
               token={session.accessToken}
               contextVersionId={context?.contextVersionId ?? 'v0.2.0-phase1'}
               providers={providers}
-              onOpenReview={() => setActiveNav('audit')}
+              onOpenReview={(path) => openDiffInspector(path)}
             />
           )}
           {activeNav === 'research' && <ResearchModule />}
@@ -355,22 +436,36 @@ export function App() {
         </main>
       </div>
 
+      {/* Collapsible Right Dock */}
+      {dockOpen && (
+        <RightDock
+          activeTab={dockTab}
+          onTabChange={setDockTab}
+          onClose={() => setDockOpen(false)}
+          logs={apiLogs}
+          backgroundTasks={backgroundTasks}
+          diffFiles={PHASE1_DIFF_PREVIEWS}
+          selectedDiffPath={selectedDiffPath}
+          onSelectDiffPath={setSelectedDiffPath}
+        />
+      )}
+
       {showContextModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/25 p-6">
-          <div className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-xl border border-[#E2E8F0] bg-white">
-            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3">
-              <div className="text-sm font-semibold text-[#0F172A]">
+          <div className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)]">
+            <div className="flex items-center justify-between border-b border-[var(--border-default)] px-5 py-3">
+              <div className="text-sm font-semibold text-[var(--text-primary)]">
                 Contexto Maestro — {context?.contextVersionId}
               </div>
               <button
                 type="button"
                 onClick={() => setShowContextModal(false)}
-                className="rounded p-1 text-[#475569] hover:bg-[#F8FAFC]"
+                className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <pre className="flex-1 overflow-auto p-5 font-mono text-xs leading-relaxed text-[#0F172A] whitespace-pre-wrap">
+            <pre className="flex-1 overflow-auto p-5 font-mono text-xs leading-relaxed whitespace-pre-wrap text-[var(--text-primary)]">
               {context?.rawContent}
             </pre>
           </div>

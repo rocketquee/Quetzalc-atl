@@ -16,6 +16,7 @@ interface ChangeSetReviewCardProps {
   runningTasksCount?: number;
   footerLabel?: string;
   onReview: () => void;
+  onSelectFile?: (path: string) => void;
 }
 
 function getFileIcon(path: string) {
@@ -43,6 +44,7 @@ export function ChangeSetReviewCard({
   runningTasksCount = 0,
   footerLabel,
   onReview,
+  onSelectFile,
 }: ChangeSetReviewCardProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
@@ -90,7 +92,10 @@ export function ChangeSetReviewCard({
             return (
               <li
                 key={file.path}
-                className="flex items-center justify-between gap-3 px-4 py-2 text-xs hover:bg-[var(--surface-subtle)]"
+                onClick={() => onSelectFile?.(file.path)}
+                className={`flex items-center justify-between gap-3 px-4 py-2 text-xs hover:bg-[var(--surface-subtle)] ${
+                  onSelectFile ? 'cursor-pointer' : ''
+                }`}
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { generatePkcePair } from '@quetzalcoatl/crypto';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { InMemoryDataStore } from './store/memory-store.js';
@@ -220,6 +221,67 @@ describe('@quetzalcoatl/api integration', () => {
       headers: { authorization: `Bearer ${owner.accessToken}` },
     });
     expect(revokeOwnerTry.statusCode).toBe(400);
+
+    await app.close();
+  });
+
+  it('bootstraps first PKCE user as owner and requires invitation code for second user', async () => {
+    const store = new InMemoryDataStore();
+    const config = loadConfig({ NODE_ENV: 'test', ALLOW_DEV_AUTH: 'true' });
+    const { app } = await buildApp({ config, store, enablePgBoss: false });
+
+    const pkce1 = generatePkcePair();
+    const start1 = await app.inject({
+      method: 'POST',
+      url: '/api/auth/pkce/start',
+      payload: {
+        provider: 'google',
+        redirectUri: 'http://127.0.0.1:41234/callback',
+        codeChallenge: pkce1.codeChallenge,
+      },
+    });
+    expect(start1.statusCode).toBe(200);
+    expect(start1.json().usesLoopbackRfc8252).toBe(true);
+
+    const ex1 = await app.inject({
+      method: 'POST',
+      url: '/api/auth/pkce/exchange',
+      payload: {
+        provider: 'google',
+        code: 'dev-code-1',
+        codeVerifier: pkce1.codeVerifier,
+        state: start1.json().state,
+        email: 'first@quetzalcoatl.dev',
+        displayName: 'Primer Owner',
+      },
+    });
+    expect(ex1.statusCode).toBe(200);
+    expect(ex1.json().memberships[0]?.role).toBe('owner');
+
+    const pkce2 = generatePkcePair();
+    const start2 = await app.inject({
+      method: 'POST',
+      url: '/api/auth/pkce/start',
+      payload: {
+        provider: 'github',
+        redirectUri: 'http://127.0.0.1:41235/callback',
+        codeChallenge: pkce2.codeChallenge,
+      },
+    });
+    const ex2 = await app.inject({
+      method: 'POST',
+      url: '/api/auth/pkce/exchange',
+      payload: {
+        provider: 'github',
+        code: 'dev-code-2',
+        codeVerifier: pkce2.codeVerifier,
+        state: start2.json().state,
+        email: 'second@quetzalcoatl.dev',
+        displayName: 'Invitado',
+      },
+    });
+    expect(ex2.statusCode).toBe(200);
+    expect(ex2.json().memberships).toHaveLength(0);
 
     await app.close();
   });

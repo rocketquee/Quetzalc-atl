@@ -11,12 +11,68 @@ import type {
   KanbanPriority,
   KanbanTask,
   MaskedProviderKey,
+  PkceStartResponse,
   PreflightSecurityReport,
   WorkspaceMember,
   WorkspaceRole,
 } from '@quetzalcoatl/contracts';
 
 const API_BASE = '';
+export const DEFAULT_API_TARGET = 'http://127.0.0.1:3001';
+
+export class ApiConnectionError extends Error {
+  readonly targetUrl: string;
+  readonly originalMessage: string;
+
+  constructor(targetUrl: string, originalMessage: string) {
+    super(
+      `No se pudo conectar con la API local (${targetUrl}). Inicia el backend con "pnpm dev:api".`,
+    );
+    this.name = 'ApiConnectionError';
+    this.targetUrl = targetUrl;
+    this.originalMessage = originalMessage;
+  }
+}
+
+export interface ApiLogEntry {
+  id: string;
+  timestamp: string;
+  method: string;
+  path: string;
+  status: number | 'ERR';
+  durationMs: number;
+  note?: string;
+}
+
+type LogListener = (entry: ApiLogEntry) => void;
+const logListeners = new Set<LogListener>();
+let logCounter = 0;
+
+export function onApiLog(listener: LogListener): () => void {
+  logListeners.add(listener);
+  return () => {
+    logListeners.delete(listener);
+  };
+}
+
+function emitLog(entry: Omit<ApiLogEntry, 'id' | 'timestamp'>) {
+  const full: ApiLogEntry = {
+    ...entry,
+    id: `log-${++logCounter}`,
+    timestamp: new Date().toLocaleTimeString('es-MX', { hour12: false }),
+  };
+  for (const listener of logListeners) {
+    listener(full);
+  }
+}
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  storeMode: 'memory' | 'postgres';
+  queueEngine: string;
+  timestamp: string;
+}
 
 export interface ProviderInfo {
   id: AIProvider;
@@ -24,11 +80,31 @@ export interface ProviderInfo {
   defaultModels: Array<{ id: string; label: string; provider: AIProvider }>;
 }
 
+function base64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export async function generateBrowserPkcePair(): Promise<{
+  codeVerifier: string;
+  codeChallenge: string;
+}> {
+  const verifierBytes = new Uint8Array(32);
+  crypto.getRandomValues(verifierBytes);
+  const codeVerifier = base64Url(verifierBytes);
+  const data = new TextEncoder().encode(codeVerifier);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return { codeVerifier, codeChallenge: base64Url(digest) };
+}
+
 async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
   token?: string | null,
 ): Promise<T> {
+  const method = (options.method ?? 'GET').toUpperCase();
+  const startedAt = performance.now();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((options.headers as Record<string, string> | undefined) ?? {}),
@@ -36,10 +112,34 @@ async function apiFetch<T>(
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch (err) {
+    const durationMs = Math.round(performance.now() - startedAt);
+    const rawMsg = err instanceof Error ? err.message : 'Network error';
+    emitLog({
+      method,
+      path,
+      status: 'ERR',
+      durationMs,
+      note: 'API no alcanzable',
+    });
+    throw new ApiConnectionError(DEFAULT_API_TARGET, rawMsg);
+  }
+
+  const durationMs = Math.round(performance.now() - startedAt);
+  emitLog({
+    method,
+    path,
+    status: res.status,
+    durationMs,
   });
+
   if (!res.ok) {
     let message = `Error HTTP ${res.status}`;
     try {
@@ -54,6 +154,37 @@ async function apiFetch<T>(
 }
 
 export const api = {
+  health() {
+    return apiFetch<HealthResponse>('/health');
+  },
+
+  pkceStart(payload: {
+    provider: AuthProvider;
+    redirectUri: string;
+    codeChallenge?: string;
+    email?: string;
+  }) {
+    return apiFetch<PkceStartResponse>('/api/auth/pkce/start', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  pkceExchange(payload: {
+    provider: AuthProvider;
+    code: string;
+    codeVerifier: string;
+    state: string;
+    redirectUri?: string;
+    email?: string;
+    displayName?: string;
+  }) {
+    return apiFetch<AuthSessionResponse>('/api/auth/pkce/exchange', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   devLogin(payload: {
     email: string;
     displayName: string;
@@ -183,7 +314,12 @@ export const api = {
   createInvitation(
     workspaceId: string,
     token: string,
-    payload: { role: 'admin' | 'member'; maxUses: number; expiresInHours: number; note?: string },
+    payload: {
+      role: 'admin' | 'member';
+      maxUses: number;
+      expiresInHours: number;
+      note?: string;
+    },
   ) {
     return apiFetch<CreateInvitationResponse>(
       `/api/workspaces/${workspaceId}/invitations`,
@@ -246,6 +382,7 @@ export const api = {
     onDelta: (text: string) => void;
     onError: (err: string) => void;
   }) {
+    const startedAt = performance.now();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${params.token}`,
@@ -254,19 +391,40 @@ export const api = {
       headers['x-local-provider-key'] = params.localProviderKey;
     }
 
-    const res = await fetch(
-      `/api/workspaces/${params.workspaceId}/chat/stream`,
-      {
+    let res: Response;
+    try {
+      res = await fetch(
+        `/api/workspaces/${params.workspaceId}/chat/stream`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            provider: params.provider,
+            modelId: params.modelId,
+            messages: params.messages,
+            includeContext: true,
+          }),
+        },
+      );
+    } catch {
+      emitLog({
         method: 'POST',
-        headers,
-        body: JSON.stringify({
-          provider: params.provider,
-          modelId: params.modelId,
-          messages: params.messages,
-          includeContext: true,
-        }),
-      },
-    );
+        path: `/api/workspaces/${params.workspaceId}/chat/stream`,
+        status: 'ERR',
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+      params.onError(
+        `No se pudo conectar con ${DEFAULT_API_TARGET}. Verifica que "pnpm dev:api" esté activo.`,
+      );
+      return;
+    }
+
+    emitLog({
+      method: 'POST',
+      path: `/api/workspaces/${params.workspaceId}/chat/stream`,
+      status: res.status,
+      durationMs: Math.round(performance.now() - startedAt),
+    });
 
     if (!res.ok || !res.body) {
       const errBody = await res.text();
