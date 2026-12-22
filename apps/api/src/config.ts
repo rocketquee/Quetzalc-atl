@@ -19,6 +19,9 @@ const ConfigSchema = z.object({
   GITHUB_CLIENT_ID: z.string().optional(),
   GITHUB_CLIENT_SECRET: z.string().optional(),
   GITHUB_WEBHOOK_SECRET: z.string().optional(),
+  GITHUB_APP_ID: z.string().optional(),
+  GITHUB_PRIVATE_KEY: z.string().optional(),
+  GITHUB_DEFAULT_INSTALLATION_ID: z.string().optional(),
 });
 
 export interface AppConfig {
@@ -37,6 +40,9 @@ export interface AppConfig {
   githubClientId?: string;
   githubClientSecret?: string;
   githubWebhookSecret?: string;
+  githubAppId?: string;
+  githubPrivateKey?: string;
+  githubDefaultInstallationId?: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -113,5 +119,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     githubClientId: parsed.GITHUB_CLIENT_ID || undefined,
     githubClientSecret: parsed.GITHUB_CLIENT_SECRET || undefined,
     githubWebhookSecret: parsed.GITHUB_WEBHOOK_SECRET || undefined,
+    githubAppId: parsed.GITHUB_APP_ID || undefined,
+    githubPrivateKey: parsed.GITHUB_PRIVATE_KEY
+      ? parsed.GITHUB_PRIVATE_KEY.replace(/\\n/g, '\n')
+      : undefined,
+    githubDefaultInstallationId:
+      parsed.GITHUB_DEFAULT_INSTALLATION_ID || undefined,
   };
 }

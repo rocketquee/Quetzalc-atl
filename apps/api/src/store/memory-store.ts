@@ -1,16 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  ApprovalAction,
+  ApprovalEventRecord,
+  AuditReportRecord,
+  AuditSemaphore,
   AuthProvider,
   AuthUser,
+  ChangeSetFileEntry,
+  ChangeSetRecord,
+  ChangeSetStatus,
   ContextSnapshot,
   ConversationSummary,
   DecisionImpact,
   DecisionRecord,
+  DeterministicAuditSummary,
   KanbanTask,
   PromptAttachment,
   PromptHistoryEntry,
   PromptTargetAi,
   PromptTaskType,
+  SemanticAuditOutput,
   WarningCategory,
   WarningSeverity,
   WorkspaceMember,
@@ -55,6 +64,8 @@ export class InMemoryDataStore implements DataStore {
   private readonly warnings = new Map<string, WorkspaceWarning>();
   private readonly decisions = new Map<string, DecisionRecord>();
   private readonly promptHistory: PromptHistoryEntry[] = [];
+  private readonly changesets = new Map<string, ChangeSetRecord>();
+  private readonly webhookDeliveries = new Set<string>();
   private readonly contextSnapshot: ContextSnapshot;
 
   constructor() {
@@ -266,6 +277,127 @@ export class InMemoryDataStore implements DataStore {
     for (const d of seedDecisions) {
       this.decisions.set(d.id, d);
     }
+
+    const seedHeadSha = '9f3c7a2b8d1e4056c2a9f10b3d5e7a8c4b6d2e10';
+    const seedAudit: AuditReportRecord = {
+      id: 'aud-seed-201',
+      changesetId: 'cs-seed-201',
+      headSha: seedHeadSha,
+      semaphore: 'red',
+      deterministicSummary: {
+        semaphore: 'red',
+        protectedPathsHit: [
+          'packages/crypto/src/envelope.ts',
+          '.github/workflows/ci.yml',
+        ],
+        secretFindings: [],
+        diffBytes: 1840,
+        diffLines: 48,
+        exceedsDiffLimit: false,
+        failedChecks: [],
+        pendingChecks: [],
+        checkRuns: [
+          { name: 'lint', status: 'completed', conclusion: 'success' },
+          { name: 'typecheck', status: 'completed', conclusion: 'success' },
+          { name: 'test', status: 'completed', conclusion: 'success' },
+          { name: 'gitleaks', status: 'completed', conclusion: 'success' },
+          { name: 'protected-paths', status: 'completed', conclusion: 'neutral' },
+        ],
+        passedAllDeterministic: false,
+      },
+      semanticSummary: {
+        recommendedSemaphore: 'red',
+        riskScore: 68,
+        summary:
+          'Checks de CI en verde, sin secretos detectados. Toca 2 rutas protegidas; requiere revisión explícita de owner/admin antes de fusionar.',
+        findings: [
+          {
+            severity: 'critical',
+            file: 'packages/crypto/src/envelope.ts',
+            title: 'Ruta protegida de cifrado modificada',
+            recommendation:
+              'Confirmar que el envelope AES-256-GCM mantiene compatibilidad y cobertura de tests.',
+          },
+          {
+            severity: 'warning',
+            file: '.github/workflows/ci.yml',
+            title: 'Workflow de CI actualizado',
+            recommendation:
+              'Verificar que gitleaks y pnpm audit permanezcan obligatorios.',
+          },
+        ],
+        protectedPathAck: true,
+        engine: 'deterministic_fallback',
+      },
+      createdAt: now,
+    };
+
+    const seedChangeSet: ChangeSetRecord = {
+      id: 'cs-seed-201',
+      workspaceId: defaultWs.id,
+      authorUserId: 'system',
+      title: 'Fase 2 — GitHub App, webhook HMAC y aprobación anti-TOCTOU',
+      description:
+        'Propuesta demostrativa en rama ai/phase2-audit-demo con Check Runs completados y alerta roja por rutas protegidas.',
+      branchName: 'ai/phase2-audit-demo',
+      repoFullName: 'rocketquee/Quetzalc-atl',
+      installationId: 'demo-inst',
+      prNumber: 12,
+      prUrl: 'https://github.com/rocketquee/Quetzalc-atl/pull/12',
+      headSha: seedHeadSha,
+      baseContextVersionId: this.contextSnapshot.contextVersionId,
+      status: 'PENDING_ADMIN_APPROVAL',
+      needsRebase: false,
+      files: [
+        {
+          path: 'packages/crypto/src/envelope.ts',
+          additions: 14,
+          deletions: 2,
+          protectedPath: true,
+          diffLines: [
+            { type: 'ctx', text: 'export class EnvelopeCipher {' },
+            { type: 'add', text: '  async encryptSecret(plaintext: string) {' },
+            { type: 'add', text: '    const dek = randomBytes(32);' },
+            { type: 'add', text: '    const iv = randomBytes(12);' },
+            { type: 'add', text: '    const cipher = createCipheriv("aes-256-gcm", dek, iv);' },
+            { type: 'add', text: '    const wrapped = await this.kms.wrapDek(dek);' },
+            { type: 'add', text: '    return { algorithm: "aes-256-gcm", wrapped, ... };' },
+            { type: 'ctx', text: '  }' },
+            { type: 'ctx', text: '}' },
+          ],
+        },
+        {
+          path: '.github/workflows/ci.yml',
+          additions: 18,
+          deletions: 0,
+          protectedPath: true,
+          diffLines: [
+            { type: 'ctx', text: 'jobs:' },
+            { type: 'add', text: '  security:' },
+            { type: 'add', text: '    runs-on: ubuntu-latest' },
+            { type: 'add', text: '    steps:' },
+            { type: 'add', text: '      - uses: gitleaks/gitleaks-action@v2' },
+          ],
+        },
+        {
+          path: 'apps/api/src/modules/github/webhook.ts',
+          additions: 24,
+          deletions: 0,
+          diffLines: [
+            { type: 'add', text: 'export function verifyGitHubWebhookSignature(rawBody, sig, secret) {' },
+            { type: 'add', text: '  return timingSafeEqual(expectedBuf, receivedBuf);' },
+            { type: 'add', text: '}' },
+          ],
+        },
+      ],
+      diffContent:
+        '+ export function verifyGitHubWebhookSignature(rawBody, sig, secret) {\n+   return timingSafeEqual(expectedBuf, receivedBuf);\n+ }',
+      latestAudit: seedAudit,
+      approvalEvents: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.changesets.set(seedChangeSet.id, seedChangeSet);
   }
 
   private membershipKey(workspaceId: string, userId: string): string {
@@ -879,6 +1011,140 @@ export class InMemoryDataStore implements DataStore {
     };
     this.promptHistory.unshift(entry);
     return entry;
+  }
+
+  async listChangeSets(workspaceId: string): Promise<ChangeSetRecord[]> {
+    return [...this.changesets.values()]
+      .filter((cs) => cs.workspaceId === workspaceId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async getChangeSetById(changesetId: string): Promise<ChangeSetRecord | null> {
+    return this.changesets.get(changesetId) ?? null;
+  }
+
+  async findChangeSetByPr(
+    repoFullName: string,
+    prNumber: number,
+  ): Promise<ChangeSetRecord | null> {
+    for (const cs of this.changesets.values()) {
+      if (cs.repoFullName === repoFullName && cs.prNumber === prNumber) {
+        return cs;
+      }
+    }
+    return null;
+  }
+
+  async findChangeSetByBranch(branchName: string): Promise<ChangeSetRecord | null> {
+    for (const cs of this.changesets.values()) {
+      if (cs.branchName === branchName) return cs;
+    }
+    return null;
+  }
+
+  async createChangeSet(input: {
+    workspaceId: string;
+    authorUserId: string;
+    title: string;
+    description: string;
+    branchName: string;
+    repoFullName: string | null;
+    installationId: string | null;
+    prNumber: number | null;
+    prUrl: string | null;
+    headSha: string;
+    baseContextVersionId: string;
+    status: ChangeSetStatus;
+    files: ChangeSetFileEntry[];
+    diffContent: string;
+  }): Promise<ChangeSetRecord> {
+    const now = new Date().toISOString();
+    const record: ChangeSetRecord = {
+      id: `cs-${randomUUID()}`,
+      ...input,
+      needsRebase: false,
+      latestAudit: null,
+      approvalEvents: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.changesets.set(record.id, record);
+    return record;
+  }
+
+  async updateChangeSet(
+    changesetId: string,
+    patch: Partial<{
+      status: ChangeSetStatus;
+      headSha: string;
+      prNumber: number | null;
+      prUrl: string | null;
+      needsRebase: boolean;
+      files: ChangeSetFileEntry[];
+      diffContent: string;
+    }>,
+  ): Promise<ChangeSetRecord | null> {
+    const cs = this.changesets.get(changesetId);
+    if (!cs) return null;
+    Object.assign(cs, patch, { updatedAt: new Date().toISOString() });
+    return cs;
+  }
+
+  async createAuditReport(input: {
+    changesetId: string;
+    headSha: string;
+    semaphore: AuditSemaphore;
+    deterministicSummary: DeterministicAuditSummary;
+    semanticSummary: SemanticAuditOutput | null;
+  }): Promise<AuditReportRecord> {
+    const report: AuditReportRecord = {
+      id: `aud-${randomUUID()}`,
+      changesetId: input.changesetId,
+      headSha: input.headSha,
+      semaphore: input.semaphore,
+      deterministicSummary: input.deterministicSummary,
+      semanticSummary: input.semanticSummary,
+      createdAt: new Date().toISOString(),
+    };
+    const cs = this.changesets.get(input.changesetId);
+    if (cs) {
+      cs.latestAudit = report;
+      cs.updatedAt = report.createdAt;
+    }
+    return report;
+  }
+
+  async createApprovalEvent(input: {
+    changesetId: string;
+    actorUserId: string;
+    action: ApprovalAction;
+    comment: string | null;
+    expectedHeadSha: string | null;
+  }): Promise<ApprovalEventRecord> {
+    const event: ApprovalEventRecord = {
+      id: `apr-${randomUUID()}`,
+      changesetId: input.changesetId,
+      actorUserId: input.actorUserId,
+      action: input.action,
+      comment: input.comment,
+      expectedHeadSha: input.expectedHeadSha,
+      createdAt: new Date().toISOString(),
+    };
+    const cs = this.changesets.get(input.changesetId);
+    if (cs) {
+      cs.approvalEvents = [event, ...cs.approvalEvents];
+      cs.updatedAt = event.createdAt;
+    }
+    return event;
+  }
+
+  async recordWebhookDelivery(
+    deliveryId: string,
+    _event: string,
+  ): Promise<boolean> {
+    if (this.webhookDeliveries.has(deliveryId)) return false;
+    this.webhookDeliveries.add(deliveryId);
+    return true;
   }
 
   async close(): Promise<void> {

@@ -15,6 +15,10 @@ interface ChangeSetReviewCardProps {
   defaultExpanded?: boolean;
   runningTasksCount?: number;
   footerLabel?: string;
+  branchName?: string;
+  headSha?: string;
+  prNumber?: number | null;
+  prUrl?: string | null;
   onReview: () => void;
   onSelectFile?: (path: string) => void;
 }
@@ -43,6 +47,10 @@ export function ChangeSetReviewCard({
   defaultExpanded = true,
   runningTasksCount = 0,
   footerLabel,
+  branchName = 'feat/phase-2-github-audit',
+  headSha,
+  prNumber,
+  prUrl,
   onReview,
   onSelectFile,
 }: ChangeSetReviewCardProps) {
@@ -136,7 +144,27 @@ export function ChangeSetReviewCard({
               ? `${runningTasksCount} ${runningTasksCount === 1 ? 'task' : 'tasks'} running`
               : 'All checks completed')}
         </span>
-        <span className="font-mono text-[10px]">branch: feat/phase-1-foundation</span>
+        <span className="inline-flex min-w-0 items-center gap-2 font-mono text-[10px]">
+          <span className="truncate">branch: {branchName}</span>
+          {headSha && (
+            <span className="shrink-0 rounded border border-[var(--border-default)] bg-[var(--surface-canvas)] px-1.5 py-0.2 text-[var(--text-primary)] tabular-nums">
+              {headSha.slice(0, 7)}
+            </span>
+          )}
+          {prNumber &&
+            (prUrl ? (
+              <a
+                href={prUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="shrink-0 text-[var(--accent-primary)] hover:underline"
+              >
+                PR #{prNumber}
+              </a>
+            ) : (
+              <span className="shrink-0">PR #{prNumber}</span>
+            ))}
+        </span>
       </footer>
     </section>
   );

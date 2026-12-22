@@ -25,6 +25,12 @@ export interface CalendarSyncPayload {
   annotationId?: string;
 }
 
+export interface JobQueueHandlers {
+  onAuditChangeset?: (payload: AuditChangesetPayload) => Promise<void>;
+  onReindexContext?: (payload: ReindexContextPayload) => Promise<void>;
+  onCalendarSync?: (payload: CalendarSyncPayload) => Promise<void>;
+}
+
 export interface JobQueueHandle {
   boss: PgBoss;
   enqueueAuditChangeset(payload: AuditChangesetPayload): Promise<string | null>;
@@ -35,6 +41,7 @@ export interface JobQueueHandle {
 
 export async function createJobQueue(
   connectionString: string,
+  handlers?: JobQueueHandlers,
 ): Promise<JobQueueHandle> {
   const boss = new PgBoss({
     connectionString,
@@ -57,6 +64,9 @@ export async function createJobQueue(
         console.log(
           `[pg-boss:${JOB_QUEUES.AUDIT_CHANGESET}] job=${job.id} workspace=${job.data.workspaceId} changeset=${job.data.changesetId} headSha=${job.data.headSha}`,
         );
+        if (handlers?.onAuditChangeset) {
+          await handlers.onAuditChangeset(job.data);
+        }
       }
     },
   );
@@ -68,6 +78,9 @@ export async function createJobQueue(
         console.log(
           `[pg-boss:${JOB_QUEUES.REINDEX_CONTEXT}] job=${job.id} workspace=${job.data.workspaceId} commitSha=${job.data.commitSha ?? 'none'}`,
         );
+        if (handlers?.onReindexContext) {
+          await handlers.onReindexContext(job.data);
+        }
       }
     },
   );
@@ -79,6 +92,9 @@ export async function createJobQueue(
         console.log(
           `[pg-boss:${JOB_QUEUES.CALENDAR_SYNC}] job=${job.id} workspace=${job.data.workspaceId} task=${job.data.taskId ?? 'none'} annotation=${job.data.annotationId ?? 'none'}`,
         );
+        if (handlers?.onCalendarSync) {
+          await handlers.onCalendarSync(job.data);
+        }
       }
     },
   );

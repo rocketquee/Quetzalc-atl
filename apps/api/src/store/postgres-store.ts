@@ -2,17 +2,26 @@ import { and, desc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import {
   PROTECTED_PATH_PATTERNS,
   type AIProvider,
+  type ApprovalAction,
+  type ApprovalEventRecord,
+  type AuditReportRecord,
+  type AuditSemaphore,
   type AuthProvider,
   type AuthUser,
+  type ChangeSetFileEntry,
+  type ChangeSetRecord,
+  type ChangeSetStatus,
   type ContextSnapshot,
   type ConversationSummary,
   type DecisionImpact,
   type DecisionRecord,
+  type DeterministicAuditSummary,
   type KanbanTask,
   type PromptAttachment,
   type PromptHistoryEntry,
   type PromptTargetAi,
   type PromptTaskType,
+  type SemanticAuditOutput,
   type WarningCategory,
   type WarningSeverity,
   type WorkspaceMember,
@@ -22,7 +31,10 @@ import {
 } from '@quetzalcoatl/contracts';
 import type { EncryptedEnvelope } from '@quetzalcoatl/crypto';
 import {
+  approvalEvents,
+  auditReports,
   authIdentities,
+  changesets,
   contextVersions,
   conversations,
   createDb,
@@ -35,6 +47,7 @@ import {
   sessions,
   users,
   warnings,
+  webhookDeliveries,
   workspaceMembers,
   workspaces,
   type QuetzalcoatlDb,
@@ -1177,5 +1190,251 @@ export class PostgresDataStore implements DataStore {
       .returning();
     if (!row) throw new Error('Failed to save prompt history');
     return this.mapPromptHistory(row);
+  }
+
+  private mapAuditReport(
+    row: typeof auditReports.$inferSelect,
+  ): AuditReportRecord {
+    return {
+      id: row.id,
+      changesetId: row.changesetId,
+      headSha: row.headSha,
+      semaphore: row.semaphore as AuditSemaphore,
+      deterministicSummary:
+        row.deterministicSummary as DeterministicAuditSummary,
+      semanticSummary:
+        (row.semanticSummary as SemanticAuditOutput | null) ?? null,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  private mapApprovalEvent(
+    row: typeof approvalEvents.$inferSelect,
+  ): ApprovalEventRecord {
+    return {
+      id: row.id,
+      changesetId: row.changesetId,
+      actorUserId: row.actorUserId,
+      action: row.action as ApprovalAction,
+      comment: row.comment,
+      expectedHeadSha: row.expectedHeadSha,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  private async hydrateChangeSet(
+    row: typeof changesets.$inferSelect,
+  ): Promise<ChangeSetRecord> {
+    const [latestAuditRows, eventRows] = await Promise.all([
+      this.db
+        .select()
+        .from(auditReports)
+        .where(eq(auditReports.changesetId, row.id))
+        .orderBy(desc(auditReports.createdAt))
+        .limit(1),
+      this.db
+        .select()
+        .from(approvalEvents)
+        .where(eq(approvalEvents.changesetId, row.id))
+        .orderBy(desc(approvalEvents.createdAt)),
+    ]);
+
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      authorUserId: row.authorUserId,
+      title: row.title,
+      description: row.description,
+      branchName: row.branchName,
+      repoFullName: row.repoFullName,
+      installationId: row.installationId,
+      prNumber: row.prNumber,
+      prUrl: row.prUrl,
+      headSha: row.headSha ?? '',
+      baseContextVersionId: row.baseContextVersionId,
+      status: row.status as ChangeSetStatus,
+      needsRebase: row.needsRebase,
+      files: row.filesJson,
+      diffContent: row.diffContent,
+      latestAudit: latestAuditRows[0]
+        ? this.mapAuditReport(latestAuditRows[0])
+        : null,
+      approvalEvents: eventRows.map((ev) => this.mapApprovalEvent(ev)),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async listChangeSets(workspaceId: string): Promise<ChangeSetRecord[]> {
+    const rows = await this.db
+      .select()
+      .from(changesets)
+      .where(eq(changesets.workspaceId, workspaceId))
+      .orderBy(desc(changesets.updatedAt));
+    return Promise.all(rows.map((row) => this.hydrateChangeSet(row)));
+  }
+
+  async getChangeSetById(changesetId: string): Promise<ChangeSetRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(changesets)
+      .where(eq(changesets.id, changesetId))
+      .limit(1);
+    return row ? this.hydrateChangeSet(row) : null;
+  }
+
+  async findChangeSetByPr(
+    repoFullName: string,
+    prNumber: number,
+  ): Promise<ChangeSetRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(changesets)
+      .where(
+        and(
+          eq(changesets.repoFullName, repoFullName),
+          eq(changesets.prNumber, prNumber),
+        ),
+      )
+      .limit(1);
+    return row ? this.hydrateChangeSet(row) : null;
+  }
+
+  async findChangeSetByBranch(
+    branchName: string,
+  ): Promise<ChangeSetRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(changesets)
+      .where(eq(changesets.branchName, branchName))
+      .limit(1);
+    return row ? this.hydrateChangeSet(row) : null;
+  }
+
+  async createChangeSet(input: {
+    workspaceId: string;
+    authorUserId: string;
+    title: string;
+    description: string;
+    branchName: string;
+    repoFullName: string | null;
+    installationId: string | null;
+    prNumber: number | null;
+    prUrl: string | null;
+    headSha: string;
+    baseContextVersionId: string;
+    status: ChangeSetStatus;
+    files: ChangeSetFileEntry[];
+    diffContent: string;
+  }): Promise<ChangeSetRecord> {
+    const [row] = await this.db
+      .insert(changesets)
+      .values({
+        workspaceId: input.workspaceId,
+        authorUserId: input.authorUserId,
+        title: input.title,
+        description: input.description,
+        branchName: input.branchName,
+        repoFullName: input.repoFullName,
+        installationId: input.installationId,
+        prNumber: input.prNumber,
+        prUrl: input.prUrl,
+        headSha: input.headSha,
+        baseContextVersionId: input.baseContextVersionId,
+        status: input.status,
+        needsRebase: false,
+        filesJson: input.files,
+        diffContent: input.diffContent,
+      })
+      .returning();
+    if (!row) throw new Error('Failed to create changeset');
+    return this.hydrateChangeSet(row);
+  }
+
+  async updateChangeSet(
+    changesetId: string,
+    patch: Partial<{
+      status: ChangeSetStatus;
+      headSha: string;
+      prNumber: number | null;
+      prUrl: string | null;
+      needsRebase: boolean;
+      files: ChangeSetFileEntry[];
+      diffContent: string;
+    }>,
+  ): Promise<ChangeSetRecord | null> {
+    const updatePayload: Partial<typeof changesets.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+    if (patch.status !== undefined) updatePayload.status = patch.status;
+    if (patch.headSha !== undefined) updatePayload.headSha = patch.headSha;
+    if (patch.prNumber !== undefined) updatePayload.prNumber = patch.prNumber;
+    if (patch.prUrl !== undefined) updatePayload.prUrl = patch.prUrl;
+    if (patch.needsRebase !== undefined)
+      updatePayload.needsRebase = patch.needsRebase;
+    if (patch.files !== undefined) updatePayload.filesJson = patch.files;
+    if (patch.diffContent !== undefined)
+      updatePayload.diffContent = patch.diffContent;
+
+    const [row] = await this.db
+      .update(changesets)
+      .set(updatePayload)
+      .where(eq(changesets.id, changesetId))
+      .returning();
+    return row ? this.hydrateChangeSet(row) : null;
+  }
+
+  async createAuditReport(input: {
+    changesetId: string;
+    headSha: string;
+    semaphore: AuditSemaphore;
+    deterministicSummary: DeterministicAuditSummary;
+    semanticSummary: SemanticAuditOutput | null;
+  }): Promise<AuditReportRecord> {
+    const [row] = await this.db
+      .insert(auditReports)
+      .values({
+        changesetId: input.changesetId,
+        headSha: input.headSha,
+        semaphore: input.semaphore,
+        deterministicSummary: input.deterministicSummary,
+        semanticSummary: input.semanticSummary,
+      })
+      .returning();
+    if (!row) throw new Error('Failed to create audit report');
+    return this.mapAuditReport(row);
+  }
+
+  async createApprovalEvent(input: {
+    changesetId: string;
+    actorUserId: string;
+    action: ApprovalAction;
+    comment: string | null;
+    expectedHeadSha: string | null;
+  }): Promise<ApprovalEventRecord> {
+    const [row] = await this.db
+      .insert(approvalEvents)
+      .values({
+        changesetId: input.changesetId,
+        actorUserId: input.actorUserId,
+        action: input.action,
+        comment: input.comment,
+        expectedHeadSha: input.expectedHeadSha,
+      })
+      .returning();
+    if (!row) throw new Error('Failed to create approval event');
+    return this.mapApprovalEvent(row);
+  }
+
+  async recordWebhookDelivery(
+    deliveryId: string,
+    event: string,
+  ): Promise<boolean> {
+    const inserted = await this.db
+      .insert(webhookDeliveries)
+      .values({ deliveryId, event })
+      .onConflictDoNothing()
+      .returning({ deliveryId: webhookDeliveries.deliveryId });
+    return inserted.length > 0;
   }
 }

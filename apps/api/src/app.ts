@@ -7,7 +7,13 @@ import {
 } from '@quetzalcoatl/crypto';
 import { createJobQueue, type JobQueueHandle } from '@quetzalcoatl/db';
 import { loadConfig, type AppConfig } from './config.js';
+import { runChangeSetAudit } from './modules/audit/pipeline.js';
+import {
+  GitHubAppClient,
+  type GitHubGateway,
+} from './modules/github/client.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerChangeSetRoutes } from './routes/changesets.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerContextRoutes } from './routes/context.js';
 import { registerGovernanceRoutes } from './routes/governance.js';
@@ -18,6 +24,7 @@ import { registerKeyRoutes } from './routes/keys.js';
 import { registerMetricsRoutes } from './routes/metrics.js';
 import { registerPromptRoutes } from './routes/prompts.js';
 import { registerSecurityRoutes } from './routes/security.js';
+import { registerWebhookRoutes } from './routes/webhooks.js';
 import { InMemoryDataStore } from './store/memory-store.js';
 import { PostgresDataStore } from './store/postgres-store.js';
 import type { DataStore } from './store/types.js';
@@ -26,6 +33,7 @@ export interface BuildAppOptions {
   config?: AppConfig;
   store?: DataStore;
   router?: MultiAIRouter;
+  github?: GitHubGateway;
   enablePgBoss?: boolean;
 }
 
@@ -37,6 +45,17 @@ export async function buildApp(options: BuildAppOptions = {}) {
       ? new PostgresDataStore(config.databaseUrl)
       : new InMemoryDataStore());
 
+  const cipher = new EnvelopeCipher(
+    new LocalMasterKeyKmsProvider(config.kmsMasterKeyHex),
+  );
+  const router = options.router ?? new MultiAIRouter();
+  const github: GitHubGateway =
+    options.github ??
+    new GitHubAppClient({
+      appId: config.githubAppId,
+      privateKey: config.githubPrivateKey,
+    });
+
   let jobQueue: JobQueueHandle | null = null;
   if (
     options.enablePgBoss !== false &&
@@ -44,16 +63,21 @@ export async function buildApp(options: BuildAppOptions = {}) {
     !config.useInMemoryStore
   ) {
     try {
-      jobQueue = await createJobQueue(config.databaseUrl);
+      jobQueue = await createJobQueue(config.databaseUrl, {
+        onAuditChangeset: async (payload) => {
+          await runChangeSetAudit({
+            store,
+            github,
+            router,
+            cipher,
+            changesetId: payload.changesetId,
+          });
+        },
+      });
     } catch (err) {
       console.warn('pg-boss no pudo iniciar todavía:', err);
     }
   }
-
-  const cipher = new EnvelopeCipher(
-    new LocalMasterKeyKmsProvider(config.kmsMasterKeyHex),
-  );
-  const router = options.router ?? new MultiAIRouter();
 
   const app = Fastify({ logger: false, trustProxy: config.trustProxy });
   await app.register(cors, {
@@ -86,6 +110,22 @@ export async function buildApp(options: BuildAppOptions = {}) {
   await registerMetricsRoutes(app, { store, config });
   await registerGovernanceRoutes(app, { store, config });
   await registerPromptRoutes(app, { store, config, cipher, router });
+  await registerChangeSetRoutes(app, {
+    store,
+    config,
+    github,
+    router,
+    cipher,
+    jobQueue,
+  });
+  await registerWebhookRoutes(app, {
+    store,
+    config,
+    github,
+    router,
+    cipher,
+    jobQueue,
+  });
 
-  return { app, config, store, cipher, router, jobQueue };
+  return { app, config, store, cipher, router, github, jobQueue };
 }

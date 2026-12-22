@@ -1,9 +1,14 @@
 import type {
   AIProvider,
+  ApprovalEventRecord,
+  AuditReportRecord,
   AuthProvider,
   AuthSessionResponse,
   ByokScope,
   ByokStorageMode,
+  ChangeSetFileEntry,
+  ChangeSetRecord,
+  CheckRunSummary,
   ContextSnapshot,
   CreateInvitationResponse,
   DecisionImpact,
@@ -500,6 +505,90 @@ export const api = {
   ) {
     return apiFetch<{ prompt: PromptHistoryEntry }>(
       `/api/workspaces/${workspaceId}/prompts/generate`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  listChangeSets(workspaceId: string, token: string) {
+    return apiFetch<{ changesets: ChangeSetRecord[] }>(
+      `/api/workspaces/${workspaceId}/changesets`,
+      {},
+      token,
+    );
+  },
+
+  createChangeSet(
+    workspaceId: string,
+    token: string,
+    payload: {
+      title: string;
+      description?: string;
+      files: ChangeSetFileEntry[];
+      diffContent?: string;
+      checkRuns?: CheckRunSummary[];
+      triggerAudit?: boolean;
+    },
+  ) {
+    return apiFetch<{ changeset: ChangeSetRecord; simulatedGitHub: boolean }>(
+      `/api/workspaces/${workspaceId}/changesets`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  auditChangeSet(changesetId: string, token: string) {
+    return apiFetch<{ changeset: ChangeSetRecord; report: AuditReportRecord }>(
+      `/api/changesets/${changesetId}/audit`,
+      { method: 'POST' },
+      token,
+    );
+  },
+
+  approveChangeSet(
+    changesetId: string,
+    token: string,
+    payload: {
+      expectedHeadSha: string;
+      comment?: string;
+      mergeMethod?: 'squash' | 'merge' | 'rebase';
+    },
+  ) {
+    return apiFetch<{
+      changeset: ChangeSetRecord;
+      approvalEvent: ApprovalEventRecord;
+    }>(
+      `/api/changesets/${changesetId}/approve`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  requestChangesChangeSet(
+    changesetId: string,
+    token: string,
+    payload: { comment: string },
+  ) {
+    return apiFetch<{
+      changeset: ChangeSetRecord;
+      approvalEvent: ApprovalEventRecord;
+    }>(
+      `/api/changesets/${changesetId}/request-changes`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  rejectChangeSet(
+    changesetId: string,
+    token: string,
+    payload: { comment?: string },
+  ) {
+    return apiFetch<{
+      changeset: ChangeSetRecord;
+      approvalEvent: ApprovalEventRecord;
+    }>(
+      `/api/changesets/${changesetId}/reject`,
       { method: 'POST', body: JSON.stringify(payload) },
       token,
     );

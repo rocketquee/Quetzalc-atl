@@ -1,13 +1,21 @@
 import type {
   AIProvider,
+  ApprovalAction,
+  ApprovalEventRecord,
+  AuditReportRecord,
+  AuditSemaphore,
   AuthProvider,
   AuthUser,
   ByokScope,
   ByokStorageMode,
+  ChangeSetFileEntry,
+  ChangeSetRecord,
+  ChangeSetStatus,
   ContextSnapshot,
   ConversationSummary,
   DecisionImpact,
   DecisionRecord,
+  DeterministicAuditSummary,
   InvitationSummary,
   KanbanTask,
   MaskedProviderKey,
@@ -15,6 +23,7 @@ import type {
   PromptHistoryEntry,
   PromptTargetAi,
   PromptTaskType,
+  SemanticAuditOutput,
   WarningCategory,
   WarningSeverity,
   WorkspaceMember,
@@ -244,6 +253,57 @@ export interface DataStore {
     generatedPrompt: string;
     engine: 'deterministic_template' | 'ai_gateway';
   }): Promise<PromptHistoryEntry>;
+
+  listChangeSets(workspaceId: string): Promise<ChangeSetRecord[]>;
+  getChangeSetById(changesetId: string): Promise<ChangeSetRecord | null>;
+  findChangeSetByPr(
+    repoFullName: string,
+    prNumber: number,
+  ): Promise<ChangeSetRecord | null>;
+  findChangeSetByBranch(branchName: string): Promise<ChangeSetRecord | null>;
+  createChangeSet(input: {
+    workspaceId: string;
+    authorUserId: string;
+    title: string;
+    description: string;
+    branchName: string;
+    repoFullName: string | null;
+    installationId: string | null;
+    prNumber: number | null;
+    prUrl: string | null;
+    headSha: string;
+    baseContextVersionId: string;
+    status: ChangeSetStatus;
+    files: ChangeSetFileEntry[];
+    diffContent: string;
+  }): Promise<ChangeSetRecord>;
+  updateChangeSet(
+    changesetId: string,
+    patch: Partial<{
+      status: ChangeSetStatus;
+      headSha: string;
+      prNumber: number | null;
+      prUrl: string | null;
+      needsRebase: boolean;
+      files: ChangeSetFileEntry[];
+      diffContent: string;
+    }>,
+  ): Promise<ChangeSetRecord | null>;
+  createAuditReport(input: {
+    changesetId: string;
+    headSha: string;
+    semaphore: AuditSemaphore;
+    deterministicSummary: DeterministicAuditSummary;
+    semanticSummary: SemanticAuditOutput | null;
+  }): Promise<AuditReportRecord>;
+  createApprovalEvent(input: {
+    changesetId: string;
+    actorUserId: string;
+    action: ApprovalAction;
+    comment: string | null;
+    expectedHeadSha: string | null;
+  }): Promise<ApprovalEventRecord>;
+  recordWebhookDelivery(deliveryId: string, event: string): Promise<boolean>;
 
   close?(): Promise<void>;
 }

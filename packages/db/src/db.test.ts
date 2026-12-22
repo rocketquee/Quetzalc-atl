@@ -34,6 +34,7 @@ describe('@quetzalcoatl/db schema & migrations', () => {
       warnings: dbModule.warnings,
       decisions: dbModule.decisions,
       promptHistory: dbModule.promptHistory,
+      webhookDeliveries: dbModule.webhookDeliveries,
     };
 
     for (const [exportName, table] of Object.entries(tables)) {
@@ -112,9 +113,22 @@ describe('@quetzalcoatl/db schema & migrations', () => {
       'userId',
       'workspaceId',
     ]);
+
+    expect(getTableName(dbModule.webhookDeliveries)).toBe('webhook_deliveries');
+    expect(
+      Object.keys(getTableColumns(dbModule.webhookDeliveries)).sort(),
+    ).toEqual(['deliveryId', 'event', 'receivedAt']);
+
+    const changesetCols = Object.keys(getTableColumns(dbModule.changesets));
+    expect(changesetCols).toContain('description');
+    expect(changesetCols).toContain('repoFullName');
+    expect(changesetCols).toContain('installationId');
+    expect(changesetCols).toContain('prUrl');
+    expect(changesetCols).toContain('filesJson');
+    expect(changesetCols).toContain('diffContent');
   });
 
-  it('includes valid 0000_initial.sql, 0001_online_ready.sql, and 0002_governance_and_prompts.sql migrations', async () => {
+  it('includes valid 0000..0003 SQL migrations', async () => {
     const initialSql = await readFile(
       resolve(drizzleDir, '0000_initial.sql'),
       'utf8',
@@ -125,6 +139,10 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     );
     const govSql = await readFile(
       resolve(drizzleDir, '0002_governance_and_prompts.sql'),
+      'utf8',
+    );
+    const phase2Sql = await readFile(
+      resolve(drizzleDir, '0003_phase2_changesets_webhooks.sql'),
       'utf8',
     );
 
@@ -149,5 +167,14 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     expect(govSql).toContain('warnings_workspace_created_idx');
     expect(govSql).toContain('decisions_workspace_created_idx');
     expect(govSql).toContain('prompt_history_workspace_user_created_idx');
+
+    expect(phase2Sql).toContain('ALTER TABLE changesets');
+    expect(phase2Sql).toContain('files_json');
+    expect(phase2Sql).toContain('diff_content');
+    expect(phase2Sql).toContain('CREATE TABLE IF NOT EXISTS webhook_deliveries');
+    expect(phase2Sql).toContain('changesets_workspace_status_idx');
+    expect(phase2Sql).toContain('changesets_repo_pr_idx');
+    expect(phase2Sql).toContain('audit_reports_changeset_created_idx');
+    expect(phase2Sql).toContain('approval_events_changeset_created_idx');
   });
 });

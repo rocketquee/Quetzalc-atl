@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type {
   AuthSessionResponse,
+  ChangeSetRecord,
   ContextSnapshot,
   DecisionRecord,
   InvitationSummary,
@@ -33,6 +34,7 @@ import { WorkspaceOnboardingView } from './components/auth/WorkspaceOnboardingVi
 import {
   RightDock,
   type BackgroundTaskItem,
+  type DiffFilePreview,
   type DockTab,
 } from './components/workspace/RightDock.tsx';
 import { api, onApiLog, type ApiLogEntry, type ProviderInfo } from './lib/api.ts';
@@ -102,6 +104,10 @@ export function App() {
   const [warnings, setWarnings] = useState<WorkspaceWarning[]>([]);
   const [decisions, setDecisions] = useState<DecisionRecord[]>([]);
   const [promptHistory, setPromptHistory] = useState<PromptHistoryEntry[]>([]);
+  const [changesets, setChangesets] = useState<ChangeSetRecord[]>([]);
+  const [selectedChangeSetId, setSelectedChangeSetId] = useState<string | null>(
+    null,
+  );
   const [draftPrompt, setDraftPrompt] = useState<string | null>(null);
   const [showContextModal, setShowContextModal] = useState(false);
 
@@ -144,16 +150,25 @@ export function App() {
 
   const loadWorkspaceData = useCallback(async () => {
     if (!session || !workspaceId) return;
-    const [ctxRes, keysRes, tasksRes, membersRes, metricsRes, govRes, promptsRes] =
-      await Promise.all([
-        api.getActiveContext(workspaceId, session.accessToken),
-        api.listKeys(workspaceId, session.accessToken),
-        api.listTasks(workspaceId, session.accessToken),
-        api.listMembers(workspaceId, session.accessToken),
-        api.getMetrics(workspaceId, session.accessToken),
-        api.getGovernance(workspaceId, session.accessToken),
-        api.listPrompts(workspaceId, session.accessToken),
-      ]);
+    const [
+      ctxRes,
+      keysRes,
+      tasksRes,
+      membersRes,
+      metricsRes,
+      govRes,
+      promptsRes,
+      csRes,
+    ] = await Promise.all([
+      api.getActiveContext(workspaceId, session.accessToken),
+      api.listKeys(workspaceId, session.accessToken),
+      api.listTasks(workspaceId, session.accessToken),
+      api.listMembers(workspaceId, session.accessToken),
+      api.getMetrics(workspaceId, session.accessToken),
+      api.getGovernance(workspaceId, session.accessToken),
+      api.listPrompts(workspaceId, session.accessToken),
+      api.listChangeSets(workspaceId, session.accessToken),
+    ]);
     setContext(ctxRes.context);
     setKeys(keysRes.keys);
     setTasks(tasksRes.tasks);
@@ -162,6 +177,12 @@ export function App() {
     setWarnings(govRes.warnings);
     setDecisions(govRes.decisions);
     setPromptHistory(promptsRes.prompts);
+    setChangesets(csRes.changesets);
+    setSelectedChangeSetId((prev) =>
+      prev && csRes.changesets.some((c) => c.id === prev)
+        ? prev
+        : (csRes.changesets[0]?.id ?? null),
+    );
 
     if (role === 'owner' || role === 'admin') {
       const invRes = await api.listInvitations(workspaceId, session.accessToken);
@@ -213,10 +234,32 @@ export function App() {
     setMembers([]);
   }
 
+  const selectedChangeSet =
+    changesets.find((c) => c.id === selectedChangeSetId) ?? changesets[0] ?? null;
+
+  const activeDiffFiles: DiffFilePreview[] =
+    selectedChangeSet && selectedChangeSet.files.length > 0
+      ? selectedChangeSet.files.map((f) => ({
+          path: f.path,
+          protectedPath: f.protectedPath,
+          lines:
+            f.diffLines && f.diffLines.length > 0
+              ? f.diffLines
+              : f.content
+                ? f.content.split('\n').map((text) => ({ type: 'add' as const, text }))
+                : [{ type: 'ctx' as const, text: '(sin vista previa de líneas)' }],
+        }))
+      : PHASE1_DIFF_PREVIEWS;
+
   function openDiffInspector(path?: string) {
     if (path) {
-      const match = PHASE1_DIFF_PREVIEWS.find((f) => f.path === path);
-      if (match) setSelectedDiffPath(match.path);
+      const match = activeDiffFiles.find((f) => f.path === path);
+      if (match) {
+        setSelectedDiffPath(match.path);
+      } else {
+        const fallbackMatch = PHASE1_DIFF_PREVIEWS.find((f) => f.path === path);
+        if (fallbackMatch) setSelectedDiffPath(fallbackMatch.path);
+      }
     }
     setDockTab('diff');
     setDockOpen(true);
@@ -306,21 +349,40 @@ export function App() {
             <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Running
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveNav('audit');
-                openDiffInspector();
-              }}
-              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] transition-colors ${
-                activeNav === 'audit'
-                  ? 'bg-[var(--surface-canvas)] font-medium text-[var(--text-primary)] shadow-[inset_0_0_0_1px_var(--border-default)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--surface-canvas)]'
-              }`}
-            >
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-primary)]" />
-              <span className="truncate">CS-101 · feat/phase-1</span>
-            </button>
+            {(changesets.slice(0, 2).length > 0 ? changesets.slice(0, 2) : []).map(
+              (cs) => (
+                <button
+                  key={cs.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedChangeSetId(cs.id);
+                    setActiveNav('audit');
+                    openDiffInspector(cs.files[0]?.path);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] transition-colors ${
+                    activeNav === 'audit' && selectedChangeSet?.id === cs.id
+                      ? 'bg-[var(--surface-canvas)] font-medium text-[var(--text-primary)] shadow-[inset_0_0_0_1px_var(--border-default)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--surface-canvas)]'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                      cs.latestAudit?.semaphore === 'red'
+                        ? 'bg-[var(--status-fail)]'
+                        : cs.latestAudit?.semaphore === 'amber'
+                          ? 'bg-[var(--status-warn)]'
+                          : 'bg-[var(--accent-primary)]'
+                    }`}
+                  />
+                  <span className="truncate">{cs.branchName}</span>
+                </button>
+              ),
+            )}
+            {changesets.length === 0 && (
+              <div className="px-2 py-1 text-[11px] text-[var(--text-muted)]">
+                Sin ChangeSets activos
+              </div>
+            )}
 
             <div className="px-2 pt-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
               Idle
@@ -450,9 +512,17 @@ export function App() {
             <AuditModule
               workspaceId={workspaceId}
               token={session.accessToken}
+              role={role}
               contextVersionId={context?.contextVersionId ?? 'v0.2.0-phase1'}
               protectedPaths={context?.protectedPaths ?? []}
               providers={providers}
+              changesets={changesets}
+              selectedChangeSet={selectedChangeSet}
+              onSelectChangeSet={(cs) => {
+                setSelectedChangeSetId(cs.id);
+                if (cs.files[0]?.path) setSelectedDiffPath(cs.files[0].path);
+              }}
+              onRefresh={loadWorkspaceData}
               onInspectDiff={openDiffInspector}
             />
           )}
@@ -536,9 +606,11 @@ export function App() {
           onClose={() => setDockOpen(false)}
           logs={apiLogs}
           backgroundTasks={backgroundTasks}
-          diffFiles={PHASE1_DIFF_PREVIEWS}
+          diffFiles={activeDiffFiles}
           selectedDiffPath={selectedDiffPath}
           onSelectDiffPath={setSelectedDiffPath}
+          diffBranchName={selectedChangeSet?.branchName}
+          diffHeadSha={selectedChangeSet?.headSha}
         />
       )}
 

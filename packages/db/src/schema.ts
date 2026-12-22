@@ -1,4 +1,7 @@
-import type { PromptAttachment } from '@quetzalcoatl/contracts';
+import type {
+  ChangeSetFileEntry,
+  PromptAttachment,
+} from '@quetzalcoatl/contracts';
 import {
   boolean,
   customType,
@@ -222,23 +225,45 @@ export const messages = pgTable('messages', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
-export const changesets = pgTable('changesets', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  workspaceId: uuid('workspace_id')
-    .notNull()
-    .references(() => workspaces.id, { onDelete: 'cascade' }),
-  authorUserId: uuid('author_user_id')
-    .notNull()
-    .references(() => users.id),
-  title: text('title').notNull(),
-  branchName: text('branch_name').notNull(),
-  prNumber: integer('pr_number'),
-  headSha: text('head_sha'),
-  baseContextVersionId: text('base_context_version_id').notNull(),
-  status: text('status').notNull().default('draft'),
-  needsRebase: boolean('needs_rebase').notNull().default(false),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+export const changesets = pgTable(
+  'changesets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    authorUserId: uuid('author_user_id')
+      .notNull()
+      .references(() => users.id),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    branchName: text('branch_name').notNull(),
+    repoFullName: text('repo_full_name'),
+    installationId: text('installation_id'),
+    prNumber: integer('pr_number'),
+    prUrl: text('pr_url'),
+    headSha: text('head_sha'),
+    baseContextVersionId: text('base_context_version_id').notNull(),
+    status: text('status').notNull().default('DRAFT'),
+    needsRebase: boolean('needs_rebase').notNull().default(false),
+    filesJson: jsonb('files_json')
+      .$type<ChangeSetFileEntry[]>()
+      .notNull()
+      .default([]),
+    diffContent: text('diff_content').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('changesets_workspace_status_idx').on(table.workspaceId, table.status),
+    index('changesets_repo_pr_idx').on(table.repoFullName, table.prNumber),
+  ],
+);
+
+export const webhookDeliveries = pgTable('webhook_deliveries', {
+  deliveryId: text('delivery_id').primaryKey(),
+  event: text('event').notNull(),
+  receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const auditReports = pgTable('audit_reports', {

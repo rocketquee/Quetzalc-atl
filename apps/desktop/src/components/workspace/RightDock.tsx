@@ -31,6 +31,8 @@ interface RightDockProps {
   diffFiles: DiffFilePreview[];
   selectedDiffPath: string;
   onSelectDiffPath: (path: string) => void;
+  diffBranchName?: string;
+  diffHeadSha?: string;
 }
 
 export function RightDock({
@@ -42,6 +44,8 @@ export function RightDock({
   diffFiles,
   selectedDiffPath,
   onSelectDiffPath,
+  diffBranchName,
+  diffHeadSha,
 }: RightDockProps) {
   const activeDiff =
     diffFiles.find((f) => f.path === selectedDiffPath) ?? diffFiles[0] ?? null;
@@ -192,6 +196,16 @@ export function RightDock({
         {activeTab === 'diff' && (
           <div className="flex h-full flex-col">
             <div className="space-y-2 border-b border-[var(--border-default)] bg-[var(--surface-subtle)] p-3">
+              {(diffBranchName || diffHeadSha) && (
+                <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--text-secondary)]">
+                  <span className="truncate">{diffBranchName ?? 'ai/proposal'}</span>
+                  {diffHeadSha && (
+                    <span className="shrink-0 rounded border border-[var(--border-default)] bg-[var(--surface-canvas)] px-1.5 py-0.5 text-[var(--text-primary)] tabular-nums">
+                      {diffHeadSha.slice(0, 7)}
+                    </span>
+                  )}
+                </div>
+              )}
               <div className="flex flex-wrap gap-1">
                 {diffFiles.map((file) => {
                   const short = file.path.split('/').pop() ?? file.path;
