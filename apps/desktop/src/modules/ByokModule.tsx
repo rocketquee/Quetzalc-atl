@@ -19,6 +19,14 @@ interface Props {
   onKeysChange: (keys: MaskedProviderKey[]) => void;
 }
 
+const PROVIDER_SHORT_LABELS: Record<AIProvider, string> = {
+  openai: 'OpenAI',
+  gemini: 'Gemini',
+  anthropic: 'Anthropic',
+  groq: 'Groq',
+  openrouter: 'OpenRouter',
+};
+
 export function ByokModule({
   workspaceId,
   token,
@@ -125,20 +133,20 @@ export function ByokModule({
           </span>
         </div>
 
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {providers.map((p) => {
             const linked = keys.filter((k) => k.provider === p.id);
             return (
               <div
                 key={p.id}
-                className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3"
+                className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                    {p.id.toUpperCase()}
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    {PROVIDER_SHORT_LABELS[p.id]}
                   </span>
                   <span
-                    className={`h-2 w-2 rounded-full ${
+                    className={`h-2 w-2 shrink-0 rounded-full ${
                       linked.length > 0
                         ? 'bg-[var(--status-pass)]'
                         : 'bg-[var(--border-muted)]'

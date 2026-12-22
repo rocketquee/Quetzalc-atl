@@ -99,7 +99,7 @@ export function UnifiedComposer({
           e.preventDefault();
           if (!disabled && value.trim()) onSubmit();
         }}
-        className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-2.5 focus-within:border-[var(--accent-primary)]"
+        className="min-w-0 rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-2.5 focus-within:border-[var(--accent-primary)]"
       >
         <textarea
           rows={2}
@@ -150,12 +150,12 @@ export function UnifiedComposer({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
             <select
               aria-label="Proveedor IA"
               value={provider}
               onChange={(e) => onProviderChange(e.target.value as AIProvider)}
-              className="rounded-md border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)]"
+              className="max-w-[140px] truncate rounded-md border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)]"
             >
               {providers.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -167,7 +167,7 @@ export function UnifiedComposer({
               aria-label="Modelo IA"
               value={modelId}
               onChange={(e) => onModelChange(e.target.value)}
-              className="rounded-md border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+              className="max-w-[140px] truncate rounded-md border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
             >
               {(currentInfo?.defaultModels ?? []).map((m) => (
                 <option key={m.id} value={m.id}>

@@ -212,9 +212,9 @@ export function App() {
     NAV_ITEMS.find((i) => i.id === activeNav)?.label ?? 'Workspace';
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+    <div className="flex h-screen w-full overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
       {/* Compact Antigravity-style Left Sidebar */}
-      <aside className="flex w-60 shrink-0 flex-col border-r border-[var(--border-default)] bg-[var(--sidebar-bg)]">
+      <aside className="flex w-56 shrink-0 flex-col border-r border-[var(--border-default)] bg-[var(--sidebar-bg)]">
         <div className="border-b border-[var(--border-default)] px-3.5 py-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">

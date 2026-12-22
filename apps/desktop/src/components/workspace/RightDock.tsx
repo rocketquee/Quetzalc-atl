@@ -47,7 +47,7 @@ export function RightDock({
     diffFiles.find((f) => f.path === selectedDiffPath) ?? diffFiles[0] ?? null;
 
   return (
-    <aside className="flex w-[340px] shrink-0 flex-col border-l border-[var(--border-default)] bg-[var(--surface-canvas)]">
+    <aside className="flex w-80 shrink-0 flex-col overflow-hidden border-l border-[var(--border-default)] bg-[var(--surface-canvas)]">
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-default)] bg-[var(--surface-subtle)] px-2">
         <div className="flex items-center gap-0.5">
           <button
@@ -98,7 +98,7 @@ export function RightDock({
         </button>
       </header>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto">
         {activeTab === 'logs' && (
           <div className="divide-y divide-[var(--border-default)] font-mono text-[11px]">
             {logs.length === 0 ? (
@@ -111,14 +111,14 @@ export function RightDock({
                 return (
                   <div
                     key={entry.id}
-                    className="space-y-0.5 px-3 py-2 hover:bg-[var(--surface-subtle)]"
+                    className="min-w-0 space-y-0.5 overflow-hidden px-3 py-2 hover:bg-[var(--surface-subtle)]"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] text-[var(--text-secondary)] tabular-nums">
+                    <div className="flex min-w-0 items-center justify-between gap-2">
+                      <span className="shrink-0 text-[10px] text-[var(--text-secondary)] tabular-nums">
                         {entry.timestamp}
                       </span>
                       <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                        className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
                           isOk
                             ? 'bg-[var(--status-pass-bg)] text-[var(--status-pass)]'
                             : 'bg-[var(--status-fail-bg)] text-[var(--status-fail)]'
@@ -127,7 +127,7 @@ export function RightDock({
                         {entry.status} · {entry.durationMs}ms
                       </span>
                     </div>
-                    <div className="truncate text-[var(--text-primary)]">
+                    <div className="min-w-0 truncate text-[var(--text-primary)]">
                       <span className="mr-1.5 font-semibold text-[var(--accent-primary)]">
                         {entry.method}
                       </span>
@@ -229,11 +229,11 @@ export function RightDock({
             </div>
 
             {activeDiff ? (
-              <div className="flex-1 overflow-x-auto font-mono text-[11px] leading-5">
+              <div className="flex-1 overflow-x-hidden overflow-y-auto font-mono text-[10.5px] leading-5">
                 {activeDiff.lines.map((line, idx) => (
                   <div
                     key={idx}
-                    className={`flex gap-2 whitespace-pre px-3 ${
+                    className={`flex min-w-0 gap-1.5 px-2.5 ${
                       line.type === 'add'
                         ? 'bg-[var(--status-pass-bg)] text-[var(--status-pass)]'
                         : line.type === 'del'
@@ -247,7 +247,9 @@ export function RightDock({
                     <span className="w-2.5 shrink-0 select-none">
                       {line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' '}
                     </span>
-                    <span>{line.text}</span>
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap break-all">
+                      {line.text}
+                    </span>
                   </div>
                 ))}
               </div>
