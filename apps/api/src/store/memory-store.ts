@@ -365,7 +365,11 @@ export class InMemoryDataStore implements DataStore {
 
   async consumePkceState(state: string): Promise<PkcePendingState | null> {
     const entry = this.pkceStates.get(state) ?? null;
-    if (entry) this.pkceStates.delete(state);
+    if (!entry) return null;
+    this.pkceStates.delete(state);
+    if (entry.createdAt + 10 * 60 * 1000 <= Date.now()) {
+      return null;
+    }
     return entry;
   }
 
@@ -614,5 +618,9 @@ export class InMemoryDataStore implements DataStore {
     const task = this.tasks.get(taskId);
     if (!task || task.workspaceId !== workspaceId) return false;
     return this.tasks.delete(taskId);
+  }
+
+  async close(): Promise<void> {
+    // No persistent resources to close in memory mode.
   }
 }

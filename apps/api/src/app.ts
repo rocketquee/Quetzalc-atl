@@ -5,7 +5,7 @@ import {
   EnvelopeCipher,
   LocalMasterKeyKmsProvider,
 } from '@quetzalcoatl/crypto';
-import { createJobQueue } from '@quetzalcoatl/db';
+import { createJobQueue, type JobQueueHandle } from '@quetzalcoatl/db';
 import { loadConfig, type AppConfig } from './config.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerChatRoutes } from './routes/chat.js';
@@ -30,15 +30,18 @@ export async function buildApp(options: BuildAppOptions = {}) {
   const config = options.config ?? loadConfig();
   const store: DataStore =
     options.store ??
-    (config.databaseUrl
+    (!config.useInMemoryStore && config.databaseUrl
       ? new PostgresDataStore(config.databaseUrl)
       : new InMemoryDataStore());
 
-  let pgBossReady = false;
-  if (options.enablePgBoss !== false && config.databaseUrl) {
+  let jobQueue: JobQueueHandle | null = null;
+  if (
+    options.enablePgBoss !== false &&
+    config.databaseUrl &&
+    !config.useInMemoryStore
+  ) {
     try {
-      await createJobQueue(config.databaseUrl);
-      pgBossReady = true;
+      jobQueue = await createJobQueue(config.databaseUrl);
     } catch (err) {
       console.warn('pg-boss no pudo iniciar todavía:', err);
     }
@@ -49,20 +52,34 @@ export async function buildApp(options: BuildAppOptions = {}) {
   );
   const router = options.router ?? new MultiAIRouter();
 
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: false, trustProxy: config.trustProxy });
   await app.register(cors, {
-    origin: true,
+    origin:
+      config.corsAllowedOrigins.length > 0
+        ? config.corsAllowedOrigins
+        : config.nodeEnv === 'production'
+          ? false
+          : true,
     credentials: true,
   });
 
-  await registerHealthRoutes(app, { store, pgBossReady });
+  app.addHook('onClose', async () => {
+    await jobQueue?.stop();
+    await store.close?.();
+  });
+
+  await registerHealthRoutes(app, {
+    store,
+    config,
+    pgBossReady: Boolean(jobQueue),
+  });
   await registerAuthRoutes(app, { store, config });
   await registerInvitationRoutes(app, { store, config });
   await registerKeyRoutes(app, { store, config, cipher, router });
-  await registerContextRoutes(app, { store, config, router });
+  await registerContextRoutes(app, { store, config, router, jobQueue });
   await registerChatRoutes(app, { store, config, cipher, router });
   await registerKanbanRoutes(app, { store, config });
   await registerSecurityRoutes(app, { store, config });
 
-  return { app, config, store, cipher, router };
+  return { app, config, store, cipher, router, jobQueue };
 }

@@ -14,6 +14,7 @@ import {
 } from '@quetzalcoatl/crypto';
 import type { AppConfig } from '../config.js';
 import { signAccessToken } from '../auth/jwt.js';
+import { exchangeOAuthCode } from '../auth/oauth-providers.js';
 import { authenticateRequest } from '../auth/rbac.js';
 import type { DataStore } from '../store/types.js';
 
@@ -160,21 +161,70 @@ export async function registerAuthRoutes(
         .send({ error: 'Verificación PKCE S256 fallida' });
     }
 
-    if (!config.allowDevAuth) {
+    const provider = parsed.data.provider;
+    const hasGoogleOAuth = Boolean(
+      config.googleClientId && config.googleClientSecret,
+    );
+    const hasGitHubOAuth = Boolean(
+      config.githubClientId && config.githubClientSecret,
+    );
+    const useRealOAuth =
+      (provider === 'google' && hasGoogleOAuth) ||
+      (provider === 'github' && hasGitHubOAuth);
+
+    let user: Awaited<ReturnType<DataStore['findOrCreateUserByIdentity']>>;
+
+    if (useRealOAuth) {
+      const clientId =
+        provider === 'google' ? config.googleClientId : config.githubClientId;
+      const clientSecret =
+        provider === 'google'
+          ? config.googleClientSecret
+          : config.githubClientSecret;
+      try {
+        const profile = await exchangeOAuthCode({
+          provider,
+          code: parsed.data.code,
+          codeVerifier: parsed.data.codeVerifier,
+          redirectUri: parsed.data.redirectUri ?? pending.redirectUri,
+          clientId,
+          clientSecret,
+        });
+        user = await store.findOrCreateUserByIdentity({
+          provider,
+          providerSubject: profile.providerSubject,
+          email: profile.email,
+          displayName: profile.displayName,
+          avatarUrl: profile.avatarUrl,
+        });
+      } catch (err) {
+        return reply.code(401).send({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'No se pudo verificar la identidad con el proveedor OAuth',
+        });
+      }
+    } else if (!config.allowDevAuth) {
+      const missingVarsMessage =
+        provider === 'google'
+          ? 'Faltan GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET.'
+          : provider === 'github'
+            ? 'Faltan GITHUB_CLIENT_ID y GITHUB_CLIENT_SECRET.'
+            : 'Magic Link en producción requiere configurar verificación por SMTP.';
       return reply.code(501).send({
-        error:
-          'Intercambio OAuth en producción pendiente de configurar credenciales del proveedor en variables de entorno.',
+        error: `Intercambio OAuth en producción no disponible para ${provider}. ${missingVarsMessage}`,
+      });
+    } else {
+      const email =
+        parsed.data.email ?? pending.email ?? `${provider}-user@local.dev`;
+      user = await store.findOrCreateUserByIdentity({
+        provider,
+        providerSubject: sha256Hex(`${provider}:${email}`),
+        email,
+        displayName: parsed.data.displayName ?? email.split('@')[0] ?? 'Usuario',
       });
     }
-
-    const email =
-      parsed.data.email ?? pending.email ?? `${parsed.data.provider}-user@local.dev`;
-    const user = await store.findOrCreateUserByIdentity({
-      provider: parsed.data.provider,
-      providerSubject: sha256Hex(`${parsed.data.provider}:${email}`),
-      email,
-      displayName: parsed.data.displayName ?? email.split('@')[0] ?? 'Usuario',
-    });
 
     // Bootstrap: first user in an empty default workspace becomes owner automatically.
     // Subsequent unknown users enter with memberships: [] to redeem an invitation code (QTZ-XXXX-XXXX).

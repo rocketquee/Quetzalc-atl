@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import {
   PROTECTED_PATH_PATTERNS,
   type AIProvider,
@@ -19,6 +19,7 @@ import {
   createDb,
   invitationCodes,
   kanbanTasks,
+  oauthPkceStates,
   providerKeys,
   sessions,
   users,
@@ -38,12 +39,18 @@ import type {
 
 export class PostgresDataStore implements DataStore {
   readonly mode = 'postgres' as const;
+  private readonly pool: ReturnType<typeof createDb>['pool'];
   private readonly db: QuetzalcoatlDb;
-  private readonly pkceStates = new Map<string, PkcePendingState>();
   private readonly fallbackContext = loadLocalContextSnapshot();
 
   constructor(connectionString: string) {
-    this.db = createDb(connectionString).db;
+    const { pool, db } = createDb(connectionString);
+    this.pool = pool;
+    this.db = db;
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end();
   }
 
   async getDefaultWorkspace(): Promise<StoredWorkspace> {
@@ -423,13 +430,34 @@ export class PostgresDataStore implements DataStore {
   }
 
   async savePkceState(entry: PkcePendingState): Promise<void> {
-    this.pkceStates.set(entry.state, entry);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await this.db.insert(oauthPkceStates).values({
+      state: entry.state,
+      provider: entry.provider,
+      codeChallenge: entry.codeChallenge,
+      redirectUri: entry.redirectUri,
+      email: entry.email ?? null,
+      expiresAt,
+      createdAt: new Date(entry.createdAt),
+    });
   }
 
   async consumePkceState(state: string): Promise<PkcePendingState | null> {
-    const entry = this.pkceStates.get(state) ?? null;
-    if (entry) this.pkceStates.delete(state);
-    return entry;
+    const [row] = await this.db
+      .delete(oauthPkceStates)
+      .where(eq(oauthPkceStates.state, state))
+      .returning();
+    if (!row || row.expiresAt.getTime() <= Date.now()) {
+      return null;
+    }
+    return {
+      state: row.state,
+      provider: row.provider as AuthProvider,
+      codeChallenge: row.codeChallenge ?? null,
+      redirectUri: row.redirectUri,
+      email: row.email ?? undefined,
+      createdAt: row.createdAt.getTime(),
+    };
   }
 
   async createInvitation(input: {
@@ -531,37 +559,52 @@ export class PostgresDataStore implements DataStore {
     | { ok: true; membership: WorkspaceMembershipSummary }
     | { ok: false; status: number; error: string }
   > {
-    const [inv] = await this.db
-      .select()
-      .from(invitationCodes)
-      .where(eq(invitationCodes.codeHash, codeHash))
-      .limit(1);
-    if (!inv) {
-      return { ok: false, status: 404, error: 'Código de invitación inválido' };
-    }
-    if (inv.revokedAt) {
-      return { ok: false, status: 410, error: 'Este código fue revocado' };
-    }
-    if (inv.expiresAt.getTime() <= Date.now()) {
-      return { ok: false, status: 410, error: 'Este código ha expirado' };
-    }
-    if (inv.usedCount >= inv.maxUses) {
+    const [updated] = await this.db
+      .update(invitationCodes)
+      .set({ usedCount: sql`${invitationCodes.usedCount} + 1` })
+      .where(
+        and(
+          eq(invitationCodes.codeHash, codeHash),
+          isNull(invitationCodes.revokedAt),
+          gt(invitationCodes.expiresAt, new Date()),
+          sql`${invitationCodes.usedCount} < ${invitationCodes.maxUses}`,
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      const [inv] = await this.db
+        .select()
+        .from(invitationCodes)
+        .where(eq(invitationCodes.codeHash, codeHash))
+        .limit(1);
+      if (!inv) {
+        return { ok: false, status: 404, error: 'Código de invitación inválido' };
+      }
+      if (inv.revokedAt) {
+        return { ok: false, status: 410, error: 'Este código fue revocado' };
+      }
+      if (inv.expiresAt.getTime() <= Date.now()) {
+        return { ok: false, status: 410, error: 'Este código ha expirado' };
+      }
+      if (inv.usedCount >= inv.maxUses) {
+        return {
+          ok: false,
+          status: 409,
+          error: 'Este código alcanzó el límite máximo de usos',
+        };
+      }
       return {
         ok: false,
         status: 409,
-        error: 'Este código alcanzó el límite máximo de usos',
+        error: 'No fue posible canjear el código de invitación',
       };
     }
 
-    await this.db
-      .update(invitationCodes)
-      .set({ usedCount: inv.usedCount + 1 })
-      .where(eq(invitationCodes.id, inv.id));
-
     const membership = await this.ensureMembership({
-      workspaceId: inv.workspaceId,
+      workspaceId: updated.workspaceId,
       userId,
-      role: inv.role as WorkspaceRole,
+      role: updated.role as WorkspaceRole,
     });
     return { ok: true, membership };
   }

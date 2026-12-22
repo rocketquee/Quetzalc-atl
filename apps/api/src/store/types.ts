@@ -186,4 +186,6 @@ export interface DataStore {
     >,
   ): Promise<KanbanTask | null>;
   deleteKanbanTask(workspaceId: string, taskId: string): Promise<boolean>;
+
+  close?(): Promise<void>;
 }

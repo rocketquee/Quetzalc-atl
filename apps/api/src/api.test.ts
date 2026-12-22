@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { generatePkcePair } from '@quetzalcoatl/crypto';
 import { buildApp } from './app.js';
+import { exchangeOAuthCode } from './auth/oauth-providers.js';
 import { loadConfig } from './config.js';
 import { InMemoryDataStore } from './store/memory-store.js';
 
@@ -34,6 +35,12 @@ describe('@quetzalcoatl/api integration', () => {
     const health = await app.inject({ method: 'GET', url: '/health' });
     expect(health.statusCode).toBe(200);
     expect(health.json().storeMode).toBe('memory');
+    expect(health.json().allowDevAuth).toBe(true);
+    expect(health.json().oauthProviders).toEqual({
+      google: false,
+      github: false,
+      magic_link: true,
+    });
 
     // 2. Owner logs in and reads shared CONTEXT.md
     const owner = await loginAs(app, 'owner@quetzalcoatl.dev', 'Owner', 'owner');
@@ -282,6 +289,367 @@ describe('@quetzalcoatl/api integration', () => {
     });
     expect(ex2.statusCode).toBe(200);
     expect(ex2.json().memberships).toHaveLength(0);
+
+    await app.close();
+  });
+
+  it('enforces required production env vars in loadConfig', () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        JWT_SECRET: 'a-very-secure-jwt-secret-1234',
+        QUETZALCOATL_KMS_MASTER_KEY: 'a'.repeat(64),
+      }),
+    ).toThrow('DATABASE_URL is required in production');
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://user:pass@localhost:5432/qtz',
+        USE_IN_MEMORY_STORE: 'true',
+        JWT_SECRET: 'a-very-secure-jwt-secret-1234',
+        QUETZALCOATL_KMS_MASTER_KEY: 'a'.repeat(64),
+      }),
+    ).toThrow('USE_IN_MEMORY_STORE is not allowed in production');
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://user:pass@localhost:5432/qtz',
+        JWT_SECRET: 'a-very-secure-jwt-secret-1234',
+      }),
+    ).toThrow('QUETZALCOATL_KMS_MASTER_KEY is required in production');
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://user:pass@localhost:5432/qtz',
+        QUETZALCOATL_KMS_MASTER_KEY: 'a'.repeat(64),
+      }),
+    ).toThrow('JWT_SECRET (>=16 chars) is required in production');
+
+    const validProd = loadConfig({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://user:pass@localhost:5432/qtz',
+      QUETZALCOATL_KMS_MASTER_KEY: 'a'.repeat(64),
+      JWT_SECRET: 'a-very-secure-jwt-secret-1234',
+      CORS_ALLOWED_ORIGINS: 'https://app.quetzalcoatl.dev, tauri://localhost',
+    });
+    expect(validProd.useInMemoryStore).toBe(false);
+    expect(validProd.allowDevAuth).toBe(false);
+    expect(validProd.trustProxy).toBe(true);
+    expect(validProd.corsAllowedOrigins).toEqual([
+      'https://app.quetzalcoatl.dev',
+      'tauri://localhost',
+    ]);
+  });
+
+  it('exchanges Google and GitHub OAuth codes with strict email verification', async () => {
+    const googleFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url === 'https://oauth2.googleapis.com/token') {
+        return new Response(JSON.stringify({ access_token: 'g-tok' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          sub: 'google-sub-123',
+          email: 'Verified@Quetzalcoatl.dev',
+          email_verified: true,
+          name: 'Ada Lovelace',
+          picture: 'https://example.com/ada.png',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    const googleProfile = await exchangeOAuthCode(
+      {
+        provider: 'google',
+        code: 'code-1',
+        codeVerifier: 'v'.repeat(43),
+        redirectUri: 'http://127.0.0.1:41234/callback',
+        clientId: 'g-client-id',
+        clientSecret: 'g-client-secret',
+      },
+      googleFetch,
+    );
+    expect(googleProfile).toEqual({
+      providerSubject: 'google-sub-123',
+      email: 'verified@quetzalcoatl.dev',
+      displayName: 'Ada Lovelace',
+      avatarUrl: 'https://example.com/ada.png',
+    });
+
+    const unverifiedGoogleFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url === 'https://oauth2.googleapis.com/token') {
+        return new Response(JSON.stringify({ access_token: 'g-tok' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          sub: 'google-sub-456',
+          email: 'unverified@example.com',
+          email_verified: false,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    await expect(
+      exchangeOAuthCode(
+        {
+          provider: 'google',
+          code: 'code-2',
+          codeVerifier: 'v'.repeat(43),
+          redirectUri: 'http://127.0.0.1:41234/callback',
+          clientId: 'g-client-id',
+          clientSecret: 'g-client-secret',
+        },
+        unverifiedGoogleFetch,
+      ),
+    ).rejects.toThrow('correo verificado');
+
+    const githubFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url === 'https://github.com/login/oauth/access_token') {
+        return new Response(JSON.stringify({ access_token: 'gh-tok' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url === 'https://api.github.com/user') {
+        return new Response(
+          JSON.stringify({
+            id: 98765,
+            login: 'octodev',
+            name: null,
+            email: null,
+            avatar_url: 'https://avatars.githubusercontent.com/u/98765',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify([
+          { email: 'secondary@example.com', primary: false, verified: true },
+          { email: 'primary-unverified@example.com', primary: true, verified: false },
+          { email: 'Primary@Quetzalcoatl.dev', primary: true, verified: true },
+        ]),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    const githubProfile = await exchangeOAuthCode(
+      {
+        provider: 'github',
+        code: 'gh-code-1',
+        codeVerifier: 'v'.repeat(43),
+        redirectUri: 'http://127.0.0.1:41235/callback',
+        clientId: 'gh-client-id',
+        clientSecret: 'gh-client-secret',
+      },
+      githubFetch,
+    );
+    expect(githubProfile).toEqual({
+      providerSubject: '98765',
+      email: 'primary@quetzalcoatl.dev',
+      displayName: 'octodev',
+      avatarUrl: 'https://avatars.githubusercontent.com/u/98765',
+    });
+
+    await expect(
+      exchangeOAuthCode({
+        provider: 'magic_link',
+        code: 'ml-code',
+        codeVerifier: 'v'.repeat(43),
+        redirectUri: 'http://127.0.0.1:41236/callback',
+      }),
+    ).rejects.toThrow('SMTP');
+  });
+
+  it('runs full PKCE lifecycle from owner bootstrap to invitation redeem, workspace key block and offboarding', async () => {
+    const store = new InMemoryDataStore();
+    const config = loadConfig({ NODE_ENV: 'test', ALLOW_DEV_AUTH: 'true' });
+    const { app } = await buildApp({ config, store, enablePgBoss: false });
+
+    // First user logs in via PKCE -> owner
+    const pkceOwner = generatePkcePair();
+    const startOwner = await app.inject({
+      method: 'POST',
+      url: '/api/auth/pkce/start',
+      payload: {
+        provider: 'google',
+        redirectUri: 'http://127.0.0.1:42001/callback',
+        codeChallenge: pkceOwner.codeChallenge,
+      },
+    });
+    const ownerRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/pkce/exchange',
+      payload: {
+        provider: 'google',
+        code: 'code-owner',
+        codeVerifier: pkceOwner.codeVerifier,
+        state: startOwner.json().state,
+        email: 'pkce-owner@quetzalcoatl.dev',
+        displayName: 'PKCE Owner',
+      },
+    });
+    expect(ownerRes.statusCode).toBe(200);
+    const ownerToken = ownerRes.json().accessToken as string;
+    const workspaceId = ownerRes.json().memberships[0]?.workspaceId as string;
+    expect(ownerRes.json().memberships[0]?.role).toBe('owner');
+
+    // Context reindex in memory mode returns queued: false for owner
+    const reindexOwner = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/context/reindex`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(reindexOwner.statusCode).toBe(200);
+    expect(reindexOwner.json()).toEqual({
+      queued: false,
+      reason: 'pg-boss no activo (modo memoria)',
+    });
+
+    // Owner generates invitation code QTZ-XXXX-XXXX
+    const invRes = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/invitations`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: { role: 'member', maxUses: 1, expiresInHours: 12 },
+    });
+    expect(invRes.statusCode).toBe(201);
+    const inviteCode = invRes.json().code as string;
+    expect(inviteCode).toMatch(/^QTZ-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    // Second user logs in via PKCE -> no membership yet
+    const pkceMember = generatePkcePair();
+    const startMember = await app.inject({
+      method: 'POST',
+      url: '/api/auth/pkce/start',
+      payload: {
+        provider: 'github',
+        redirectUri: 'http://127.0.0.1:42002/callback',
+        codeChallenge: pkceMember.codeChallenge,
+      },
+    });
+    const memberRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/pkce/exchange',
+      payload: {
+        provider: 'github',
+        code: 'code-member',
+        codeVerifier: pkceMember.codeVerifier,
+        state: startMember.json().state,
+        email: 'pkce-member@quetzalcoatl.dev',
+        displayName: 'PKCE Member',
+      },
+    });
+    expect(memberRes.statusCode).toBe(200);
+    const memberToken = memberRes.json().accessToken as string;
+    const memberUserId = memberRes.json().user.id as string;
+    expect(memberRes.json().memberships).toHaveLength(0);
+
+    // Without membership, workspace keys are blocked with 403
+    const blockedKeysBefore = await app.inject({
+      method: 'GET',
+      url: `/api/workspaces/${workspaceId}/keys`,
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    expect(blockedKeysBefore.statusCode).toBe(403);
+
+    // Redeem invitation code -> becomes active member
+    const redeemRes = await app.inject({
+      method: 'POST',
+      url: '/api/invitations/redeem',
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { code: inviteCode },
+    });
+    expect(redeemRes.statusCode).toBe(200);
+    expect(redeemRes.json().membership.role).toBe('member');
+
+    // Member cannot trigger context reindex (403)
+    const reindexMember = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/context/reindex`,
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    expect(reindexMember.statusCode).toBe(403);
+
+    // Member can read workspace keys list while active, but cannot create workspace-scoped keys
+    const keysWhileActive = await app.inject({
+      method: 'GET',
+      url: `/api/workspaces/${workspaceId}/keys`,
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    expect(keysWhileActive.statusCode).toBe(200);
+
+    const wsKeyCreateBlocked = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/keys`,
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: {
+        provider: 'openai',
+        scope: 'workspace',
+        storageMode: 'server_vault',
+        label: 'Intento no autorizado',
+        apiKey: 'sk-blocked-key-123456',
+      },
+    });
+    expect(wsKeyCreateBlocked.statusCode).toBe(403);
+
+    // Offboarding immediately revokes session -> 401 on workspace keys
+    const revokeRes = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/members/${memberUserId}/revoke`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(revokeRes.statusCode).toBe(200);
+
+    const keysAfterOffboarding = await app.inject({
+      method: 'GET',
+      url: `/api/workspaces/${workspaceId}/keys`,
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    expect(keysAfterOffboarding.statusCode).toBe(401);
+
+    await app.close();
+  });
+
+  it('returns 501 for PKCE exchange when allowDevAuth is false and provider secrets are missing', async () => {
+    const store = new InMemoryDataStore();
+    const config = loadConfig({ NODE_ENV: 'test', ALLOW_DEV_AUTH: 'false' });
+    const { app } = await buildApp({ config, store, enablePgBoss: false });
+
+    const pkce = generatePkcePair();
+    const startRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/pkce/start',
+      payload: {
+        provider: 'google',
+        redirectUri: 'http://127.0.0.1:42010/callback',
+        codeChallenge: pkce.codeChallenge,
+      },
+    });
+    const exRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/pkce/exchange',
+      payload: {
+        provider: 'google',
+        code: 'code-123',
+        codeVerifier: pkce.codeVerifier,
+        state: startRes.json().state,
+      },
+    });
+    expect(exRes.statusCode).toBe(501);
+    expect(exRes.json().error).toContain('GOOGLE_CLIENT_ID');
 
     await app.close();
   });
