@@ -95,6 +95,12 @@ export interface StoredCalendarIntegration {
   updatedAt: string;
 }
 
+export interface UsageByProviderEntry {
+  requests: number;
+  tokens: number;
+  estimatedCostUsd: number;
+}
+
 export interface DataStore {
   readonly mode: 'memory' | 'postgres';
   getDefaultWorkspace(): Promise<StoredWorkspace>;
@@ -398,6 +404,20 @@ export interface DataStore {
     lastSyncStatus?: 'idle' | 'synced' | 'error';
     lastSyncError?: string | null;
   }): Promise<StoredCalendarIntegration>;
+
+  recordUsage(input: {
+    workspaceId: string;
+    userId: string | null;
+    provider: AIProvider;
+    modelId: string;
+    operation: string;
+    promptTokens: number;
+    completionTokens: number;
+    estimatedCostUsd: number;
+  }): Promise<void>;
+  listUsageByProvider(
+    workspaceId: string,
+  ): Promise<Record<AIProvider, UsageByProviderEntry>>;
 
   close?(): Promise<void>;
 }

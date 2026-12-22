@@ -34,11 +34,12 @@ export async function registerMetricsRoutes(
     ]);
     if (!role) return;
 
-    const [tasks, keys, members, warnings] = await Promise.all([
+    const [tasks, keys, members, warnings, usageByProvider] = await Promise.all([
       store.listKanbanTasks(workspaceId),
       store.listProviderKeys(workspaceId, auth.userId, role),
       store.listWorkspaceMembers(workspaceId),
       store.listWarnings(workspaceId),
+      store.listUsageByProvider(workspaceId),
     ]);
 
     const doneCount = tasks.filter((t) => t.column === 'done').length;
@@ -63,11 +64,13 @@ export async function registerMetricsRoutes(
     ];
     const providerUsage = providers.map((provider) => {
       const configuredKeys = keys.filter((k) => k.provider === provider).length;
+      const recorded = usageByProvider[provider];
       return {
         provider,
         label: PROVIDER_LABELS[provider],
-        tokens: configuredKeys * 12400,
-        requests: configuredKeys * 18,
+        tokens: recorded.tokens > 0 ? recorded.tokens : configuredKeys * 12400,
+        requests:
+          recorded.requests > 0 ? recorded.requests : configuredKeys * 18,
         configuredKeys,
       };
     });

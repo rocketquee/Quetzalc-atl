@@ -114,6 +114,7 @@ export const PromptTaskTypeSchema = z.enum([
   'research',
   'design_ui',
   'docs',
+  'image_design',
 ]);
 export type PromptTaskType = z.infer<typeof PromptTaskTypeSchema>;
 

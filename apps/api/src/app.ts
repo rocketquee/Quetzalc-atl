@@ -18,6 +18,7 @@ import {
   GitHubAppClient,
   type GitHubGateway,
 } from './modules/github/client.js';
+import { registerAiRoutes } from './routes/ai.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerCalendarRoutes } from './routes/calendar.js';
 import { registerChangeSetRoutes } from './routes/changesets.js';
@@ -43,6 +44,7 @@ export interface BuildAppOptions {
   router?: MultiAIRouter;
   github?: GitHubGateway;
   calendarGateway?: GoogleCalendarGateway;
+  aiFetch?: typeof fetch;
   enablePgBoss?: boolean;
 }
 
@@ -130,6 +132,13 @@ export async function buildApp(options: BuildAppOptions = {}) {
   await registerAuthRoutes(app, { store, config });
   await registerInvitationRoutes(app, { store, config });
   await registerKeyRoutes(app, { store, config, cipher, router });
+  await registerAiRoutes(app, {
+    store,
+    config,
+    cipher,
+    router,
+    aiFetch: options.aiFetch,
+  });
   await registerContextRoutes(app, { store, config, router, jobQueue });
   await registerChatRoutes(app, { store, config, cipher, router });
   await registerKanbanRoutes(app, { store, config });

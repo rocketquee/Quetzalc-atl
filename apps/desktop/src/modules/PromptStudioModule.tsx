@@ -3,11 +3,13 @@ import {
   Check,
   Copy,
   History,
+  Image as ImageIcon,
   Search,
   Send,
   Sparkles,
 } from 'lucide-react';
 import type {
+  AIProvider,
   ContextChunkMatch,
   DecisionRecord,
   KanbanTask,
@@ -15,18 +17,22 @@ import type {
   PromptHistoryEntry,
   PromptTargetAi,
   PromptTaskType,
+  WorkspaceModelsResponse,
 } from '@quetzalcoatl/contracts';
-import { api } from '../lib/api.ts';
+import { api, loadUserModelPref, saveUserModelPref } from '../lib/api.ts';
 
 interface Props {
   workspaceId: string;
+  userId: string;
   token: string;
   contextVersionId: string;
   tasks: KanbanTask[];
   decisions: DecisionRecord[];
   history: PromptHistoryEntry[];
+  modelCatalog: WorkspaceModelsResponse | null;
   onHistoryChange: (items: PromptHistoryEntry[]) => void;
   onSendToChat: (promptText: string) => void;
+  onSendToImageGen: (promptText: string) => void;
 }
 
 const TASK_TYPES: Array<{ id: PromptTaskType; label: string }> = [
@@ -35,6 +41,7 @@ const TASK_TYPES: Array<{ id: PromptTaskType; label: string }> = [
   { id: 'research', label: 'Investigación' },
   { id: 'design_ui', label: 'Diseño / UI' },
   { id: 'docs', label: 'Documentación' },
+  { id: 'image_design', label: 'Imagen / Diseño' },
 ];
 
 const TARGET_AIS: Array<{ id: PromptTargetAi; label: string }> = [
@@ -54,14 +61,21 @@ const KEY_FILES = [
 
 export function PromptStudioModule({
   workspaceId,
+  userId,
   token,
   contextVersionId,
   tasks,
   decisions,
   history,
+  modelCatalog,
   onHistoryChange,
   onSendToChat,
+  onSendToImageGen,
 }: Props) {
+  const savedPref = loadUserModelPref(userId);
+  const [selectedModelKey, setSelectedModelKey] = useState(
+    savedPref ? `${savedPref.provider}::${savedPref.modelId}` : '',
+  );
   const [brief, setBrief] = useState(
     'Conectar la tabla kanban_tasks con sincronización opcional hacia Google Calendar respetando scope mínimo calendar.events.',
   );
@@ -162,9 +176,35 @@ export function PromptStudioModule({
               Combina tu idea con <code className="font-mono">{contextVersionId}</code>, rutas protegidas y adjuntos <code className="font-mono">@</code> para cualquier IA.
             </p>
           </div>
-          <span className="rounded-full border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
-            AI Gateway + plantilla determinista
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {modelCatalog && modelCatalog.availableModels.length > 0 && (
+              <select
+                aria-label="Modelo activo en Prompt Studio"
+                value={selectedModelKey}
+                onChange={(e) => {
+                  setSelectedModelKey(e.target.value);
+                  const [prov, mod] = e.target.value.split('::');
+                  if (prov && mod) {
+                    saveUserModelPref(userId, {
+                      provider: prov as AIProvider,
+                      modelId: mod,
+                    });
+                  }
+                }}
+                className="max-w-[220px] truncate rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-1 text-[10.5px] font-medium text-[var(--text-primary)]"
+              >
+                <option value="">Auto (llave activa)</option>
+                {modelCatalog.availableModels.map((m) => (
+                  <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
+                    {m.provider.toUpperCase()} · {m.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <span className="rounded-full border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+              AI Gateway + plantilla determinista
+            </span>
+          </div>
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">
@@ -369,6 +409,25 @@ export function PromptStudioModule({
               >
                 <Send className="h-3.5 w-3.5" />
                 Enviar al Chat Multi-IA
+              </button>
+              <button
+                type="button"
+                disabled={!activePrompt && !brief.trim()}
+                onClick={() =>
+                  onSendToImageGen(
+                    taskType === 'image_design'
+                      ? brief.trim()
+                      : (activePrompt?.brief ?? brief.trim()),
+                  )
+                }
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${
+                  taskType === 'image_design'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                    : 'border-[var(--border-default)] bg-[var(--surface-canvas)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]'
+                }`}
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                Generar imagen
               </button>
             </div>
           </div>

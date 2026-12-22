@@ -15,20 +15,23 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import type {
-  AuthSessionResponse,
-  ChangeSetRecord,
-  ContextSnapshot,
-  DecisionRecord,
-  InvitationSummary,
-  KanbanTask,
-  MaskedProviderKey,
-  PromptHistoryEntry,
-  ResearchEntry,
-  WorkspaceMember,
-  WorkspaceMetrics,
-  WorkspaceRole,
-  WorkspaceWarning,
+import {
+  AI_PROVIDERS,
+  type AIProvider,
+  type AuthSessionResponse,
+  type ChangeSetRecord,
+  type ContextSnapshot,
+  type DecisionRecord,
+  type InvitationSummary,
+  type KanbanTask,
+  type MaskedProviderKey,
+  type PromptHistoryEntry,
+  type ResearchEntry,
+  type WorkspaceMember,
+  type WorkspaceMetrics,
+  type WorkspaceModelsResponse,
+  type WorkspaceRole,
+  type WorkspaceWarning,
 } from '@quetzalcoatl/contracts';
 import { LoginView } from './components/auth/LoginView.tsx';
 import { WorkspaceOnboardingView } from './components/auth/WorkspaceOnboardingView.tsx';
@@ -107,10 +110,13 @@ export function App() {
   const [promptHistory, setPromptHistory] = useState<PromptHistoryEntry[]>([]);
   const [researchEntries, setResearchEntries] = useState<ResearchEntry[]>([]);
   const [changesets, setChangesets] = useState<ChangeSetRecord[]>([]);
+  const [modelCatalog, setModelCatalog] =
+    useState<WorkspaceModelsResponse | null>(null);
   const [selectedChangeSetId, setSelectedChangeSetId] = useState<string | null>(
     null,
   );
   const [draftPrompt, setDraftPrompt] = useState<string | null>(null);
+  const [draftImagePrompt, setDraftImagePrompt] = useState<string | null>(null);
   const [showContextModal, setShowContextModal] = useState(false);
 
   const activeMembership = session?.memberships[0] ?? null;
@@ -152,6 +158,15 @@ export function App() {
 
   const loadWorkspaceData = useCallback(async () => {
     if (!session || !workspaceId) return;
+    const localChecks = await Promise.all(
+      AI_PROVIDERS.map(async (prov) =>
+        (await keychainGet(`byok:${prov}`)) ? prov : null,
+      ),
+    );
+    const localProviders = localChecks.filter(
+      (p): p is AIProvider => p !== null,
+    );
+
     const [
       ctxRes,
       keysRes,
@@ -162,6 +177,7 @@ export function App() {
       promptsRes,
       csRes,
       resRes,
+      modelsRes,
     ] = await Promise.all([
       api.getActiveContext(workspaceId, session.accessToken),
       api.listKeys(workspaceId, session.accessToken),
@@ -172,6 +188,7 @@ export function App() {
       api.listPrompts(workspaceId, session.accessToken),
       api.listChangeSets(workspaceId, session.accessToken),
       api.listResearch(workspaceId, session.accessToken),
+      api.listWorkspaceModels(workspaceId, session.accessToken, localProviders),
     ]);
     setContext(ctxRes.context);
     setKeys(keysRes.keys);
@@ -183,6 +200,7 @@ export function App() {
     setPromptHistory(promptsRes.prompts);
     setChangesets(csRes.changesets);
     setResearchEntries(resRes.entries);
+    setModelCatalog(modelsRes);
     setSelectedChangeSetId((prev) =>
       prev && csRes.changesets.some((c) => c.id === prev)
         ? prev
@@ -546,14 +564,20 @@ export function App() {
           {activeNav === 'prompts' && (
             <PromptStudioModule
               workspaceId={workspaceId}
+              userId={session.user.id}
               token={session.accessToken}
               contextVersionId={context?.contextVersionId ?? 'v0.2.0-phase1'}
               tasks={tasks}
               decisions={decisions}
               history={promptHistory}
+              modelCatalog={modelCatalog}
               onHistoryChange={setPromptHistory}
               onSendToChat={(promptText) => {
                 setDraftPrompt(promptText);
+                setActiveNav('chat');
+              }}
+              onSendToImageGen={(promptText) => {
+                setDraftImagePrompt(promptText);
                 setActiveNav('chat');
               }}
             />
@@ -569,12 +593,16 @@ export function App() {
           {activeNav === 'chat' && (
             <ChatModule
               workspaceId={workspaceId}
+              userId={session.user.id}
               token={session.accessToken}
               contextVersionId={context?.contextVersionId ?? 'v0.2.0-phase1'}
               providers={providers}
+              modelCatalog={modelCatalog}
               onOpenReview={(path) => openDiffInspector(path)}
               draftPrompt={draftPrompt}
               onDraftConsumed={() => setDraftPrompt(null)}
+              draftImagePrompt={draftImagePrompt}
+              onDraftImageConsumed={() => setDraftImagePrompt(null)}
             />
           )}
           {activeNav === 'research' && (
@@ -604,7 +632,9 @@ export function App() {
               role={role}
               providers={providers}
               keys={keys}
+              modelCatalog={modelCatalog}
               onKeysChange={setKeys}
+              onModelsRefresh={loadWorkspaceData}
             />
           )}
           {activeNav === 'settings' && (

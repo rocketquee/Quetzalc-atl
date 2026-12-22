@@ -17,6 +17,7 @@ const TASK_TYPE_LABELS: Record<PromptTaskType, string> = {
   research: 'Investigación / ADR',
   design_ui: 'Diseño / UI-UX',
   docs: 'Documentación Técnica',
+  image_design: 'Imagen / Diseño Visual',
 };
 
 const TARGET_AI_INSTRUCTIONS: Record<PromptTargetAi, string> = {

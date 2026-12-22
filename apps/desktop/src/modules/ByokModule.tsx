@@ -1,14 +1,26 @@
 import { useState } from 'react';
-import { Lock, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Lock,
+  PlugZap,
+  Plus,
+  ShieldAlert,
+  Trash2,
+  X,
+  XCircle,
+} from 'lucide-react';
 import type {
   AIProvider,
   ByokScope,
   ByokStorageMode,
+  EffectiveKeySource,
+  KeyValidationResult,
   MaskedProviderKey,
+  WorkspaceModelsResponse,
   WorkspaceRole,
 } from '@quetzalcoatl/contracts';
 import { api, type ProviderInfo } from '../lib/api.ts';
-import { keychainDelete, keychainSet } from '../lib/keychain.ts';
+import { keychainDelete, keychainGet, keychainSet } from '../lib/keychain.ts';
 
 interface Props {
   workspaceId: string;
@@ -16,15 +28,24 @@ interface Props {
   role: WorkspaceRole;
   providers: ProviderInfo[];
   keys: MaskedProviderKey[];
+  modelCatalog: WorkspaceModelsResponse | null;
   onKeysChange: (keys: MaskedProviderKey[]) => void;
+  onModelsRefresh: () => Promise<void>;
 }
 
 const PROVIDER_SHORT_LABELS: Record<AIProvider, string> = {
   openai: 'OpenAI',
-  gemini: 'Gemini',
+  gemini: 'Google',
   anthropic: 'Anthropic',
   groq: 'Groq',
   openrouter: 'OpenRouter',
+};
+
+const SOURCE_LABELS: Record<EffectiveKeySource, string> = {
+  local_keychain: 'local_keychain',
+  personal_vault: 'personal_vault',
+  workspace_vault: 'workspace_vault',
+  none: 'none',
 };
 
 export function ByokModule({
@@ -33,16 +54,20 @@ export function ByokModule({
   role,
   providers,
   keys,
+  modelCatalog,
   onKeysChange,
+  onModelsRefresh,
 }: Props) {
   const [showAdd, setShowAdd] = useState(false);
-  const [provider, setProvider] = useState<AIProvider>('openai');
+  const [provider, setProvider] = useState<AIProvider>('openrouter');
   const [scope, setScope] = useState<ByokScope>('personal');
   const [storageMode, setStorageMode] = useState<ByokStorageMode>('server_vault');
   const [label, setLabel] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [testingKey, setTestingKey] = useState<string | null>(null);
+  const [testResults, setTestResults] = useState<Record<string, KeyValidationResult>>({});
 
   const canManageWorkspace = role === 'owner' || role === 'admin';
 
@@ -80,6 +105,7 @@ export function ByokModule({
       setLabel('');
       setApiKey('');
       setShowAdd(false);
+      await onModelsRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error guardando llave');
     } finally {
@@ -93,6 +119,46 @@ export function ByokModule({
       await keychainDelete(`byok:${k.provider}`);
     }
     onKeysChange(keys.filter((item) => item.id !== k.id));
+    await onModelsRefresh();
+  }
+
+  async function handleTestProvider(p: AIProvider, keyId?: string) {
+    const busyId = keyId ?? p;
+    setTestingKey(busyId);
+    setError(null);
+    try {
+      const localKey = await keychainGet(`byok:${p}`);
+      const res = await api.testProviderKey(
+        workspaceId,
+        token,
+        { provider: p, keyId },
+        localKey,
+      );
+      setTestResults((prev) => ({ ...prev, [p]: res.validation }));
+      if (keyId) {
+        setTestResults((prev) => ({ ...prev, [keyId]: res.validation }));
+      }
+    } catch (err) {
+      setTestResults((prev) => ({
+        ...prev,
+        [busyId]: {
+          valid: false,
+          provider: p,
+          checkedAt: new Date().toISOString(),
+          statusLabel: 'Error',
+          reason: err instanceof Error ? err.message : 'No se pudo probar conexión',
+        },
+        [p]: {
+          valid: false,
+          provider: p,
+          checkedAt: new Date().toISOString(),
+          statusLabel: 'Error',
+          reason: err instanceof Error ? err.message : 'No se pudo probar conexión',
+        },
+      }));
+    } finally {
+      setTestingKey(null);
+    }
   }
 
   return (
@@ -104,7 +170,7 @@ export function ByokModule({
               API Keys (BYOK)
             </h1>
             <p className="text-xs text-[var(--text-secondary)]">
-              Bóveda dual: servidor cifrado (<code className="font-mono">AES-256-GCM</code>) o modo solo local en OS Keychain.
+              Alcance <strong>Personal</strong> o <strong>Workspace</strong> (solo <code className="font-mono">owner/admin</code>) · bóveda <code className="font-mono">AES-256-GCM</code> u OS Keychain.
             </p>
           </div>
           <button
@@ -126,16 +192,27 @@ export function ByokModule({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 rounded-lg border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-3 py-2 text-[11px] text-[var(--status-warn-text)]">
-          <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[var(--status-warn)]" />
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
           <span>
-            <strong>Login ≠ API Keys:</strong> tu cuenta Google/GitHub no otorga cuota API ni reutiliza suscripciones web (ChatGPT Plus / Claude Pro).
+            <strong className="text-[var(--text-primary)]">Precedencia activa:</strong>{' '}
+            <code className="font-mono">local_keychain</code> →{' '}
+            <code className="font-mono">personal_vault</code> →{' '}
+            <code className="font-mono">workspace_vault</code> →{' '}
+            <code className="font-mono">none</code>
+          </span>
+          <span className="inline-flex items-center gap-1 text-[var(--status-warn-text)]">
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[var(--status-warn)]" />
+            Login ≠ API Keys
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {providers.map((p) => {
+            const avail = modelCatalog?.providers.find((x) => x.provider === p.id);
+            const activeSource: EffectiveKeySource = avail?.activeSource ?? 'none';
             const linked = keys.filter((k) => k.provider === p.id);
+            const result = testResults[p.id];
+            const isTesting = testingKey === p.id;
             return (
               <div
                 key={p.id}
@@ -147,27 +224,81 @@ export function ByokModule({
                   </span>
                   <span
                     className={`h-2 w-2 shrink-0 rounded-full ${
-                      linked.length > 0
+                      activeSource !== 'none'
                         ? 'bg-[var(--status-pass)]'
                         : 'bg-[var(--border-muted)]'
                     }`}
                   />
                 </div>
-                <div className="text-[10px] text-[var(--text-secondary)]">
-                  {linked.length > 0
-                    ? `${linked.length} llave(s) activa(s)`
-                    : 'Sin configurar'}
+
+                <div className="space-y-1 text-[10px] text-[var(--text-secondary)]">
+                  <div className="flex items-center justify-between gap-1">
+                    <span>Origen:</span>
+                    <code className="rounded border border-[var(--border-default)] bg-[var(--surface-subtle)] px-1 py-0.5 font-mono text-[9.5px] text-[var(--text-primary)]">
+                      {SOURCE_LABELS[activeSource]}
+                    </code>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {avail?.hasLocalKeychain && (
+                      <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[9.5px] text-[var(--accent-primary)]">
+                        Keychain
+                      </span>
+                    )}
+                    {avail?.hasPersonalKey && (
+                      <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[9.5px] text-[var(--text-primary)]">
+                        Personal
+                      </span>
+                    )}
+                    {avail?.hasWorkspaceKey && (
+                      <span className="rounded bg-[var(--status-pass-bg)] px-1.5 py-0.5 text-[9.5px] text-[var(--status-pass)]">
+                        Workspace
+                      </span>
+                    )}
+                    {activeSource === 'none' && <span>Sin configurar</span>}
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProvider(p.id);
-                    setShowAdd(true);
-                  }}
-                  className="rounded border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-1 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
-                >
-                  {linked.length > 0 ? 'Agregar otra' : 'Vincular'}
-                </button>
+
+                {result && (
+                  <div
+                    className={`flex items-center gap-1 rounded border px-2 py-1 text-[10px] ${
+                      result.valid
+                        ? 'border-[var(--status-pass-border)] bg-[var(--status-pass-bg)] text-[var(--status-pass)]'
+                        : 'border-[var(--status-fail-border)] bg-[var(--status-fail-bg)] text-[var(--status-fail)]'
+                    }`}
+                  >
+                    {result.valid ? (
+                      <CheckCircle2 className="h-3 w-3 shrink-0" />
+                    ) : (
+                      <XCircle className="h-3 w-3 shrink-0" />
+                    )}
+                    <span className="truncate font-medium">
+                      {result.statusLabel ?? (result.valid ? 'OK' : 'Error')}
+                      {result.latencyMs !== undefined ? ` · ${result.latencyMs}ms` : ''}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isTesting}
+                    onClick={() => void handleTestProvider(p.id)}
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2 py-1 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:opacity-50"
+                  >
+                    <PlugZap className="h-3 w-3" />
+                    {isTesting ? 'Probando…' : 'Probar conexión'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProvider(p.id);
+                      setShowAdd(true);
+                    }}
+                    className="rounded border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-1 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
+                  >
+                    {linked.length > 0 ? '+' : 'Vincular'}
+                  </button>
+                </div>
               </div>
             );
           })}
@@ -207,16 +338,16 @@ export function ByokModule({
               disabled={storageMode === 'local_keychain' || !canManageWorkspace}
               className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1.5 text-xs disabled:opacity-60"
             >
-              <option value="personal">Personal</option>
+              <option value="personal">Llave personal</option>
               {canManageWorkspace && storageMode === 'server_vault' && (
-                <option value="workspace">Workspace (compartida)</option>
+                <option value="workspace">Llave de workspace (compartida)</option>
               )}
             </select>
             <input
               type="text"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="Etiqueta (ej. OpenAI Personal)"
+              placeholder="Etiqueta (ej. OpenRouter Personal)"
               className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1.5 text-xs"
             />
             <input
@@ -227,7 +358,7 @@ export function ByokModule({
               autoComplete="off"
               className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1.5 font-mono text-xs md:col-span-2"
             />
-            <div className="flex items-center gap-3 md:col-span-3">
+            <div className="flex flex-wrap items-center gap-3 md:col-span-3">
               <button
                 type="submit"
                 disabled={saving}
@@ -236,6 +367,11 @@ export function ByokModule({
                 <Lock className="h-3.5 w-3.5" />
                 {saving ? 'Guardando…' : 'Guardar de forma segura'}
               </button>
+              {!canManageWorkspace && (
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Solo owner/admin pueden crear llaves de workspace.
+                </span>
+              )}
               {error && <span className="text-xs text-[var(--status-fail)]">{error}</span>}
             </div>
           </form>
@@ -247,35 +383,57 @@ export function ByokModule({
               Sin llaves guardadas todavía. Selecciona un proveedor arriba para vincular tu primera API key.
             </div>
           ) : (
-            keys.map((k) => (
-              <div
-                key={k.id}
-                className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
-              >
-                <div className="flex items-center gap-2.5">
-                  <span className="font-semibold uppercase text-[var(--text-primary)]">
-                    {k.provider}
-                  </span>
-                  <span className="text-[var(--text-secondary)]">{k.label}</span>
-                  <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px]">
-                    {k.maskedPreview}
-                  </code>
+            keys.map((k) => {
+              const res = testResults[k.id];
+              return (
+                <div
+                  key={k.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="font-semibold uppercase text-[var(--text-primary)]">
+                      {k.provider}
+                    </span>
+                    <span className="text-[var(--text-secondary)]">{k.label}</span>
+                    <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px]">
+                      {k.maskedPreview}
+                    </code>
+                    {res && (
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                          res.valid
+                            ? 'bg-[var(--status-pass-bg)] text-[var(--status-pass)]'
+                            : 'bg-[var(--status-fail-bg)] text-[var(--status-fail)]'
+                        }`}
+                      >
+                        {res.statusLabel ?? (res.valid ? 'OK' : 'Error')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-[10px] text-[var(--text-secondary)]">
+                      {k.storageMode === 'server_vault' ? 'Servidor KMS' : 'OS Keychain'} · {k.scope}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={testingKey === k.id}
+                      onClick={() => void handleTestProvider(k.provider, k.id)}
+                      className="text-[11px] font-medium text-[var(--accent-primary)] hover:underline disabled:opacity-50"
+                    >
+                      Probar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(k)}
+                      className="inline-flex items-center gap-1 text-[11px] text-[var(--status-fail)] hover:underline"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Eliminar
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-[10px] text-[var(--text-secondary)]">
-                    {k.storageMode === 'server_vault' ? 'Servidor KMS' : 'OS Keychain'} · {k.scope}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(k)}
-                    className="inline-flex items-center gap-1 text-[11px] text-[var(--status-fail)] hover:underline"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    Eliminar
-                  </button>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>

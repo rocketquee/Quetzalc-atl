@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   GOOGLE_CALENDAR_MIN_SCOPE,
+  type AIProvider,
   type ApprovalAction,
   type ApprovalEventRecord,
   type AuditReportRecord,
@@ -44,6 +45,7 @@ import type {
   StoredProviderKey,
   StoredSession,
   StoredWorkspace,
+  UsageByProviderEntry,
 } from './types.js';
 
 interface StoredMembership {
@@ -81,6 +83,12 @@ export class InMemoryDataStore implements DataStore {
     string,
     StoredCalendarIntegration
   >();
+  private readonly usageRecords: Array<{
+    workspaceId: string;
+    provider: AIProvider;
+    tokens: number;
+    estimatedCostUsd: number;
+  }> = [];
   private readonly contextSnapshot: ContextSnapshot;
 
   constructor() {
@@ -1392,6 +1400,46 @@ export class InMemoryDataStore implements DataStore {
     };
     this.calendarIntegrations.set(key, updated);
     return updated;
+  }
+
+  async recordUsage(input: {
+    workspaceId: string;
+    userId: string | null;
+    provider: AIProvider;
+    modelId: string;
+    operation: string;
+    promptTokens: number;
+    completionTokens: number;
+    estimatedCostUsd: number;
+  }): Promise<void> {
+    this.usageRecords.push({
+      workspaceId: input.workspaceId,
+      provider: input.provider,
+      tokens: input.promptTokens + input.completionTokens,
+      estimatedCostUsd: input.estimatedCostUsd,
+    });
+  }
+
+  async listUsageByProvider(
+    workspaceId: string,
+  ): Promise<Record<AIProvider, UsageByProviderEntry>> {
+    const out: Record<AIProvider, UsageByProviderEntry> = {
+      openai: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
+      gemini: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
+      anthropic: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
+      groq: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
+      openrouter: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
+    };
+    for (const rec of this.usageRecords) {
+      if (rec.workspaceId !== workspaceId) continue;
+      const bucket = out[rec.provider];
+      bucket.requests += 1;
+      bucket.tokens += rec.tokens;
+      bucket.estimatedCostUsd = Number(
+        (bucket.estimatedCostUsd + rec.estimatedCostUsd).toFixed(6),
+      );
+    }
+    return out;
   }
 
   async close(): Promise<void> {

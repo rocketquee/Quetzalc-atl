@@ -152,4 +152,66 @@ describe('@quetzalcoatl/ai-gateway', () => {
 
     expect(buildContextSystemPrompt('v1', 'ctx')).toContain('v1');
   });
+
+  it('returns readable status labels for validateKey (OK, 401, 429) and generates images via OpenRouter, OpenAI, and Gemini', async () => {
+    const router = new MultiAIRouter();
+
+    const okFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: [{ id: 'a' }, { id: 'b' }] }), {
+        status: 200,
+      }),
+    );
+    const okRes = await router.getAdapter('openrouter').validateKey('sk-ok', okFetch);
+    expect(okRes.valid).toBe(true);
+    expect(okRes.statusLabel).toBe('OK');
+
+    const badFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Unauthorized', { status: 401 }));
+    const badRes = await router.getAdapter('openai').validateKey('sk-bad', badFetch);
+    expect(badRes.valid).toBe(false);
+    expect(badRes.statusLabel).toBe('401 Llave inválida');
+
+    const quotaFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Too Many Requests', { status: 429 }));
+    const quotaRes = await router
+      .getAdapter('anthropic')
+      .validateKey('sk-ant-q', quotaFetch);
+    expect(quotaRes.valid).toBe(false);
+    expect(quotaRes.statusLabel).toBe('429 Sin cuota');
+
+    const orCatalog = router
+      .listSupportedProviders()
+      .find((p) => p.id === 'openrouter');
+    expect(orCatalog?.supportsImages).toBe(true);
+    expect(orCatalog?.defaultModels.some((m) => m.brand === 'DeepSeek')).toBe(
+      true,
+    );
+    expect(orCatalog?.defaultModels.some((m) => m.brand === 'Moonshot')).toBe(
+      true,
+    );
+
+    const imgFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          predictions: [{ bytesBase64Encoded: 'QUJD', mimeType: 'image/png' }],
+        }),
+        { status: 200 },
+      ),
+    );
+    const geminiImg = await router.generateImage({
+      request: {
+        provider: 'gemini',
+        modelId: 'imagen-3.0-generate-002',
+        prompt: 'logo minimalista',
+        size: '1024x1024',
+      },
+      allowedProviders: ['gemini'],
+      keys: { provider: 'gemini', workspaceVaultKey: 'AIzaTest' },
+      fetchImpl: imgFetch,
+    });
+    expect(geminiImg.source).toBe('workspace_vault');
+    expect(geminiImg.dataUrl).toBe('data:image/png;base64,QUJD');
+  });
 });

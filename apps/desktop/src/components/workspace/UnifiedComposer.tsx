@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AtSign, Send, Slash } from 'lucide-react';
+import { AtSign, Image as ImageIcon, Send, Slash } from 'lucide-react';
 import type { AIProvider } from '@quetzalcoatl/contracts';
 import type { ProviderInfo } from '../../lib/api.ts';
 
@@ -15,6 +15,8 @@ interface UnifiedComposerProps {
   onProviderChange: (provider: AIProvider) => void;
   onModelChange: (modelId: string) => void;
   contextLabel?: string;
+  imageMode?: boolean;
+  onToggleImageMode?: () => void;
 }
 
 const AT_MENTIONS = [
@@ -29,6 +31,7 @@ const SLASH_COMMANDS = [
   { cmd: '/preflight', desc: 'Revisar rutas protegidas' },
   { cmd: '/changeset', desc: 'Proponer rama ai/<id>' },
   { cmd: '/research', desc: 'Registrar hallazgo ADR' },
+  { cmd: '/imagen', desc: 'Generar imagen IA' },
 ];
 
 export function UnifiedComposer({
@@ -43,6 +46,8 @@ export function UnifiedComposer({
   onProviderChange,
   onModelChange,
   contextLabel = 'CONTEXT.md',
+  imageMode = false,
+  onToggleImageMode,
 }: UnifiedComposerProps) {
   const [menuMode, setMenuMode] = useState<'none' | 'at' | 'slash'>('none');
   const currentInfo = providers.find((p) => p.id === provider) ?? providers[0];
@@ -144,6 +149,22 @@ export function UnifiedComposer({
               <Slash className="h-3 w-3" />
               Comando
             </button>
+
+            {onToggleImageMode && (
+              <button
+                type="button"
+                onClick={onToggleImageMode}
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                  imageMode
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                    : 'border-[var(--border-default)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+                title="Alternar generación de imagen nativa"
+              >
+                <ImageIcon className="h-3 w-3" />
+                Generar imagen
+              </button>
+            )}
 
             <span className="hidden rounded-md bg-[var(--surface-subtle)] px-2 py-1 font-mono text-[10px] text-[var(--text-secondary)] sm:inline">
               {contextLabel}

@@ -10,6 +10,8 @@ import type {
   AIProviderAdapter,
   ModelDescriptor,
   NormalizedChatRequest,
+  NormalizedImageRequest,
+  NormalizedImageResult,
   StreamChunk,
 } from './types.js';
 
@@ -87,12 +89,50 @@ export class MultiAIRouter {
     id: AIProvider;
     displayName: string;
     defaultModels: ModelDescriptor[];
+    imageModels: ModelDescriptor[];
+    supportsImages: boolean;
   }> {
     return [...this.adapters.values()].map((a) => ({
       id: a.id,
       displayName: a.displayName,
       defaultModels: a.defaultModels,
+      imageModels: a.imageModels ?? [],
+      supportsImages: typeof a.generateImage === 'function',
     }));
+  }
+
+  async generateImage(params: {
+    request: NormalizedImageRequest;
+    allowedProviders: readonly AIProvider[];
+    keys: KeyResolutionInput;
+    fetchImpl?: typeof fetch;
+  }): Promise<NormalizedImageResult & { source: KeySource }> {
+    if (!params.allowedProviders.includes(params.request.provider)) {
+      throw new Error(
+        `El proveedor ${params.request.provider} no está permitido por la política del workspace.`,
+      );
+    }
+
+    const resolved = resolveEffectiveApiKey(params.keys);
+    if (!resolved) {
+      throw new Error(
+        `No hay una API key disponible para ${params.request.provider}. Configúrala en API Keys (BYOK) o en OS Keychain.`,
+      );
+    }
+
+    const adapter = this.getAdapter(params.request.provider);
+    if (!adapter.generateImage) {
+      throw new Error(
+        `El proveedor ${adapter.displayName} no soporta generación de imágenes nativa.`,
+      );
+    }
+
+    const result = await adapter.generateImage(
+      params.request,
+      resolved.apiKey,
+      params.fetchImpl,
+    );
+    return { ...result, source: resolved.source };
   }
 
   async *routeStream(params: {

@@ -9,7 +9,8 @@ Resumen rápido para retomar mañana sin perder el hilo.
 | **Fase 0** — Docs y arquitectura | `main` | `1a3431c` | Cerrada y fusionada | Documentación base lista |
 | **Fase 1** — Fundación, Auth PKCE, BYOK dual, UI Antigravity, Métricas, Gobernanza, Prompt Studio + SQL real | `feat/phase-1-foundation` | `a9fc817` | Lista para PR → `main` | `lint` / `typecheck` (10/10) / `test` (30/30) / `build` (6/6) |
 | **Fase 2** — GitHub App (`ai/<id>`), Webhooks HMAC idempotentes, Auditoría `pg-boss`, Anti-TOCTOU y UI Admin | `feat/phase-2-github-audit` | `f0e9638` | Lista para PR (encadenada desde Fase 1) | `lint` / `typecheck` (10/10) / `test` (33/33) / `build` (6/6) |
-| **Fase 3** — Búsqueda semántica (`pgvector`), Investigaciones colaborativas RBAC y Skill opcional Google Calendar | `feat/phase-3-knowledge-calendar` | `cbaf3c8` *(+ este handoff)* | Lista para PR (encadenada desde Fase 2) | `lint` / `typecheck` (10/10) / `test` (36/36) / `build` (6/6) |
+| **Fase 3** — Búsqueda semántica (`pgvector`), Investigaciones colaborativas RBAC y Skill opcional Google Calendar | `feat/phase-3-knowledge-calendar` | `405b48c` | Lista para PR (encadenada desde Fase 2) | `lint` / `typecheck` (10/10) / `test` (36/36) / `build` (6/6) |
+| **Fase 3.5** — BYOK completo (`Probar conexión` `OK`/`401`/`429`), Selector unificado multi-marca (OpenRouter + directos) e Imágenes nativas | `feat/phase-3.5-byok-models-images` | *(este commit)* | Lista para PR (encadenada desde Fase 3) | `lint` / `typecheck` (10/10) / `test` (39/39) / `build` (6/6) |
 
 ## 2. Migraciones SQL listas (`packages/db/drizzle/`)
 1. `0000_initial.sql` — Esquema base PostgreSQL 16 + extensión `vector` (`pgvector`) + tablas principales.
@@ -25,6 +26,7 @@ Resumen rápido para retomar mañana sin perder el hilo.
    - PR 1: `feat/phase-1-foundation` → `main` (https://github.com/rocketquee/Quetzalc-atl/pull/new/feat/phase-1-foundation)
    - PR 2: `feat/phase-2-github-audit` → `main` (https://github.com/rocketquee/Quetzalc-atl/pull/new/feat/phase-2-github-audit)
    - PR 3: `feat/phase-3-knowledge-calendar` → `main` (https://github.com/rocketquee/Quetzalc-atl/pull/new/feat/phase-3-knowledge-calendar)
+   - PR 4: `feat/phase-3.5-byok-models-images` → `main` (https://github.com/rocketquee/Quetzalc-atl/pull/new/feat/phase-3.5-byok-models-images)
    - Activar regla de protección en `main` exigiendo PR y checks de `.github/workflows/ci.yml`.
 2. **Base de datos y API en línea:**
    - Provisionar PostgreSQL 16 con `pgvector` (ver `docs/DEPLOY_ONLINE.md`).

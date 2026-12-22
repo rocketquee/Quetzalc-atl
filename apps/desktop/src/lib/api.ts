@@ -17,10 +17,13 @@ import type {
   CreateInvitationResponse,
   DecisionImpact,
   DecisionRecord,
+  GenerateImageResponse,
+  ImageProvider,
   InvitationSummary,
   KanbanColumn,
   KanbanPriority,
   KanbanTask,
+  KeyValidationResult,
   MaskedProviderKey,
   PkceStartResponse,
   PreflightSecurityReport,
@@ -32,6 +35,7 @@ import type {
   ResearchKind,
   WorkspaceMember,
   WorkspaceMetrics,
+  WorkspaceModelsResponse,
   WorkspaceRole,
   WorkspaceWarning,
 } from '@quetzalcoatl/contracts';
@@ -211,6 +215,39 @@ async function apiFetch<T>(
     throw new Error(message);
   }
   return (await res.json()) as T;
+}
+
+export interface UserModelPreference {
+  provider: AIProvider;
+  modelId: string;
+}
+
+export function loadUserModelPref(userId: string): UserModelPreference | null {
+  try {
+    const raw = window.localStorage.getItem(`quetzalcoatl.modelPref.${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UserModelPreference>;
+    if (parsed.provider && parsed.modelId) {
+      return { provider: parsed.provider, modelId: parsed.modelId };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+export function saveUserModelPref(
+  userId: string,
+  pref: UserModelPreference,
+): void {
+  try {
+    window.localStorage.setItem(
+      `quetzalcoatl.modelPref.${userId}`,
+      JSON.stringify(pref),
+    );
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export const api = {
@@ -719,6 +756,66 @@ export const api = {
     return apiFetch<{ queued: boolean } & Partial<CalendarSyncResult>>(
       `/api/workspaces/${workspaceId}/calendar/sync`,
       { method: 'POST', body: JSON.stringify({ taskId }) },
+      token,
+    );
+  },
+
+  testProviderKey(
+    workspaceId: string,
+    token: string,
+    payload: {
+      provider: AIProvider;
+      keyId?: string;
+      scope?: ByokScope;
+      apiKey?: string;
+    },
+    localProviderKey?: string | null,
+  ) {
+    const headers: Record<string, string> = {};
+    if (localProviderKey) {
+      headers['x-local-provider-key'] = localProviderKey;
+    }
+    return apiFetch<{ validation: KeyValidationResult }>(
+      `/api/workspaces/${workspaceId}/ai/keys/test`,
+      { method: 'POST', body: JSON.stringify(payload), headers },
+      token,
+    );
+  },
+
+  listWorkspaceModels(
+    workspaceId: string,
+    token: string,
+    localProviders: AIProvider[] = [],
+  ) {
+    const headers: Record<string, string> = {};
+    if (localProviders.length > 0) {
+      headers['x-local-providers'] = localProviders.join(',');
+    }
+    return apiFetch<WorkspaceModelsResponse>(
+      `/api/workspaces/${workspaceId}/ai/models`,
+      { headers },
+      token,
+    );
+  },
+
+  generateImage(
+    workspaceId: string,
+    token: string,
+    payload: {
+      prompt: string;
+      provider?: ImageProvider;
+      modelId?: string;
+      size?: '1024x1024' | '1536x1024' | '1024x1536';
+    },
+    localProviderKey?: string | null,
+  ) {
+    const headers: Record<string, string> = {};
+    if (localProviderKey) {
+      headers['x-local-provider-key'] = localProviderKey;
+    }
+    return apiFetch<{ image: GenerateImageResponse }>(
+      `/api/workspaces/${workspaceId}/ai/images`,
+      { method: 'POST', body: JSON.stringify(payload), headers },
       token,
     );
   },

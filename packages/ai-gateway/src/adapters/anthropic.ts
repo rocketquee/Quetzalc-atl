@@ -1,11 +1,13 @@
 import type { KeyValidationResult } from '@quetzalcoatl/contracts';
 import { estimateModelCost } from '../pricing.js';
 import { parseSseDataLines } from '../sse.js';
-import type {
-  AIProviderAdapter,
-  ModelDescriptor,
-  NormalizedChatRequest,
-  StreamChunk,
+import {
+  describeProviderHttpStatus,
+  ProviderHttpError,
+  type AIProviderAdapter,
+  type ModelDescriptor,
+  type NormalizedChatRequest,
+  type StreamChunk,
 } from '../types.js';
 
 const ANTHROPIC_BASE = 'https://api.anthropic.com/v1';
@@ -15,12 +17,16 @@ const DEFAULT_MODELS: ModelDescriptor[] = [
     id: 'claude-sonnet-4-20250514',
     label: 'Claude Sonnet 4',
     provider: 'anthropic',
+    brand: 'Anthropic',
+    modality: 'chat',
     supportsPromptCaching: true,
   },
   {
     id: 'claude-3-5-haiku-20241022',
     label: 'Claude 3.5 Haiku',
     provider: 'anthropic',
+    brand: 'Anthropic',
+    modality: 'chat',
     supportsPromptCaching: true,
   },
 ];
@@ -35,6 +41,7 @@ export const anthropicAdapter: AIProviderAdapter = {
     fetchImpl: typeof fetch = fetch,
   ): Promise<KeyValidationResult> {
     const checkedAt = new Date().toISOString();
+    const startedAt = Date.now();
     try {
       const res = await fetchImpl(`${ANTHROPIC_BASE}/models`, {
         method: 'GET',
@@ -43,12 +50,17 @@ export const anthropicAdapter: AIProviderAdapter = {
           'anthropic-version': '2023-06-01',
         },
       });
+      const latencyMs = Math.max(0, Date.now() - startedAt);
       if (!res.ok) {
+        const info = describeProviderHttpStatus(res.status, 'Anthropic (Claude)');
         return {
           valid: false,
           provider: 'anthropic',
           checkedAt,
-          reason: `HTTP ${res.status} desde Anthropic API`,
+          statusCode: res.status,
+          statusLabel: info.statusLabel,
+          reason: info.reason,
+          latencyMs,
         };
       }
       const json = (await res.json()) as { data?: unknown[] };
@@ -56,6 +68,9 @@ export const anthropicAdapter: AIProviderAdapter = {
         valid: true,
         provider: 'anthropic',
         checkedAt,
+        statusCode: res.status,
+        statusLabel: 'OK',
+        latencyMs,
         availableModelsCount: Array.isArray(json.data)
           ? json.data.length
           : DEFAULT_MODELS.length,
@@ -65,6 +80,8 @@ export const anthropicAdapter: AIProviderAdapter = {
         valid: false,
         provider: 'anthropic',
         checkedAt,
+        statusLabel: 'Error de red',
+        latencyMs: Math.max(0, Date.now() - startedAt),
         reason: err instanceof Error ? err.message : 'Error de red',
       };
     }
@@ -133,7 +150,7 @@ export const anthropicAdapter: AIProviderAdapter = {
     });
 
     if (!res.ok || !res.body) {
-      throw new Error(`Anthropic error HTTP ${res.status}`);
+      throw new ProviderHttpError('anthropic', res.status, 'Anthropic (Claude)');
     }
 
     for await (const data of parseSseDataLines(res.body)) {

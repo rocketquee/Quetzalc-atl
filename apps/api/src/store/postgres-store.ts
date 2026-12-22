@@ -53,6 +53,7 @@ import {
   providerKeys,
   researchEntries,
   sessions,
+  usageLedger,
   users,
   warnings,
   webhookDeliveries,
@@ -70,6 +71,7 @@ import type {
   StoredProviderKey,
   StoredSession,
   StoredWorkspace,
+  UsageByProviderEntry,
 } from './types.js';
 
 export class PostgresDataStore implements DataStore {
@@ -1836,5 +1838,53 @@ export class PostgresDataStore implements DataStore {
       .returning();
     if (!row) throw new Error('Failed to upsert calendar integration');
     return this.mapCalendarIntegration(row);
+  }
+
+  async recordUsage(input: {
+    workspaceId: string;
+    userId: string | null;
+    provider: AIProvider;
+    modelId: string;
+    operation: string;
+    promptTokens: number;
+    completionTokens: number;
+    estimatedCostUsd: number;
+  }): Promise<void> {
+    await this.db.insert(usageLedger).values({
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      provider: input.provider,
+      modelId: input.modelId,
+      operation: input.operation,
+      promptTokens: input.promptTokens,
+      completionTokens: input.completionTokens,
+      estimatedCostUsd: input.estimatedCostUsd.toFixed(6),
+    });
+  }
+
+  async listUsageByProvider(
+    workspaceId: string,
+  ): Promise<Record<AIProvider, UsageByProviderEntry>> {
+    const out: Record<AIProvider, UsageByProviderEntry> = {
+      openai: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
+      gemini: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
+      anthropic: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
+      groq: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
+      openrouter: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
+    };
+    const rows = await this.db
+      .select()
+      .from(usageLedger)
+      .where(eq(usageLedger.workspaceId, workspaceId));
+    for (const row of rows) {
+      const key = row.provider as AIProvider;
+      if (!(key in out)) continue;
+      out[key].requests += 1;
+      out[key].tokens += row.promptTokens + row.completionTokens;
+      out[key].estimatedCostUsd = Number(
+        (out[key].estimatedCostUsd + Number(row.estimatedCostUsd)).toFixed(6),
+      );
+    }
+    return out;
   }
 }
