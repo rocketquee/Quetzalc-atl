@@ -10,6 +10,7 @@ import {
   KeyRound,
   Mail,
   RefreshCw,
+  Server,
 } from 'lucide-react';
 import type { AuthProvider, AuthSessionResponse } from '@quetzalcoatl/contracts';
 import {
@@ -17,6 +18,9 @@ import {
   DEFAULT_API_TARGET,
   api,
   generateBrowserPkcePair,
+  getApiBaseUrl,
+  getDisplayApiTarget,
+  setApiBaseUrl,
   type HealthResponse,
 } from '../../lib/api.ts';
 import { isTauriRuntime } from '../../lib/keychain.ts';
@@ -30,6 +34,8 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
   const [connError, setConnError] = useState<ApiConnectionError | null>(null);
   const [checkingHealth, setCheckingHealth] = useState(true);
   const [showGuide, setShowGuide] = useState(false);
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [serverUrlInput, setServerUrlInput] = useState(() => getApiBaseUrl());
 
   const [showMagicInput, setShowMagicInput] = useState(false);
   const [magicEmail, setMagicEmail] = useState('');
@@ -298,18 +304,72 @@ pnpm dev:desktop:web`}
           </p>
         </div>
 
-        <div className="flex items-center justify-center gap-2 text-[11px] text-[var(--text-secondary)]">
-          {checkingHealth ? (
-            <span>Verificando Control Plane local…</span>
-          ) : health ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--status-pass-border)] bg-[var(--status-pass-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--status-pass)]">
-              <CheckCircle2 className="h-3 w-3" />
-              API conectada · {DEFAULT_API_TARGET} ({health.storeMode})
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--status-warn-text)]">
-              API desconectada · Esperando pnpm dev:api
-            </span>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-[var(--text-secondary)]">
+            {checkingHealth ? (
+              <span>Verificando Control Plane…</span>
+            ) : health ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--status-pass-border)] bg-[var(--status-pass-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--status-pass)]">
+                <CheckCircle2 className="h-3 w-3" />
+                API conectada · {getDisplayApiTarget()} ({health.storeMode})
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--status-warn-text)]">
+                API desconectada · Esperando backend
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowServerConfig((prev) => !prev)}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-0.5 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+            >
+              <Server className="h-3 w-3" />
+              Servidor API
+            </button>
+          </div>
+
+          {showServerConfig && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setApiBaseUrl(serverUrlInput);
+                void checkHealth();
+              }}
+              className="space-y-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3"
+            >
+              <div className="text-[11px] font-medium text-[var(--text-primary)]">
+                URL del Control Plane (vacío = proxy local 127.0.0.1:3001)
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={serverUrlInput}
+                  onChange={(e) => setServerUrlInput(e.target.value)}
+                  placeholder="https://api.tu-dominio.com"
+                  className="flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[var(--button-primary-bg)] px-3 py-1.5 text-[11px] font-medium text-white"
+                >
+                  Conectar
+                </button>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
+                <span>Cambiar aquí permite apuntar al backend en la nube sin recompilar.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setServerUrlInput('');
+                    setApiBaseUrl('');
+                    void checkHealth();
+                  }}
+                  className="font-medium text-[var(--accent-primary)] hover:underline"
+                >
+                  Usar local
+                </button>
+              </div>
+            </form>
           )}
         </div>
       </div>

@@ -17,8 +17,40 @@ import type {
   WorkspaceRole,
 } from '@quetzalcoatl/contracts';
 
-const API_BASE = '';
+const API_STORAGE_KEY = 'quetzalcoatl.apiBaseUrl';
 export const DEFAULT_API_TARGET = 'http://127.0.0.1:3001';
+
+export function getApiBaseUrl(): string {
+  try {
+    const saved = window.localStorage.getItem(API_STORAGE_KEY);
+    if (saved && saved.trim().length > 0) {
+      return saved.trim().replace(/\/+$/, '');
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const envUrl = import.meta.env.VITE_API_URL as string | undefined;
+  return envUrl && envUrl.trim().length > 0
+    ? envUrl.trim().replace(/\/+$/, '')
+    : '';
+}
+
+export function getDisplayApiTarget(): string {
+  return getApiBaseUrl() || DEFAULT_API_TARGET;
+}
+
+export function setApiBaseUrl(url: string): void {
+  try {
+    const cleaned = url.trim().replace(/\/+$/, '');
+    if (cleaned.length === 0) {
+      window.localStorage.removeItem(API_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(API_STORAGE_KEY, cleaned);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export class ApiConnectionError extends Error {
   readonly targetUrl: string;
@@ -71,6 +103,12 @@ export interface HealthResponse {
   service: string;
   storeMode: 'memory' | 'postgres';
   queueEngine: string;
+  allowDevAuth?: boolean;
+  oauthProviders?: {
+    google: boolean;
+    github: boolean;
+    magic_link: boolean;
+  };
   timestamp: string;
 }
 
@@ -113,9 +151,12 @@ async function apiFetch<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
+  const targetBase = getApiBaseUrl();
+  const displayTarget = getDisplayApiTarget();
+
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, {
+    res = await fetch(`${targetBase}${path}`, {
       ...options,
       headers,
     });
@@ -129,7 +170,7 @@ async function apiFetch<T>(
       durationMs,
       note: 'API no alcanzable',
     });
-    throw new ApiConnectionError(DEFAULT_API_TARGET, rawMsg);
+    throw new ApiConnectionError(displayTarget, rawMsg);
   }
 
   const durationMs = Math.round(performance.now() - startedAt);
@@ -391,10 +432,13 @@ export const api = {
       headers['x-local-provider-key'] = params.localProviderKey;
     }
 
+    const targetBase = getApiBaseUrl();
+    const displayTarget = getDisplayApiTarget();
+
     let res: Response;
     try {
       res = await fetch(
-        `/api/workspaces/${params.workspaceId}/chat/stream`,
+        `${targetBase}/api/workspaces/${params.workspaceId}/chat/stream`,
         {
           method: 'POST',
           headers,
@@ -414,7 +458,7 @@ export const api = {
         durationMs: Math.round(performance.now() - startedAt),
       });
       params.onError(
-        `No se pudo conectar con ${DEFAULT_API_TARGET}. Verifica que "pnpm dev:api" esté activo.`,
+        `No se pudo conectar con ${displayTarget}. Verifica que el backend esté activo.`,
       );
       return;
     }
