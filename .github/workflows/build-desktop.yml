@@ -1,0 +1,77 @@
+name: Build Desktop (Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "URL de la API en produccion (VITE_API_URL)"
+        required: false
+        default: "https://quetzalc-atl.onrender.com"
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows Installers (.exe / .msi)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.4.2
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Setup Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/desktop/src-tauri -> target"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared contracts package
+        run: pnpm --filter @quetzalcoatl/contracts build
+
+      - name: Build Tauri Windows installers (.exe / .msi)
+        env:
+          VITE_API_URL: ${{ inputs.api_url || 'https://quetzalc-atl.onrender.com' }}
+        run: pnpm --filter @quetzalcoatl/desktop tauri build
+
+      - name: List generated installers
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path "apps/desktop/src-tauri/target/release/bundle" -Include "*.exe","*.msi" -Recurse -ErrorAction SilentlyContinue
+          if (-not $files) {
+            Write-Error "No se generaron instaladores .exe ni .msi."
+            exit 1
+          }
+          $files | Select-Object FullName, Length | Format-Table -AutoSize
+
+      - name: Upload Windows installers artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: quetzalcoatl-windows-installers
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+            apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 30

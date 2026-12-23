@@ -17,6 +17,7 @@ import {
 import type { AuthProvider, AuthSessionResponse } from '@quetzalcoatl/contracts';
 import {
   ApiConnectionError,
+  DEFAULT_API_TARGET,
   api,
   generateBrowserPkcePair,
   getApiBaseUrl,
@@ -506,7 +507,7 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
                     <code className="rounded bg-white/80 px-1 py-0.5 font-mono text-[10px]">
                       {connError.targetUrl}
                     </code>
-                    . Inicia la API local o apunta al servidor en línea.
+                    . Verifica el estado del servidor o cambia la URL en «Servidor API».
                   </p>
                 </div>
               </div>
@@ -580,14 +581,14 @@ pnpm dev:desktop`}
               className="space-y-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3"
             >
               <div className="text-[11px] font-medium text-[var(--text-primary)]">
-                URL del Control Plane (vacío = proxy local 127.0.0.1:3001)
+                URL del Control Plane (vacío = predeterminado: {DEFAULT_API_TARGET})
               </div>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={serverUrlInput}
                   onChange={(e) => setServerUrlInput(e.target.value)}
-                  placeholder="https://api.tu-dominio.com"
+                  placeholder="https://quetzalc-atl.onrender.com"
                   className="flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
                 <button
@@ -608,7 +609,7 @@ pnpm dev:desktop`}
                   }}
                   className="font-medium text-[var(--accent-primary)] hover:underline"
                 >
-                  Usar local
+                  Usar predeterminado
                 </button>
               </div>
             </form>

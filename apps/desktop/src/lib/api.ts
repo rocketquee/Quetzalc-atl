@@ -41,7 +41,11 @@ import type {
 } from '@quetzalcoatl/contracts';
 
 const API_STORAGE_KEY = 'quetzalcoatl.apiBaseUrl';
-export const DEFAULT_API_TARGET = 'http://127.0.0.1:3001';
+export const PRODUCTION_API_TARGET = 'https://quetzalc-atl.onrender.com';
+export const DEV_API_TARGET = 'http://127.0.0.1:3001';
+export const DEFAULT_API_TARGET = import.meta.env.PROD
+  ? PRODUCTION_API_TARGET
+  : DEV_API_TARGET;
 
 export function getApiBaseUrl(): string {
   try {
@@ -53,9 +57,10 @@ export function getApiBaseUrl(): string {
     // ignore storage errors
   }
   const envUrl = import.meta.env.VITE_API_URL as string | undefined;
-  return envUrl && envUrl.trim().length > 0
-    ? envUrl.trim().replace(/\/+$/, '')
-    : '';
+  if (envUrl && envUrl.trim().length > 0) {
+    return envUrl.trim().replace(/\/+$/, '');
+  }
+  return import.meta.env.PROD ? PRODUCTION_API_TARGET : '';
 }
 
 export function getDisplayApiTarget(): string {
@@ -80,8 +85,13 @@ export class ApiConnectionError extends Error {
   readonly originalMessage: string;
 
   constructor(targetUrl: string, originalMessage: string) {
+    const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(
+      targetUrl,
+    );
     super(
-      `No se pudo conectar con la API local (${targetUrl}). Inicia el backend con "pnpm dev:api".`,
+      isLocal
+        ? `No se pudo conectar con la API local (${targetUrl}). Inicia el backend con "pnpm dev:api".`
+        : `No se pudo conectar con el Control Plane (${targetUrl}). Verifica tu conexión o el estado del servidor.`,
     );
     this.name = 'ApiConnectionError';
     this.targetUrl = targetUrl;
