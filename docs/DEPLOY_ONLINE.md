@@ -1,35 +1,32 @@
 # Guía de Despliegue en Línea — Quetzalcóatl
 
-Esta guía describe paso a paso cómo desplegar el backend de **Quetzalcóatl** (`apps/api` + PostgreSQL 16 con `pgvector` + `pg-boss`) en producción y conectar clientes de escritorio (`apps/desktop`).
+Esta guía documenta la arquitectura actual de producción (**Render** + **Aiven PostgreSQL**) y cómo compilar y conectar los instaladores nativos de escritorio (**Tauri v2** para Windows `.exe` / `.msi`).
+
+> **Regla de seguridad:** Nunca guardes secretos reales en el repositorio ni en `apps/desktop`. Usa únicamente placeholders (`<TU_...>`) en documentación y carga los valores reales desde el panel de variables de entorno de tu proveedor.
 
 ---
 
-## Arquitectura de producción
+## Arquitectura de producción actual
 
 ```text
-apps/desktop (Tauri)
-   │  HTTPS + CORS estricto + JWT / PKCE
+apps/desktop (Tauri v2 — Windows .exe / .msi)
+   │  HTTPS + CORS estricto (http://tauri.localhost) + JWT / PKCE
    ▼
-Proxy TLS (Cloudflare / Caddy / ALB / PaaS)
-   │  X-Forwarded-* (TRUST_PROXY=true)
+Render Web Service (https://quetzalc-atl.onrender.com)
+   │  TRUST_PROXY=true · Health check: /health
+   │  Webhook GitHub: https://quetzalc-atl.onrender.com/api/webhooks/github
    ▼
-apps/api (Fastify, HOST=0.0.0.0, PORT=3001)
-   ├── PostgreSQL 16 + pgvector (datos + embeddings 1536)
+apps/api (Fastify 5, HOST=0.0.0.0, PORT=3001)
+   ├── Aiven PostgreSQL + pgvector (datos + embeddings 1536)
    └── esquema pgboss (colas: audit-changeset, reindex-context, calendar-sync)
 ```
 
 ---
 
-## 1. Provisionar PostgreSQL 16 + `pgvector`
+## 1. Base de datos: Aiven PostgreSQL + `pgvector`
 
-Elige un proveedor administrado o contenedor dedicado con **PostgreSQL 16** y soporte para la extensión **`vector`** (`pgvector`) y **`pgcrypto`**:
-
-- **Neon:** Crea un proyecto Postgres 16 (incluye `pgvector` listo para habilitar). Usa la cadena *direct* (sin pooler) para migraciones y la *pooled* o directa para `pg-boss` (recomendado: conexión directa o *session pooling* para que `pg-boss` opere correctamente).
-- **Supabase:** Crea un proyecto Postgres 16, habilita la extensión `vector` desde *Database → Extensions* o SQL Editor, y copia la cadena de conexión *Session pooler* o *Direct connection*.
-- **Railway:** Agrega el servicio/template **PostgreSQL with pgvector** (`pgvector/pgvector:pg16`).
-- **AWS RDS / Aurora PostgreSQL:** Provisiona una instancia PostgreSQL 16.x (pgvector viene disponible en RDS PostgreSQL 16).
-
-Una vez provisionada la base, conéctate con `psql` o el editor SQL y verifica las extensiones:
+1. En **Aiven Console**, crea un servicio **PostgreSQL** (verificado con `defaultdb`) y espera a que esté en estado **Running**.
+2. Confirma que las extensiones **`pgcrypto`** y **`vector`** (`pgvector`) estén disponibles/habilitadas:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -37,237 +34,181 @@ CREATE EXTENSION IF NOT EXISTS vector;
 
 SELECT extname, extversion
 FROM pg_extension
-WHERE extname IN ('pgcrypto', 'vector');
+WHERE extname IN ('pgcrypto', 'vector')
+ORDER BY extname;
 ```
 
-Debes ver filas para `pgcrypto` y `vector` sin errores.
-
-> **Seguridad:** Exige TLS (`?sslmode=require`) en la `DATABASE_URL` de producción.
+3. **TLS estricto en producción (recomendado):**
+   - Descarga el certificado **`ca.pem`** desde la vista general del servicio en Aiven.
+   - Configúralo en Render (como Secret File o variable) y exporta `NODE_EXTRA_CA_CERTS` apuntando a esa ruta para validar la cadena TLS con `sslmode=verify-full`.
+   - Evita dejar `NODE_TLS_REJECT_UNAUTHORIZED=0` en producción de forma permanente.
 
 ---
 
-## 2. Ejecutar migraciones y verificar `schema_migrations` y `pgboss`
+## 2. Ejecutar migraciones (`0000`–`0004`)
 
-El runner `packages/db/src/migrate.ts` es idempotente: crea la tabla `schema_migrations`, lee en orden alfabético todos los archivos `.sql` de `packages/db/drizzle/` (`0000_initial.sql`, `0001_online_ready.sql`, etc.) y ejecuta únicamente los pendientes dentro de una transacción (`BEGIN` / `COMMIT`, con `ROLLBACK` ante cualquier error).
+El runner `packages/db/src/migrate.ts` es idempotente: registra cada migración aplicada en `schema_migrations` dentro de su propia transacción (`BEGIN` / `COMMIT` con `ROLLBACK` ante fallos).
 
-### Ejecutar migraciones
-
-```bash
-export DATABASE_URL="postgresql://usuario:clave@host:5432/quetzalcoatl?sslmode=require"
-pnpm db:migrate
-```
-
-En Windows PowerShell:
+### En PowerShell (sin guardar `.env` en Git)
 
 ```powershell
-$env:DATABASE_URL="postgresql://usuario:clave@host:5432/quetzalcoatl?sslmode=require"
+$env:DATABASE_URL="<TU_DATABASE_URL>"
 pnpm db:migrate
 ```
 
-### Verificar `schema_migrations` y tablas clave
+### En Bash / macOS / Linux
+
+```bash
+export DATABASE_URL="<TU_DATABASE_URL>"
+pnpm db:migrate
+```
+
+Migraciones actuales en `packages/db/drizzle/`:
+1. `0000_initial.sql`
+2. `0001_online_ready.sql`
+3. `0002_governance_and_prompts.sql`
+4. `0003_phase2_changesets_webhooks.sql`
+5. `0004_phase3_knowledge_calendar.sql`
+
+### Verificación SQL
 
 ```sql
 SELECT filename, applied_at
 FROM schema_migrations
 ORDER BY filename;
 
-SELECT to_regclass('public.oauth_pkce_states') AS oauth_pkce_states;
+SELECT tablename
+FROM pg_tables
+WHERE schemaname = 'public'
+ORDER BY tablename;
 ```
 
-Debes ver registrados al menos:
-- `0000_initial.sql`
-- `0001_online_ready.sql`
-
-Y una segunda ejecución de `pnpm db:migrate` debe responder: `Base de datos al dia. No hay migraciones pendientes.`
-
-### Verificar esquema `pgboss`
-
-Cuando `apps/api` arranca por primera vez con `DATABASE_URL`, `createJobQueue` inicializa automáticamente el esquema `pgboss`, crea las 3 colas (`audit-changeset`, `reindex-context`, `calendar-sync`) y registra los workers base. Verifica en PostgreSQL tras iniciar la API:
-
-```sql
-SELECT schema_name
-FROM information_schema.schemata
-WHERE schema_name = 'pgboss';
-
-SELECT name, policy, created_on
-FROM pgboss.queue
-ORDER BY name;
-```
+Al iniciar `apps/api` por primera vez, `createJobQueue` crea automáticamente el esquema `pgboss` y las colas `audit-changeset`, `reindex-context` y `calendar-sync`.
 
 ---
 
-## 3. Desplegar `apps/api`
+## 3. Desplegar `apps/api` en Render
 
-El repositorio incluye un `apps/api/Dockerfile` multi-paquete (Node 22 Alpine, `pnpm --filter @quetzalcoatl/api... build`) que expone el puerto `3001` y ejecuta `node apps/api/dist/server.js`.
-
-### Opción A: Docker Compose (`docker-compose.yml`)
-
-Ideal para VPS/VM con PostgreSQL local en contenedor (`pgvector/pgvector:pg16`, monta `0000_initial.sql` y `0001_online_ready.sql` automáticamente al inicializar el volumen):
+1. En **Render**, crea o administra el **Web Service** conectado al repositorio.
+2. Usa **Docker** con:
+   - **Docker Context:** `.` (raíz del monorepo)
+   - **Dockerfile Path:** `apps/api/Dockerfile`
+   - **Health Check Path:** `/health`
+3. Verifica la instancia en vivo:
 
 ```bash
-export JWT_SECRET="$(openssl rand -base64 36)"
-export QUETZALCOATL_KMS_MASTER_KEY="$(openssl rand -hex 32)"
-export CORS_ALLOWED_ORIGINS="https://app.tu-dominio.com,tauri://localhost,http://tauri.localhost"
-export GOOGLE_CLIENT_ID="tu-client-id.apps.googleusercontent.com"
-export GOOGLE_CLIENT_SECRET="tu-client-secret"
-export GITHUB_CLIENT_ID="tu-github-client-id"
-export GITHUB_CLIENT_SECRET="tu-github-client-secret"
+curl -fsS https://quetzalc-atl.onrender.com/health
+```
+
+Respuesta esperada: `HTTP 200` con `"status": "ok"`, `"storeMode": "postgres"` y `"queueEngine": "pg-boss"`.
+
+### Alternativa local con Docker Compose
+
+```bash
+export JWT_SECRET="<TU_JWT_SECRET>"
+export QUETZALCOATL_KMS_MASTER_KEY="<TU_KMS_MASTER_KEY_64_HEX>"
+export CORS_ALLOWED_ORIGINS="http://tauri.localhost,https://tauri.localhost,tauri://localhost"
 
 docker compose --profile app up -d --build
 ```
 
-Comprueba el estado:
-
-```bash
-docker compose ps
-docker compose logs -f api
-curl -fsS http://localhost:3001/health
-```
-
-> **Nota:** En `docker-compose.yml`, el contenedor `postgres` ejecuta `/docker-entrypoint-initdb.d/*.sql` **solo** cuando el volumen `pgdata` está vacío. Para volúmenes existentes, ejecuta `pnpm db:migrate`.
-
-### Opción B: Plataformas PaaS (Railway / Fly.io / Render / Cloud Run)
-
-Configura siempre el **build context en la raíz del monorepo** (`.`) y el Dockerfile en `apps/api/Dockerfile`:
-
-- **Railway:** Nuevo servicio desde el repositorio → Dockerfile Path: `apps/api/Dockerfile` → configura variables de entorno → agrega *Pre-deploy / Start* o ejecuta `pnpm db:migrate` en cada release → asigna dominio público HTTPS.
-- **Fly.io:** `fly launch --dockerfile apps/api/Dockerfile --no-deploy`, define secretos con `fly secrets set ...`, ajusta `internal_port = 3001` en `fly.toml`, y despliega con `fly deploy`.
-- **Render:** New → Web Service → Docker → Docker Context `.` y Dockerfile Path `apps/api/Dockerfile` → configura variables y health check `/health`.
-- **Google Cloud Run:** Compila y sube la imagen (`gcloud builds submit` o Artifact Registry), despliega en puerto `3001` con variables/Secret Manager y `min-instances=1` si deseas que los workers de `pg-boss` permanezcan siempre activos.
-
 ---
 
-## 4. Variables de entorno obligatorias
+## 4. Variables de entorno en producción (Render)
 
-| Variable | Obligatoria | Ejemplo / Valor en producción | Descripción |
+| Variable | Obligatoria | Valor / Placeholder | Descripción |
 | --- | :---: | --- | --- |
-| `NODE_ENV` | Sí | `production` | Activa validaciones estrictas y deshabilita auth de desarrollo. |
-| `HOST` | Sí | `0.0.0.0` | Interfaz de escucha para aceptar tráfico del contenedor/proxy. |
-| `PORT` | Opcional | `3001` | Puerto HTTP de Fastify (por defecto `3001`). |
-| `DATABASE_URL` | Sí | `postgresql://user:pass@host:5432/db?sslmode=require` | Cadena PostgreSQL 16 + `pgvector`. |
-| `QUETZALCOATL_KMS_MASTER_KEY` | Sí | 64 caracteres hex (`openssl rand -hex 32`) | Clave maestra (32 bytes) para cifrado envelope de llaves BYOK en el servidor. **No la rotes sin migrar envelopes.** |
-| `JWT_SECRET` | Sí | ≥ 32 chars aleatorios (`openssl rand -base64 36`) | Secreto de firma para access tokens JWT (mínimo 16 chars exigido). |
-| `CORS_ALLOWED_ORIGINS` | Sí | `https://app.tu-dominio.com,tauri://localhost,http://tauri.localhost` | Lista separada por comas de orígenes permitidos. |
-| `TRUST_PROXY` | Sí | `true` | Respeta `X-Forwarded-Proto` / `X-Forwarded-For` detrás de proxy TLS o PaaS. |
-| `ALLOW_DEV_AUTH` | Sí | `false` | Debe permanecer `false` en producción (impide login sin OAuth real). |
-| `GOOGLE_CLIENT_ID` | Sí (OAuth Google) | `xxxx.apps.googleusercontent.com` | Client ID de Google Cloud OAuth 2.0. |
-| `GOOGLE_CLIENT_SECRET` | Sí (OAuth Google) | `GOCSPX-...` | Client Secret de Google Cloud OAuth 2.0. |
-| `GITHUB_CLIENT_ID` | Opcional/Sí (OAuth GitHub) | `Ov23li...` | Client ID de la OAuth App / GitHub App. |
-| `GITHUB_CLIENT_SECRET` | Opcional/Sí (OAuth GitHub) | `...` | Client Secret de la app de GitHub. |
-| `GITHUB_WEBHOOK_SECRET` | Recomendado | Secreto aleatorio | Verifica firmas HMAC de webhooks de GitHub (si están habilitados). |
+| `NODE_ENV` | Sí | `production` | Activa validaciones estrictas y desactiva auth dev. |
+| `HOST` | Sí | `0.0.0.0` | Interfaz de escucha del contenedor. |
+| `PORT` | Opcional | `3001` | Puerto HTTP de Fastify (Render puede inyectarlo). |
+| `DATABASE_URL` | Sí | `<TU_DATABASE_URL>` | Cadena de conexión de Aiven PostgreSQL + TLS. |
+| `JWT_SECRET` | Sí | `<TU_JWT_SECRET>` | Secreto de firma para access tokens (≥ 32 chars aleatorios). |
+| `QUETZALCOATL_KMS_MASTER_KEY` | Sí | `<TU_KMS_MASTER_KEY_64_HEX>` | Llave maestra de 32 bytes hex para cifrado `AES-256-GCM` de BYOK. |
+| `CORS_ALLOWED_ORIGINS` | Sí | `http://tauri.localhost,https://tauri.localhost,tauri://localhost` | Orígenes permitidos para Tauri v2 (Windows, macOS y Linux). |
+| `TRUST_PROXY` | Sí | `true` | Confía en `X-Forwarded-*` del proxy TLS de Render. |
+| `ALLOW_DEV_AUTH` | Sí | `false` | Debe permanecer siempre en `false` en producción. |
+| `GOOGLE_CLIENT_ID` | OAuth Google | `<TU_GOOGLE_CLIENT_ID>` | Client ID de Google Cloud OAuth 2.0. |
+| `GOOGLE_CLIENT_SECRET` | OAuth Google | `<TU_GOOGLE_CLIENT_SECRET>` | Client Secret de Google Cloud OAuth 2.0. |
+| `GITHUB_CLIENT_ID` | OAuth GitHub | `<TU_GITHUB_CLIENT_ID>` | Client ID de la OAuth App / GitHub App. |
+| `GITHUB_CLIENT_SECRET` | OAuth GitHub | `<TU_GITHUB_CLIENT_SECRET>` | Client Secret de GitHub. |
+| `GITHUB_WEBHOOK_SECRET` | Recomendada | `<TU_GITHUB_WEBHOOK_SECRET>` | Valida firmas `HMAC-SHA256` en `/api/webhooks/github`. |
 
-Generación rápida de secretos seguros:
+Generación local de secretos seguros:
 
 ```bash
-openssl rand -hex 32     # QUETZALCOATL_KMS_MASTER_KEY
-openssl rand -base64 36  # JWT_SECRET
+openssl rand -hex 32     # Para QUETZALCOATL_KMS_MASTER_KEY
+openssl rand -base64 36  # Para JWT_SECRET
 ```
 
-> Guarda `QUETZALCOATL_KMS_MASTER_KEY` y `JWT_SECRET` en tu gestor de secretos (Vault / AWS Secrets Manager / Doppler / secretos del PaaS). Si se pierde `QUETZALCOATL_KMS_MASTER_KEY`, las llaves BYOK cifradas en `provider_keys.envelope_json` no podrán descifrarse.
+> **Importante:** No rotes `QUETZALCOATL_KMS_MASTER_KEY` sin re-cifrar previamente los registros existentes en `provider_keys`.
 
 ---
 
-## 5. TLS, CORS estricto y Google Cloud OAuth 2.0
-
-### TLS / HTTPS
-
-- Termina TLS 1.2+/1.3 en el balanceador, PaaS o proxy inverso (Caddy / Nginx / Cloudflare).
-- Redirige todo tráfico `http://` a `https://`.
-- Mantén `TRUST_PROXY=true` en `apps/api` para que los encabezados de protocolo e IP del cliente sean confiables.
+## 5. CORS para Tauri v2 y Webhook de GitHub App
 
 ### CORS estricto
 
-Configura `CORS_ALLOWED_ORIGINS` únicamente con los orígenes legítimos de tu equipo:
+En Render, `CORS_ALLOWED_ORIGINS` debe incluir los orígenes nativos de Tauri v2:
 
-- App de escritorio Tauri (macOS / Linux): `tauri://localhost`
-- App de escritorio Tauri (Windows WebView2): `http://tauri.localhost`
-- Cliente web / panel (si aplica): `https://app.tu-dominio.com`
-- Solo en desarrollo local: `http://localhost:1420` (omítelo en producción si no se requiere).
+```text
+http://tauri.localhost,https://tauri.localhost,tauri://localhost
+```
 
-No uses `*` en producción con credenciales habilitadas.
+- `http://tauri.localhost` y `https://tauri.localhost`: Tauri v2 en **Windows** (WebView2).
+- `tauri://localhost`: Tauri v2 en **macOS / Linux**.
+- Agrega tu dominio HTTPS web adicional separado por comas únicamente si despliegas un cliente web.
 
-### Consola de Google Cloud OAuth 2.0 (Selector de cuentas real)
+### GitHub App & Webhook
 
-> Quetzalcóatl envía siempre `prompt=select_account` + PKCE `S256` al navegador predeterminado del sistema (nunca WebView embebido). Cualquier cuenta de Google puede iniciar sesión; este login es 100% independiente de las API keys BYOK.
-
-1. Ve a **Google Cloud Console → APIs & Services → OAuth consent screen**:
-   - **User Type:** selecciona **`External`** para permitir cuentas fuera de tu proyecto u organización (Gmail personales y Google Workspace de terceros).
-   - Mientras la app esté en modo **Testing**, agrega las cuentas que probarán hoy en **Test users** (hasta 100 cuentas externas). Cuando esté lista para el equipo general, pulsa **Publish app**.
-   - **Scopes mínimos:** `openid`, `email`, `profile`.
-2. Ve a **APIs & Services → Credentials → Create Credentials → OAuth client ID**:
-   - **Para la app de escritorio nativa Tauri v2 (recomendado):**
-     - Application type: **`Desktop app`**.
-     - No necesitas fijar un puerto fijo en `Authorized redirect URIs`: según **RFC 8252**, Google autoriza automáticamente cualquier loopback `http://127.0.0.1:<puerto>/callback` reservado por Rust en `apps/desktop/src-tauri/src/lib.rs`.
-   - **Opcional — solo si también pruebas con vista previa web (`pnpm dev:desktop:web`):**
-     - Application type: **`Web application`**.
-     - `Authorized JavaScript origins`: `http://localhost:1420`
-     - `Authorized redirect URIs`: `http://localhost:1420/auth/callback`
-3. Copia **`Client ID`** y **`Client Secret`** en `apps/api/.env` (o en las variables del PaaS):
-   ```dotenv
-   GOOGLE_CLIENT_ID="tu-client-id.apps.googleusercontent.com"
-   GOOGLE_CLIENT_SECRET="GOCSPX-tu-client-secret"
-   # En producción siempre false; en local puedes dejar false para probar solo OAuth real:
-   ALLOW_DEV_AUTH=false
-   ```
-4. Si usas GitHub OAuth, configura `GITHUB_CLIENT_ID` y `GITHUB_CLIENT_SECRET` con callback loopback o web (`/auth/callback`).
+1. En **GitHub Settings → Developer settings → GitHub Apps**, apunta:
+   - **Webhook URL:** `https://quetzalc-atl.onrender.com/api/webhooks/github`
+   - **Webhook secret:** `<TU_GITHUB_WEBHOOK_SECRET>` (el mismo valor configurado en Render)
+2. Permisos mínimos recomendados: `Contents: Read & Write`, `Pull requests: Read & Write`, `Checks: Read`, `Metadata: Read`.
+3. Eventos: `pull_request`, `check_run`, `push`.
 
 ---
 
-## 6. Onboarding del equipo y conexión de `apps/desktop`
+## 6. Google Cloud OAuth 2.0 (selector de cuentas real)
 
-### Primer login (`owner` bootstrap)
+Quetzalcóatl utiliza **OAuth 2.0 + PKCE (`S256`)** con `prompt=select_account` en el navegador del sistema (nunca WebView embebido).
 
-1. Con la base migrada y `apps/api` en línea (`ALLOW_DEV_AUTH=false`), abre `apps/desktop` e inicia sesión con el proveedor OAuth configurado usando la cuenta administradora principal.
-2. El primer usuario en registrarse sobre un workspace vacío se aprovisiona como **`owner`** (*bootstrap*) en `workspace_members`.
-3. Verifica inmediatamente en la sección de miembros que la cuenta administradora aparece con rol `owner` y estado `active`.
-
-### Códigos de invitación (`QTZ-XXXX-XXXX`)
-
-Para sumar nuevos integrantes sin abrir el registro público:
-
-1. Desde la sesión `owner` (o `admin`), genera un código de invitación desde la app o vía API.
-2. Los códigos siguen el formato **`QTZ-XXXX-XXXX`** y se almacenan **únicamente como hash** (`invitation_codes.code_hash`) junto a un `code_hint`, rol (`member` / `admin`), `max_uses` y fecha de expiración (`expires_at`).
-3. Comparte el código por un canal seguro; el nuevo miembro inicia sesión con OAuth y canjea el código para quedar vinculado al workspace.
-4. Prefiere códigos de un solo uso (`max_uses = 1`) y expiración corta (24–72 h).
-
-### Revocación y offboarding
-
-Cuando un miembro deja el equipo o un código se filtra:
-
-1. **Revocar código pendiente:** marca `revoked_at` en el código de invitación para impedir canjes adicionales.
-2. **Revocar acceso del miembro:** cambia `workspace_members.status` a un estado revocado y establece `revoked_at = now()`.
-3. **Invalidar sesiones activas:** revoca los refresh tokens del usuario en `sessions` (`SET revoked_at = now() WHERE user_id = ... AND revoked_at IS NULL`).
-4. **Rotar llaves compartidas:** si el usuario tuvo acceso a llaves de proveedor o secretos externos de alcance compartido (`scope = 'workspace'`), rótalos en el proveedor y actualiza el registro en `provider_keys`.
-
-### Conectar `apps/desktop` al backend en línea
-
-Existen dos formas de apuntar la app de escritorio hacia tu API en producción (por ejemplo `https://api.tu-dominio.com`):
-
-1. **En tiempo de build / entorno (`VITE_API_URL`):**
-   ```bash
-   VITE_API_URL="https://api.tu-dominio.com" pnpm --filter @quetzalcoatl/desktop tauri build
-   ```
-   En desarrollo web/desktop apuntando a staging:
-   ```bash
-   VITE_API_URL="https://api-staging.tu-dominio.com" pnpm dev:desktop
-   ```
-2. **Desde la interfaz (selector "Servidor API" en la pantalla de login):**
-   - Abre `apps/desktop`.
-   - En la pantalla de inicio de sesión, abre el selector **"Servidor API"**.
-   - Ingresa la URL HTTPS de tu despliegue (ej. `https://api.tu-dominio.com`, sin barra final).
-   - Guarda y comprueba conectividad antes de pulsar iniciar sesión con Google/GitHub.
+1. **OAuth consent screen:**
+   - **User Type:** `External` (para permitir cualquier cuenta de Google fuera del proyecto).
+   - Scopes mínimos: `openid`, `email`, `profile`.
+   - En modo *Testing*, agrega los correos en **Test users** o publica la app cuando esté lista.
+2. **Credentials → Create Credentials → OAuth client ID:**
+   - Para la app nativa **Tauri v2**, selecciona **`Desktop app`** (según **RFC 8252**, permite loopback dinámico `http://127.0.0.1:<puerto>/callback`).
+   - Copia `Client ID` y `Client Secret` como `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` en Render.
 
 ---
 
-## Checklist final de salida a producción
+## 7. Compilar y descargar el instalador Windows (`.exe` / `.msi`)
 
-- [ ] PostgreSQL 16 con `pgcrypto` y `vector` verificados (`SELECT extname FROM pg_extension`).
-- [ ] `pnpm db:migrate` ejecutado sin errores y `schema_migrations` contiene `0000_initial.sql` y `0001_online_ready.sql`.
-- [ ] Esquema `pgboss` y colas (`audit-changeset`, `reindex-context`, `calendar-sync`) creadas tras iniciar `apps/api`.
-- [ ] `NODE_ENV=production`, `HOST=0.0.0.0`, `TRUST_PROXY=true`, `ALLOW_DEV_AUTH=false`.
-- [ ] `QUETZALCOATL_KMS_MASTER_KEY` (64 hex) y `JWT_SECRET` (≥ 32 chars) almacenados de forma segura.
-- [ ] `CORS_ALLOWED_ORIGINS` restringido a `tauri://localhost`, `http://tauri.localhost` y dominios HTTPS propios.
-- [ ] OAuth 2.0 configurado en Google Cloud (y GitHub si aplica) con URIs exactas.
-- [ ] TLS activo y `GET /health` respondiendo `200 OK`.
-- [ ] Primer login `owner` completado y código `QTZ-XXXX-XXXX` probado con un segundo miembro.
-- [ ] Copias de seguridad automáticas de PostgreSQL habilitadas.
+No necesitas instalar Rust ni Windows SDK en tu máquina local; el workflow `.github/workflows/build-desktop.yml` compila en `windows-latest`:
+
+1. Fusiona tus cambios en `main`.
+2. Ve a **GitHub → Actions → Build Desktop (Windows)**.
+3. Pulsa **Run workflow** y confirma `api_url` (`https://quetzalc-atl.onrender.com`).
+4. Espera a que concluya **Build Windows Installers (.exe / .msi)**.
+5. Descarga el artifact **`quetzalcoatl-windows-installers`** (retención de 30 días), que contiene el `.exe` (NSIS) y el `.msi` (WiX).
+6. En producción, `apps/desktop` usa `https://quetzalc-atl.onrender.com` como fallback automático si `VITE_API_URL` no se sobreescribe, y además permite cambiar la URL desde **Servidor API** en la pantalla de login.
+
+---
+
+## 8. Onboarding y checklist de limpieza de seguridad
+
+### Onboarding del equipo
+- El primer usuario que inicia sesión sobre un workspace vacío queda como **`owner`**.
+- Emite códigos temporales **`QTZ-XXXX-XXXX`** (de un solo uso y expiración corta) desde **Settings → Workspace e invitaciones QTZ**.
+- Ante salida de un miembro, revócalo desde **Settings → Miembros y roles** para invalidar sus sesiones inmediatamente.
+
+### Checklist de producción y rotación de secretos
+- [ ] Extensiones `pgcrypto` y `vector` verificadas en Aiven.
+- [ ] Migraciones `0000`–`0004` registradas en `schema_migrations`.
+- [ ] `GET https://quetzalc-atl.onrender.com/health` responde `200 OK` con `storeMode: "postgres"` y `queueEngine: "pg-boss"`.
+- [ ] `CORS_ALLOWED_ORIGINS` incluye `http://tauri.localhost,https://tauri.localhost,tauri://localhost`.
+- [ ] `ALLOW_DEV_AUTH=false`, `NODE_ENV=production`, `TRUST_PROXY=true`.
+- [ ] Rotar contraseña de `avnadmin` en Aiven → **Users** y actualizar `DATABASE_URL` en Render si alguna vez se compartió en chat/logs.
+- [ ] Rotar `JWT_SECRET` y `GOOGLE_CLIENT_SECRET` en Render/Google Cloud tras las pruebas iniciales.
+- [ ] Retirar `NODE_TLS_REJECT_UNAUTHORIZED=0` y configurar `ca.pem` de Aiven mediante `NODE_EXTRA_CA_CERTS`.
+- [ ] Activar Branch Protection en `main` en GitHub.
