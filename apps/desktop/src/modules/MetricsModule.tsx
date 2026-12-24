@@ -23,16 +23,16 @@ interface Props {
 }
 
 const AUDIT_COLORS: Record<'approved' | 'in_review' | 'blocked', string> = {
-  approved: '#16A34A',
-  in_review: '#D97706',
-  blocked: '#DC2626',
+  approved: '#15803D',
+  in_review: '#B45309',
+  blocked: '#B91C1C',
 };
 
 export function MetricsModule({ metrics }: Props) {
   if (!metrics) {
     return (
-      <div className="p-6 text-xs text-[var(--text-secondary)]">
-        Cargando métricas del workspace…
+      <div className="flex h-full items-center justify-center bg-[#F7F8FB] p-6 text-[13px] text-[#667085]">
+        Cargando métricas del workspace...
       </div>
     );
   }
@@ -43,31 +43,36 @@ export function MetricsModule({ metrics }: Props) {
       value: `${metrics.kpis.kanbanCompletionPct}%`,
       meta: `${metrics.kpis.totalTasks} tareas totales`,
       icon: CheckCircle2,
-      tone: 'text-[var(--status-pass)]',
+      iconBg: 'bg-[#ECFDF3]',
+      tone: 'text-[#15803D]',
     },
     {
       label: 'ChangeSets auditados',
       value: `${metrics.kpis.auditedChangesets}/${metrics.kpis.totalChangesets}`,
       meta: 'Flujo human-in-the-loop',
       icon: ShieldCheck,
-      tone: 'text-[var(--accent-primary)]',
+      iconBg: 'bg-[#EEF0FF]',
+      tone: 'text-[#635BFF]',
     },
     {
       label: 'Proveedores BYOK',
       value: `${metrics.kpis.configuredProvidersCount}/5`,
-      meta: 'Activos en bóveda/Keychain',
+      meta: 'Activos en bóveda o Keychain',
       icon: KeyRound,
-      tone: 'text-[var(--text-primary)]',
+      iconBg: 'bg-[#F1F3F8]',
+      tone: 'text-[#101828]',
     },
     {
       label: 'Alertas abiertas',
       value: `${metrics.kpis.openWarningsCount}`,
       meta: `${metrics.kpis.criticalWarningsCount} crítica(s)`,
       icon: AlertTriangle,
+      iconBg:
+        metrics.kpis.criticalWarningsCount > 0 ? 'bg-[#FEF2F2]' : 'bg-[#FFFBEB]',
       tone:
         metrics.kpis.criticalWarningsCount > 0
-          ? 'text-[var(--status-fail)]'
-          : 'text-[var(--status-warn)]',
+          ? 'text-[#B91C1C]'
+          : 'text-[#B45309]',
     },
   ];
 
@@ -78,79 +83,84 @@ export function MetricsModule({ metrics }: Props) {
       : [{ status: 'approved' as const, label: 'Sin datos', count: 1 }];
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-5">
-      <div className="mx-auto max-w-5xl space-y-5">
+    <div className="qtz-enter h-full overflow-y-auto bg-[#F7F8FB] px-6 py-6">
+      <div className="mx-auto max-w-[1440px] space-y-6">
         <div>
-          <h1 className="text-lg font-semibold text-[var(--text-primary)]">
-            Métricas / Progreso
+          <h1 className="text-[22px] font-semibold tracking-tight text-[#101828]">
+            Analytics y progreso
           </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Estado real del proyecto calculado desde tareas Kanban, bóveda BYOK, advertencias y miembros activos.
+          <p className="mt-1 text-[13px] text-[#475467]">
+            Telemetría calculada desde tareas Kanban, bóveda BYOK, advertencias y actividad por integrante
           </p>
         </div>
 
         {/* KPI row */}
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {kpiCards.map((kpi) => {
             const Icon = kpi.icon;
             return (
               <div
                 key={kpi.label}
-                className="space-y-1 rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3.5"
+                className="flex items-start justify-between gap-3 rounded-2xl border border-[#E6E8F0] bg-white p-5"
               >
-                <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--text-secondary)]">
-                  <span>{kpi.label}</span>
-                  <Icon className={`h-3.5 w-3.5 ${kpi.tone}`} />
+                <div className="space-y-1.5">
+                  <div className="text-[12.5px] font-medium text-[#475467]">
+                    {kpi.label}
+                  </div>
+                  <div className="text-[28px] font-semibold leading-none tracking-tight text-[#101828] tabular-nums">
+                    {kpi.value}
+                  </div>
+                  <div className="text-[11.5px] text-[#667085]">{kpi.meta}</div>
                 </div>
-                <div className="text-2xl font-semibold tracking-tight text-[var(--text-primary)] tabular-nums">
-                  {kpi.value}
-                </div>
-                <div className="text-[10px] text-[var(--text-secondary)]">
-                  {kpi.meta}
-                </div>
+                <span
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${kpi.iconBg} ${kpi.tone}`}
+                >
+                  <Icon className="h-4.5 w-4.5" strokeWidth={1.6} aria-hidden="true" />
+                </span>
               </div>
             );
           })}
         </div>
 
         {/* Charts grid */}
-        <div className="grid gap-4 lg:grid-cols-3">
-          <section className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-4 lg:col-span-2">
-            <h2 className="mb-3 text-xs font-semibold text-[var(--text-primary)]">
+        <div className="grid gap-5 lg:grid-cols-12">
+          <section className="rounded-2xl border border-[#E6E8F0] bg-white p-5 lg:col-span-8">
+            <h2 className="mb-4 text-[14px] font-semibold text-[#101828]">
               Distribución de tareas Kanban
             </h2>
-            <div className="h-[220px] w-full">
+            <div className="h-[260px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={metrics.kanbanByColumn} barSize={32}>
                   <CartesianGrid
-                    stroke="#E2E8F0"
+                    stroke="#E6E8F0"
                     strokeDasharray="3 3"
                     vertical={false}
                   />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 11, fill: '#475569' }}
-                    axisLine={{ stroke: '#E2E8F0' }}
+                    tick={{ fontSize: 12, fill: '#475467' }}
+                    axisLine={{ stroke: '#E6E8F0' }}
                     tickLine={false}
                   />
                   <YAxis
                     allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#475569' }}
+                    tick={{ fontSize: 12, fill: '#667085' }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
+                    cursor={{ fill: '#F7F8FB' }}
                     contentStyle={{
                       backgroundColor: '#FFFFFF',
-                      borderColor: '#E2E8F0',
-                      borderRadius: '8px',
-                      fontSize: '11px',
+                      borderColor: '#E6E8F0',
+                      borderRadius: '10px',
+                      fontSize: '12px',
                     }}
                   />
                   <Bar
                     dataKey="count"
                     name="Tareas"
-                    fill="#2563EB"
+                    fill="#635BFF"
                     radius={[6, 6, 0, 0]}
                     isAnimationActive={false}
                   />
@@ -159,100 +169,111 @@ export function MetricsModule({ metrics }: Props) {
             </div>
           </section>
 
-          <section className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-4">
-            <h2 className="mb-3 text-xs font-semibold text-[var(--text-primary)]">
+          <section className="rounded-2xl border border-[#E6E8F0] bg-white p-5 lg:col-span-4">
+            <h2 className="mb-3 text-[14px] font-semibold text-[#101828]">
               Estado de auditorías
             </h2>
-            <div className="h-[180px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={donutData}
-                    dataKey="count"
-                    nameKey="label"
-                    innerRadius={48}
-                    outerRadius={72}
-                    paddingAngle={3}
-                    isAnimationActive={false}
-                  >
-                    {donutData.map((entry) => (
-                      <Cell
-                        key={entry.label}
-                        fill={AUDIT_COLORS[entry.status]}
-                      />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#FFFFFF',
-                      borderColor: '#E2E8F0',
-                      borderRadius: '8px',
-                      fontSize: '11px',
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="flex flex-wrap justify-center gap-3 text-[10px] text-[var(--text-secondary)]">
+            {nonZeroAudit.length === 0 ? (
+              <div className="flex h-[220px] items-center justify-center rounded-xl border border-dashed border-[#D5D9E4] bg-[#F7F8FB] text-[12px] text-[#667085]">
+                Sin datos aún
+              </div>
+            ) : (
+              <div className="h-[210px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={donutData}
+                      dataKey="count"
+                      nameKey="label"
+                      innerRadius={54}
+                      outerRadius={80}
+                      paddingAngle={3}
+                      isAnimationActive={false}
+                    >
+                      {donutData.map((entry) => (
+                        <Cell
+                          key={entry.label}
+                          fill={AUDIT_COLORS[entry.status]}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#FFFFFF',
+                        borderColor: '#E6E8F0',
+                        borderRadius: '10px',
+                        fontSize: '12px',
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+            <div className="mt-2 flex flex-wrap justify-center gap-3 text-[11px] text-[#475467]">
               {metrics.auditBreakdown.map((item) => (
-                <span key={item.status} className="inline-flex items-center gap-1">
+                <span key={item.status} className="inline-flex items-center gap-1.5">
                   <span
                     className="h-2 w-2 rounded-full"
                     style={{ backgroundColor: AUDIT_COLORS[item.status] }}
+                    aria-hidden="true"
                   />
-                  {item.label}: <strong className="tabular-nums">{item.count}</strong>
+                  {item.label}: <strong className="tabular-nums text-[#101828]">{item.count}</strong>
                 </span>
               ))}
             </div>
           </section>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-4">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold text-[var(--text-primary)]">
-                Capacidad / Tokens por proveedor BYOK
+        <div className="grid gap-5 lg:grid-cols-2">
+          <section className="rounded-2xl border border-[#E6E8F0] bg-white p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-[14px] font-semibold text-[#101828]">
+                Capacidad y uso por proveedor BYOK
               </h2>
               {metrics.kpis.configuredProvidersCount === 0 && (
-                <span className="rounded-full border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                <span className="rounded-full border border-[#E6E8F0] bg-[#F7F8FB] px-2.5 py-0.5 text-[11px] text-[#667085]">
                   Sin llaves activas
                 </span>
               )}
             </div>
-            <div className="h-[200px] w-full">
+            <div className="h-[220px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={metrics.providerUsage} barSize={24}>
+                <BarChart data={metrics.providerUsage} barSize={26}>
                   <CartesianGrid
-                    stroke="#E2E8F0"
+                    stroke="#E6E8F0"
                     strokeDasharray="3 3"
                     vertical={false}
                   />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 10, fill: '#475569' }}
-                    axisLine={{ stroke: '#E2E8F0' }}
+                    tick={{ fontSize: 11, fill: '#475467' }}
+                    axisLine={{ stroke: '#E6E8F0' }}
                     tickLine={false}
                   />
                   <YAxis
                     allowDecimals={false}
-                    domain={[0, Math.max(1, ...metrics.providerUsage.map((p) => p.configuredKeys))]}
-                    tick={{ fontSize: 10, fill: '#475569' }}
+                    domain={[
+                      0,
+                      Math.max(1, ...metrics.providerUsage.map((p) => p.configuredKeys)),
+                    ]}
+                    tick={{ fontSize: 11, fill: '#667085' }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
+                    cursor={{ fill: '#F7F8FB' }}
                     contentStyle={{
                       backgroundColor: '#FFFFFF',
-                      borderColor: '#E2E8F0',
-                      borderRadius: '8px',
-                      fontSize: '11px',
+                      borderColor: '#E6E8F0',
+                      borderRadius: '10px',
+                      fontSize: '12px',
                     }}
                   />
                   <Bar
                     dataKey="configuredKeys"
                     name="Llaves activas"
-                    fill="#16A34A"
-                    radius={[5, 5, 0, 0]}
+                    fill="#A5A1FF"
+                    radius={[6, 6, 0, 0]}
                     isAnimationActive={false}
                   />
                 </BarChart>
@@ -260,44 +281,44 @@ export function MetricsModule({ metrics }: Props) {
             </div>
           </section>
 
-          <section className="overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)]">
-            <header className="border-b border-[var(--border-default)] bg-[var(--surface-subtle)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)]">
+          <section className="overflow-hidden rounded-2xl border border-[#E6E8F0] bg-white">
+            <header className="border-b border-[#E6E8F0] bg-[#F7F8FB] px-5 py-3 text-[13px] font-semibold text-[#101828]">
               Actividad por integrante
             </header>
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[var(--border-default)] text-[10px] uppercase tracking-wide text-[var(--text-secondary)]">
+            <table className="w-full text-left text-[12px]">
+              <thead className="border-b border-[#E6E8F0] text-[#475467]">
                 <tr>
-                  <th className="px-4 py-2 font-medium">Integrante</th>
-                  <th className="px-4 py-2 font-medium">Rol</th>
-                  <th className="px-4 py-2 text-right font-medium">Tareas</th>
-                  <th className="px-4 py-2 text-right font-medium">Acciones</th>
+                  <th className="px-5 py-2.5 font-medium">Integrante</th>
+                  <th className="px-4 py-2.5 font-medium">Rol</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Tareas</th>
+                  <th className="px-5 py-2.5 text-right font-medium">Acciones</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-default)]">
+              <tbody className="divide-y divide-[#E6E8F0]">
                 {metrics.memberActivity.length === 0 ? (
                   <tr>
                     <td
                       colSpan={4}
-                      className="px-4 py-6 text-center text-[var(--text-secondary)]"
+                      className="px-5 py-8 text-center text-[#667085]"
                     >
                       Sin integrantes activos registrados.
                     </td>
                   </tr>
                 ) : (
                   metrics.memberActivity.map((m) => (
-                    <tr key={m.userId}>
-                      <td className="px-4 py-2 font-medium text-[var(--text-primary)]">
+                    <tr key={m.userId} className="hover:bg-[#F7F8FB]">
+                      <td className="px-5 py-2.5 font-medium text-[#101828]">
                         {m.displayName}
                       </td>
-                      <td className="px-4 py-2">
-                        <span className="rounded border border-[var(--border-default)] bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                      <td className="px-4 py-2.5">
+                        <span className="rounded-md border border-[#E6E8F0] bg-[#F7F8FB] px-2 py-0.5 text-[11px] capitalize text-[#475467]">
                           {m.role}
                         </span>
                       </td>
-                      <td className="px-4 py-2 text-right tabular-nums text-[var(--text-secondary)]">
+                      <td className="px-4 py-2.5 text-right tabular-nums text-[#475467]">
                         {m.tasksAssigned}
                       </td>
-                      <td className="px-4 py-2 text-right font-mono tabular-nums text-[var(--text-primary)]">
+                      <td className="px-5 py-2.5 text-right font-mono tabular-nums text-[#101828]">
                         {m.actionsCount}
                       </td>
                     </tr>

@@ -1,69 +1,88 @@
 @import "tailwindcss";
 
 /*
- * Quetzalcoatl Design System — Three-Layer Token Architecture
- * Aligned with .agents/skills/design-system, .agents/skills/brand, and .agents/skills/ui-styling
- * Layer 1: Primitive -> Layer 2: Semantic -> Layer 3: Component
+ * Quetzalcoatl Control Plane Design System
+ * Three-Layer Token Architecture (Primitive -> Semantic -> Component)
+ * Applied skills: ui-ux-pro-max, logo-generator, frontend-design, unslop
  */
 
 @theme {
   /* Layer 1: Primitive Tokens */
   --color-qtz-white: #ffffff;
-  --color-qtz-slate-50: #f8fafc;
-  --color-qtz-slate-200: #e2e8f0;
-  --color-qtz-slate-300: #cbd5e1;
-  --color-qtz-slate-400: #94a3b8;
-  --color-qtz-slate-600: #475569;
-  --color-qtz-slate-900: #0f172a;
+  --color-qtz-canvas: #f7f8fb;
+  --color-qtz-raised: #f1f3f8;
+  --color-qtz-border: #e6e8f0;
+  --color-qtz-border-muted: #d5d9e4;
 
-  --color-qtz-blue-50: #eff6ff;
-  --color-qtz-blue-200: #bfdbfe;
-  --color-qtz-blue-600: #2563eb;
-  --color-qtz-blue-700: #1d4ed8;
+  --color-qtz-ink-900: #101828;
+  --color-qtz-ink-600: #475467;
+  --color-qtz-ink-500: #667085;
 
-  --color-qtz-green-50: #f0fdf4;
+  --color-qtz-sidebar-950: #11141d;
+  --color-qtz-sidebar-900: #141824;
+  --color-qtz-sidebar-800: #1c2233;
+
+  --color-qtz-indigo-50: #eef0ff;
+  --color-qtz-indigo-200: #c7d2fe;
+  --color-qtz-indigo-300: #a5a1ff;
+  --color-qtz-indigo-600: #635bff;
+  --color-qtz-indigo-700: #5248f5;
+
+  --color-qtz-green-50: #ecfdf3;
   --color-qtz-green-200: #bbf7d0;
-  --color-qtz-green-600: #16a34a;
+  --color-qtz-green-700: #15803d;
 
   --color-qtz-amber-50: #fffbeb;
   --color-qtz-amber-200: #fde68a;
-  --color-qtz-amber-600: #d97706;
+  --color-qtz-amber-700: #b45309;
   --color-qtz-amber-800: #92400e;
 
   --color-qtz-red-50: #fef2f2;
   --color-qtz-red-200: #fecaca;
-  --color-qtz-red-600: #dc2626;
+  --color-qtz-red-700: #b91c1c;
 }
 
 :root {
   /* Layer 2: Semantic Tokens */
+  --canvas-page: var(--color-qtz-canvas);
   --surface-canvas: var(--color-qtz-white);
-  --surface-subtle: var(--color-qtz-slate-50);
+  --surface-subtle: var(--color-qtz-canvas);
+  --surface-raised: var(--color-qtz-raised);
   --surface-elevated: var(--color-qtz-white);
-  --border-default: var(--color-qtz-slate-200);
-  --border-muted: var(--color-qtz-slate-300);
+  --border-default: var(--color-qtz-border);
+  --border-muted: var(--color-qtz-border-muted);
 
-  --accent-primary: var(--color-qtz-blue-600);
-  --accent-primary-hover: var(--color-qtz-blue-700);
-  --accent-soft: var(--color-qtz-blue-50);
-  --accent-border: var(--color-qtz-blue-200);
+  --accent-primary: var(--color-qtz-indigo-600);
+  --accent-primary-hover: var(--color-qtz-indigo-700);
+  --accent-secondary: var(--color-qtz-indigo-300);
+  --accent-soft: var(--color-qtz-indigo-50);
+  --accent-border: var(--color-qtz-indigo-200);
 
-  --text-primary: var(--color-qtz-slate-900);
-  --text-secondary: var(--color-qtz-slate-600);
-  --text-muted: var(--color-qtz-slate-400);
+  --text-primary: var(--color-qtz-ink-900);
+  --text-secondary: var(--color-qtz-ink-600);
+  --text-muted: var(--color-qtz-ink-500);
 
-  --status-pass: var(--color-qtz-green-600);
+  --status-pass: var(--color-qtz-green-700);
   --status-pass-bg: var(--color-qtz-green-50);
   --status-pass-border: var(--color-qtz-green-200);
 
-  --status-warn: var(--color-qtz-amber-600);
+  --status-warn: var(--color-qtz-amber-700);
   --status-warn-bg: var(--color-qtz-amber-50);
   --status-warn-border: var(--color-qtz-amber-200);
   --status-warn-text: var(--color-qtz-amber-800);
 
-  --status-fail: var(--color-qtz-red-600);
+  --status-fail: var(--color-qtz-red-700);
   --status-fail-bg: var(--color-qtz-red-50);
   --status-fail-border: var(--color-qtz-red-200);
+
+  /* Dark sidebar shell tokens */
+  --sidebar-shell: var(--color-qtz-sidebar-950);
+  --sidebar-surface: var(--color-qtz-sidebar-900);
+  --sidebar-hover: var(--color-qtz-sidebar-800);
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-text: #f3f5fa;
+  --sidebar-text-secondary: #9aa3b5;
+  --sidebar-text-muted: #7e889e;
 
   /* Layer 3: Component Tokens */
   --card-bg: var(--surface-canvas);
@@ -91,25 +110,73 @@
   --button-secondary-hover-border: var(--accent-primary);
   --button-secondary-hover-fg: var(--accent-primary);
 
-  --sidebar-bg: var(--surface-subtle);
-  --sidebar-active-bg: var(--accent-soft);
-  --sidebar-active-fg: var(--accent-primary);
+  --sidebar-bg: var(--sidebar-shell);
+  --sidebar-active-bg: var(--accent-primary);
+  --sidebar-active-fg: var(--color-qtz-white);
+
+  /* Shared motion token (unslop: one calm curve) */
+  --ease-control: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Legacy alias compatibility */
-  --bg-canvas: var(--surface-canvas);
+  --bg-canvas: var(--canvas-page);
   --bg-surface: var(--surface-subtle);
   --border-subtle: var(--border-default);
 }
 
 body {
   font-family:
-    'Inter',
+    'IBM Plex Sans',
     ui-sans-serif,
     system-ui,
     -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
     sans-serif;
-  background-color: var(--surface-canvas);
+  background-color: var(--canvas-page);
   color: var(--text-primary);
+}
+
+code,
+pre,
+.font-mono {
+  font-family:
+    'JetBrains Mono',
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+button,
+[role="button"],
+a {
+  cursor: pointer;
+}
+
+@keyframes qtz-fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.qtz-enter {
+  animation: qtz-fade-rise 220ms var(--ease-control) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qtz-enter {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
