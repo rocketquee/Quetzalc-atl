@@ -78,6 +78,15 @@ import {
   keychainGet,
   keychainSet,
 } from './lib/keychain.ts';
+import {
+  defaultProviderPrefs,
+  loadCustomProviders,
+  loadProviderPrefs,
+  saveCustomProviders,
+  saveProviderPrefs,
+  type CustomProviderConfig,
+  type ProviderWorkspacePrefs,
+} from './lib/providers-catalog.ts';
 import { PHASE1_DIFF_PREVIEWS } from './lib/workspace-data.ts';
 import { AuditModule } from './modules/AuditModule.tsx';
 import { ByokModule } from './modules/ByokModule.tsx';
@@ -92,8 +101,20 @@ import {
 } from './modules/OverviewModule.tsx';
 import { PromptStudioModule } from './modules/PromptStudioModule.tsx';
 import { ResearchModule } from './modules/ResearchModule.tsx';
-import { SettingsModule } from './modules/SettingsModule.tsx';
+import { SettingsModule, type UiDensity } from './modules/SettingsModule.tsx';
 import { SkillsModule } from './modules/SkillsModule.tsx';
+
+const UI_PREFS_SLOT = 'qtz_ui_v2';
+
+function loadUiDensity(): UiDensity {
+  try {
+    return window.localStorage.getItem(UI_PREFS_SLOT) === 'compact'
+      ? 'compact'
+      : 'comfortable';
+  } catch {
+    return 'comfortable';
+  }
+}
 
 type NavId =
   | 'overview'
@@ -192,6 +213,13 @@ export function App() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [providerPrefs, setProviderPrefs] = useState<ProviderWorkspacePrefs>(() =>
+    defaultProviderPrefs(),
+  );
+  const [customProviders, setCustomProviders] = useState<CustomProviderConfig[]>(
+    [],
+  );
+
   const [context, setContext] = useState<ContextSnapshot | null>(null);
   const [keys, setKeys] = useState<MaskedProviderKey[]>([]);
   const [tasks, setTasks] = useState<KanbanTask[]>([]);
@@ -211,6 +239,16 @@ export function App() {
   const [draftPrompt, setDraftPrompt] = useState<string | null>(null);
   const [draftImagePrompt, setDraftImagePrompt] = useState<string | null>(null);
   const [showContextModal, setShowContextModal] = useState(false);
+  const [uiDensity, setUiDensity] = useState<UiDensity>(() => loadUiDensity());
+
+  const handleUiDensityChange = useCallback((next: UiDensity) => {
+    setUiDensity(next);
+    try {
+      window.localStorage.setItem(UI_PREFS_SLOT, next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const activeMembership = useMemo(() => {
     if (!session) return null;
@@ -225,6 +263,86 @@ export function App() {
 
   const workspaceId = activeMembership?.workspaceId ?? '';
   const role: WorkspaceRole = activeMembership?.role ?? 'member';
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    setProviderPrefs(loadProviderPrefs(workspaceId));
+    setCustomProviders(loadCustomProviders(workspaceId));
+  }, [workspaceId]);
+
+  const handleToggleProvider = useCallback(
+    (id: string) => {
+      if (!workspaceId) return;
+      setProviderPrefs((prev) => {
+        const next: ProviderWorkspacePrefs = {
+          ...prev,
+          enabled: { ...prev.enabled, [id]: !(prev.enabled[id] ?? false) },
+        };
+        saveProviderPrefs(workspaceId, next);
+        return next;
+      });
+    },
+    [workspaceId],
+  );
+
+  const handleToggleFavoriteProvider = useCallback(
+    (id: string) => {
+      if (!workspaceId) return;
+      setProviderPrefs((prev) => {
+        const exists = prev.favorites.includes(id);
+        const nextFavorites = exists
+          ? prev.favorites.filter((x) => x !== id)
+          : [...prev.favorites, id];
+        const next: ProviderWorkspacePrefs = {
+          ...prev,
+          favorites: nextFavorites,
+        };
+        saveProviderPrefs(workspaceId, next);
+        return next;
+      });
+    },
+    [workspaceId],
+  );
+
+  const handleUpdateDefaultModel = useCallback(
+    (id: string, model: string) => {
+      if (!workspaceId) return;
+      setProviderPrefs((prev) => {
+        const next: ProviderWorkspacePrefs = {
+          ...prev,
+          defaultModel: { ...prev.defaultModel, [id]: model },
+        };
+        saveProviderPrefs(workspaceId, next);
+        return next;
+      });
+    },
+    [workspaceId],
+  );
+
+  const handleAddCustomProvider = useCallback(
+    (config: CustomProviderConfig) => {
+      if (!workspaceId) return;
+      setCustomProviders((prev) => {
+        const next = [...prev, config];
+        saveCustomProviders(workspaceId, next);
+        return next;
+      });
+    },
+    [workspaceId],
+  );
+
+  const handleDeleteCustomProvider = useCallback(
+    (id: string) => {
+      if (!workspaceId) return;
+      void keychainDelete(`byok:ext:${id}`).catch(() => {});
+      setCustomProviders((prev) => {
+        const next = prev.filter((item) => item.id !== id);
+        saveCustomProviders(workspaceId, next);
+        return next;
+      });
+    },
+    [workspaceId],
+  );
 
   useEffect(() => {
     saveExecutions(executions);
@@ -286,7 +404,6 @@ export function App() {
     void refreshSkills();
   }, [refreshSkills]);
 
-  // Global keyboard shortcuts: Ctrl/Cmd+K (search), Ctrl+` (terminal dock)
   useEffect(() => {
     if (!session) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -302,7 +419,6 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [session]);
 
-  // Auto-restore session from OS Keychain when running as native Tauri v2 desktop app
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let cancelled = false;
@@ -592,44 +708,46 @@ export function App() {
     healthState === 'live'
       ? {
           label: `Render Live · ${healthLatencyMs ?? 0} ms`,
-          classes: 'border-[#BBF7D0] bg-[#ECFDF3] text-[#15803D]',
-          dot: 'bg-[#15803D]',
+          classes: 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]',
+          dot: 'bg-[#0D9488]',
         }
       : healthState === 'sleeping'
         ? {
             label: 'Render Sleeping',
-            classes: 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]',
-            dot: 'bg-[#B45309]',
+            classes: 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]',
+            dot: 'bg-[#F59E0B]',
           }
         : healthState === 'checking'
           ? {
               label: 'Verificando API',
-              classes: 'border-[#C7D2FE] bg-[#EEF0FF] text-[#4338CA]',
-              dot: 'bg-[#635BFF]',
+              classes: 'border-[#A5F3FC] bg-[#ECFEFF] text-[#0E7490]',
+              dot: 'bg-[#06B6D4]',
             }
           : {
               label: 'API Error',
-              classes: 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]',
-              dot: 'bg-[#B91C1C]',
+              classes: 'border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]',
+              dot: 'bg-[#E11D48]',
             };
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#F7F8FB] text-[#101828]">
-      {/* Dark Control-Plane Sidebar */}
-      <aside className="flex w-[248px] shrink-0 flex-col border-r border-white/10 bg-[#11141D] text-[#F3F5FA]">
-        {/* Brand + Workspace Selector */}
+    <div
+      data-density={uiDensity}
+      className="qtz-atmosphere flex h-screen w-full overflow-hidden text-[#0F1C20]"
+    >
+      {/* Obsidian Sidebar with subtle codex stepped-fret ambient texture */}
+      <aside className="qtz-codex-bg flex w-[252px] shrink-0 flex-col border-r border-white/10 bg-[#0B1215] text-[#F2F7F6]">
         <div className="border-b border-white/10 px-4 py-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <QuetzalcoatlLogo className="h-7 w-7 shrink-0" variant="dark" />
+              <QuetzalcoatlLogo className="h-8 w-8 shrink-0" variant="dark" />
               <div className="min-w-0">
-                <div className="truncate text-[14px] font-semibold tracking-tight text-white">
+                <div className="truncate font-display text-[15px] font-semibold tracking-tight text-white">
                   Quetzalcóatl
                 </div>
-                <div className="text-[11px] text-[#9AA3B5]">Control plane</div>
+                <div className="text-[11px] text-[#98ACB0]">Control plane</div>
               </div>
             </div>
-            <span className="rounded-md border border-white/10 bg-[#141824] px-2 py-0.5 text-[10px] font-medium capitalize text-[#C7D2FE]">
+            <span className="rounded-md border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-2 py-0.5 text-[10px] font-medium capitalize text-[#FCD34D]">
               {role}
             </span>
           </div>
@@ -640,7 +758,7 @@ export function App() {
                 value={workspaceId}
                 onChange={(e) => setSelectedWorkspaceId(e.target.value)}
                 aria-label="Seleccionar workspace"
-                className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#141824] px-2.5 py-1.5 text-[12px] font-medium text-[#F3F5FA] focus:border-[#635BFF] focus:outline-none"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#101A1E] px-2.5 py-1.5 text-[12px] font-medium text-[#F2F7F6] focus:border-[#0D9488] focus:outline-none"
               >
                 {session.memberships.map((m) => (
                   <option key={m.workspaceId} value={m.workspaceId}>
@@ -649,7 +767,7 @@ export function App() {
                 ))}
               </select>
             ) : (
-              <div className="min-w-0 flex-1 truncate rounded-lg border border-white/10 bg-[#141824] px-2.5 py-1.5 text-[12px] font-medium text-[#F3F5FA]">
+              <div className="min-w-0 flex-1 truncate rounded-xl border border-white/10 bg-[#101A1E] px-2.5 py-1.5 text-[12px] font-medium text-[#F2F7F6]">
                 {activeMembership.workspaceName}
               </div>
             )}
@@ -658,21 +776,20 @@ export function App() {
               onClick={() => setShowJoinOtherWorkspace(true)}
               title="Canjear código de invitación"
               aria-label="Canjear código de invitación"
-              className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#141824] px-2 text-[#9AA3B5] transition-colors hover:border-[#635BFF] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF]"
+              className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#101A1E] px-2 text-[#98ACB0] transition-colors hover:border-[#0D9488] hover:text-white"
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Grouped Navigation */}
         <nav
           aria-label="Navegación principal"
           className="flex-1 overflow-y-auto px-3 py-3"
         >
           {NAV_GROUPS.map((group, groupIdx) => (
             <div key={group.label} className={groupIdx > 0 ? 'mt-5' : ''}>
-              <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#7E889E]">
+              <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#768E93]">
                 {group.label}
               </div>
               <div className="space-y-0.5">
@@ -686,11 +803,9 @@ export function App() {
                         ? tasks.length
                         : item.id === 'byok' && keys.length > 0
                           ? keys.length
-                          : item.id === 'skills' && skills.length > 0
-                            ? skills.length
-                            : item.id === 'executions' && executions.length > 0
-                              ? executions.length
-                              : null;
+                          : item.id === 'executions' && executions.length > 0
+                            ? executions.length
+                            : null;
 
                   return (
                     <button
@@ -698,10 +813,10 @@ export function App() {
                       type="button"
                       onClick={() => setActiveNav(item.id)}
                       aria-current={active ? 'page' : undefined}
-                      className={`flex h-9 w-full items-center justify-between gap-2 rounded-[10px] px-2.5 text-left text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] ${
+                      className={`flex h-9 w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] ${
                         active
-                          ? 'bg-[#635BFF] text-white'
-                          : 'text-[#9AA3B5] hover:bg-[#1C2233] hover:text-[#F3F5FA]'
+                          ? 'qtz-sidebar-active'
+                          : 'text-[#98ACB0] hover:bg-[#17252B] hover:text-[#F2F7F6]'
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
@@ -716,10 +831,10 @@ export function App() {
                         <span
                           className={`font-mono text-[11px] tabular-nums ${
                             active
-                              ? 'text-white/90'
+                              ? 'text-white/95'
                               : item.id === 'governance' && openWarnings.length > 0
-                                ? 'rounded-full bg-[#B91C1C]/25 px-1.5 py-0.5 text-[#FCA5A5]'
-                                : 'text-[#7E889E]'
+                                ? 'rounded-full bg-[#E11D48]/25 px-1.5 py-0.5 text-[#FDA4AF]'
+                                : 'text-[#768E93]'
                           }`}
                         >
                           {count}
@@ -733,14 +848,13 @@ export function App() {
           ))}
         </nav>
 
-        {/* Session Footer */}
         <div className="border-t border-white/10 p-3">
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#141824] px-3 py-2">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#101A1E] px-3 py-2">
             <div className="min-w-0">
-              <div className="truncate text-[12px] font-medium text-[#F3F5FA]">
+              <div className="truncate text-[12px] font-medium text-[#F2F7F6]">
                 {session.user.displayName}
               </div>
-              <div className="truncate text-[11px] text-[#9AA3B5]">
+              <div className="truncate text-[11px] text-[#98ACB0]">
                 {session.user.email}
               </div>
             </div>
@@ -749,7 +863,7 @@ export function App() {
               onClick={() => void handleLogout()}
               title="Cerrar sesión"
               aria-label="Cerrar sesión"
-              className="rounded-lg p-1.5 text-[#9AA3B5] transition-colors hover:bg-[#1C2233] hover:text-[#FCA5A5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF]"
+              className="rounded-lg p-1.5 text-[#98ACB0] transition-colors hover:bg-[#17252B] hover:text-[#FDA4AF]"
             >
               <LogOut className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
@@ -759,50 +873,44 @@ export function App() {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Compact White Topbar */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[#E6E8F0] bg-white px-5">
+        <header className="qtz-glass-topbar flex h-14 shrink-0 items-center justify-between gap-3 px-5">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="truncate text-[14px] font-semibold text-[#101828]">
+            <span className="truncate font-display text-[14.5px] font-semibold text-[#0F1C20]">
               {activeNavLabel}
             </span>
             <button
               type="button"
               onClick={() => setShowContextModal(true)}
               title="Ver CONTEXT.md activo"
-              className="hidden items-center gap-1.5 rounded-full border border-[#E6E8F0] bg-[#F7F8FB] px-2.5 py-0.5 font-mono text-[11px] text-[#475467] transition-colors hover:border-[#635BFF] hover:text-[#101828] sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-full border border-[#DCE4E2] bg-white/80 px-2.5 py-0.5 font-mono text-[11px] text-[#43565C] transition-colors hover:border-[#0D9488] hover:text-[#0F1C20] sm:inline-flex"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#15803D]" aria-hidden="true" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#0D9488]" aria-hidden="true" />
               {context?.contextVersionId ?? 'v0.2.0'}
             </button>
           </div>
 
-          {/* Search trigger */}
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            className="hidden h-9 w-72 items-center justify-between rounded-[10px] border border-[#E6E8F0] bg-[#F7F8FB] px-3 text-[12.5px] text-[#667085] transition-colors hover:border-[#C7D2FE] hover:text-[#101828] md:flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF]"
+            className="hidden h-9 w-72 items-center justify-between rounded-xl border border-[#DCE4E2] bg-white/75 px-3 text-[12.5px] text-[#647980] transition-colors hover:border-[#0D9488] hover:text-[#0F1C20] md:flex"
           >
             <span className="flex items-center gap-2">
-              <Search className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+              <Search className="h-3.5 w-3.5" aria-hidden="true" />
               Buscar...
             </span>
-            <kbd className="rounded border border-[#E6E8F0] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#475467]">
+            <kbd className="rounded border border-[#DCE4E2] bg-[#F4F7F6] px-1.5 py-0.5 font-mono text-[10px] text-[#43565C]">
               Ctrl K
             </kbd>
           </button>
 
-          {/* Right controls */}
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => void refreshHealth()}
               title="Verificar salud de Render"
-              className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium tabular-nums transition-colors hover:opacity-90 lg:inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] ${healthPill.classes}`}
+              className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium tabular-nums transition-colors hover:opacity-90 lg:inline-flex ${healthPill.classes}`}
             >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${healthPill.dot}`}
-                aria-hidden="true"
-              />
+              <span className={`h-1.5 w-1.5 rounded-full ${healthPill.dot}`} aria-hidden="true" />
               {healthPill.label}
             </button>
 
@@ -811,13 +919,13 @@ export function App() {
               onClick={() => setTerminalDockOpen((v) => !v)}
               title="Alternar terminal acoplable (Ctrl+`)"
               aria-pressed={terminalDockOpen}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-medium transition-colors ${
                 terminalDockOpen
-                  ? 'border-[#635BFF] bg-[#EEF0FF] text-[#4338CA]'
-                  : 'border-[#E6E8F0] bg-white text-[#475467] hover:text-[#101828]'
+                  ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
+                  : 'border-[#DCE4E2] bg-white/80 text-[#43565C] hover:text-[#0F1C20]'
               }`}
             >
-              <Terminal className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+              <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden xl:inline">Terminal</span>
             </button>
 
@@ -829,16 +937,16 @@ export function App() {
               }}
               title="Historial de ejecuciones"
               aria-pressed={execDrawerOpen}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-medium transition-colors ${
                 execDrawerOpen
-                  ? 'border-[#635BFF] bg-[#EEF0FF] text-[#4338CA]'
-                  : 'border-[#E6E8F0] bg-white text-[#475467] hover:text-[#101828]'
+                  ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
+                  : 'border-[#DCE4E2] bg-white/80 text-[#43565C] hover:text-[#0F1C20]'
               }`}
             >
-              <History className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+              <History className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden xl:inline">Runs</span>
               {runningCount > 0 && (
-                <span className="rounded-full bg-[#635BFF] px-1.5 text-[10px] text-white tabular-nums">
+                <span className="rounded-full bg-[#0D9488] px-1.5 text-[10px] text-white tabular-nums">
                   {runningCount}
                 </span>
               )}
@@ -850,20 +958,20 @@ export function App() {
                 onClick={() => setNotifOpen((v) => !v)}
                 aria-label="Notificaciones y alertas"
                 aria-expanded={notifOpen}
-                className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-[#E6E8F0] bg-white text-[#475467] hover:text-[#101828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF]"
+                className="relative flex h-8 w-8 items-center justify-center rounded-xl border border-[#DCE4E2] bg-white/80 text-[#43565C] hover:text-[#0F1C20]"
               >
-                <Bell className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
+                <Bell className="h-4 w-4" aria-hidden="true" />
                 {openWarnings.length > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#B91C1C] px-1 text-[10px] font-medium text-white tabular-nums">
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#E11D48] px-1 text-[10px] font-medium text-white tabular-nums">
                     {openWarnings.length}
                   </span>
                 )}
               </button>
 
               {notifOpen && (
-                <div className="absolute top-10 right-0 z-30 w-80 overflow-hidden rounded-2xl border border-[#E6E8F0] bg-white shadow-[0_12px_32px_rgba(16,24,40,0.12)]">
-                  <div className="flex items-center justify-between border-b border-[#E6E8F0] px-4 py-2.5">
-                    <span className="text-[12.5px] font-semibold text-[#101828]">
+                <div className="absolute top-10 right-0 z-30 w-80 overflow-hidden rounded-2xl border border-[#DCE4E2] bg-white shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-[#DCE4E2] px-4 py-2.5">
+                    <span className="text-[12.5px] font-semibold text-[#0F1C20]">
                       Alertas abiertas ({openWarnings.length})
                     </span>
                     <button
@@ -872,23 +980,21 @@ export function App() {
                         setNotifOpen(false);
                         setActiveNav('governance');
                       }}
-                      className="text-[11px] font-medium text-[#635BFF] hover:underline"
+                      className="text-[11px] font-medium text-[#0F766E] hover:underline"
                     >
                       Ver todas
                     </button>
                   </div>
-                  <div className="max-h-64 divide-y divide-[#E6E8F0] overflow-y-auto">
+                  <div className="max-h-64 divide-y divide-[#DCE4E2] overflow-y-auto">
                     {openWarnings.length === 0 ? (
-                      <div className="px-4 py-6 text-center text-[12px] text-[#667085]">
+                      <div className="px-4 py-6 text-center text-[12px] text-[#647980]">
                         Sin alertas pendientes.
                       </div>
                     ) : (
                       openWarnings.slice(0, 5).map((w) => (
                         <div key={w.id} className="px-4 py-2.5 text-[12px]">
-                          <div className="font-medium text-[#101828]">
-                            {w.title}
-                          </div>
-                          <div className="mt-0.5 line-clamp-2 text-[11px] text-[#667085]">
+                          <div className="font-medium text-[#0F1C20]">{w.title}</div>
+                          <div className="mt-0.5 line-clamp-2 text-[11px] text-[#647980]">
                             {w.description}
                           </div>
                         </div>
@@ -907,30 +1013,29 @@ export function App() {
               }}
               title="Panel de Diff y logs API"
               aria-pressed={dockOpen}
-              className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] ${
+              className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2 text-[12px] font-medium transition-colors ${
                 dockOpen
-                  ? 'border-[#635BFF] bg-[#EEF0FF] text-[#4338CA]'
-                  : 'border-[#E6E8F0] bg-white text-[#475467] hover:text-[#101828]'
+                  ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
+                  : 'border-[#DCE4E2] bg-white/80 text-[#43565C] hover:text-[#0F1C20]'
               }`}
             >
-              <PanelRightOpen className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+              <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
 
             <button
               type="button"
               onClick={() => setActiveNav('settings')}
               title={session.user.displayName}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#11141D] text-[11px] font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0B1215] text-[11px] font-semibold text-[#22D3EE]"
             >
               {userInitials(session.user.displayName)}
             </button>
           </div>
         </header>
 
-        {/* Body + optional side drawers + optional bottom dock terminal */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <main className="min-h-0 flex-1 overflow-hidden bg-[#F7F8FB]">
+            <main className="min-h-0 flex-1 overflow-hidden">
               {activeNav === 'overview' && (
                 <OverviewModule
                   metrics={metrics}
@@ -940,6 +1045,8 @@ export function App() {
                   health={health}
                   healthState={healthState}
                   healthLatencyMs={healthLatencyMs}
+                  providerPrefs={providerPrefs}
+                  onToggleProvider={handleToggleProvider}
                   onRefreshHealth={refreshHealth}
                   onNavigate={(target) => setActiveNav(target)}
                   onOpenTerminalDock={() => setTerminalDockOpen(true)}
@@ -985,6 +1092,7 @@ export function App() {
                     setSelectedRunId(null);
                   }}
                   onRerunTerminal={(cmd) => sendCommandToTerminal(cmd)}
+                  onOpenSkills={() => setActiveNav('skills')}
                 />
               )}
               {activeNav === 'audit' && (
@@ -1012,6 +1120,9 @@ export function App() {
                   role={role}
                   warnings={warnings}
                   decisions={decisions}
+                  health={health}
+                  keys={keys}
+                  protectedPaths={context?.protectedPaths ?? []}
                   onRefresh={loadWorkspaceData}
                   onInspectDiff={openDiffInspector}
                 />
@@ -1070,6 +1181,14 @@ export function App() {
                   changesets={changesets}
                   decisions={decisions}
                   onRefresh={loadWorkspaceData}
+                  onSendToPromptStudio={(text) => {
+                    setDraftPrompt(text);
+                    setActiveNav('prompts');
+                  }}
+                  onSendToChat={(text) => {
+                    setDraftPrompt(text);
+                    setActiveNav('chat');
+                  }}
                 />
               )}
               {activeNav === 'calendar' && (
@@ -1077,6 +1196,7 @@ export function App() {
                   workspaceId={workspaceId}
                   token={session.accessToken}
                   tasks={tasks}
+                  onTasksChange={setTasks}
                   onRefresh={loadWorkspaceData}
                 />
               )}
@@ -1085,9 +1205,16 @@ export function App() {
                   workspaceId={workspaceId}
                   token={session.accessToken}
                   role={role}
-                  providers={providers}
                   keys={keys}
                   modelCatalog={modelCatalog}
+                  health={health}
+                  providerPrefs={providerPrefs}
+                  customProviders={customProviders}
+                  onToggleProvider={handleToggleProvider}
+                  onToggleFavorite={handleToggleFavoriteProvider}
+                  onUpdateDefaultModel={handleUpdateDefaultModel}
+                  onAddCustomProvider={handleAddCustomProvider}
+                  onDeleteCustomProvider={handleDeleteCustomProvider}
                   onKeysChange={setKeys}
                   onModelsRefresh={loadWorkspaceData}
                 />
@@ -1100,6 +1227,10 @@ export function App() {
                   currentUserId={session.user.id}
                   invitations={invitations}
                   members={members}
+                  health={health}
+                  healthState={healthState}
+                  uiDensity={uiDensity}
+                  onUiDensityChange={handleUiDensityChange}
                   onRefresh={loadWorkspaceData}
                 />
               )}
@@ -1131,6 +1262,10 @@ export function App() {
                 setSelectedRunId(null);
               }}
               onRerunTerminal={(cmd) => sendCommandToTerminal(cmd)}
+              onOpenSkills={() => {
+                setExecDrawerOpen(false);
+                setActiveNav('skills');
+              }}
               onClose={() => setExecDrawerOpen(false)}
             />
           )}
@@ -1152,7 +1287,6 @@ export function App() {
         </div>
       </div>
 
-      {/* Command Palette (Cmd/Ctrl+K) */}
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
@@ -1164,30 +1298,30 @@ export function App() {
 
       {showContextModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#101828]/40 p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/45 p-6 backdrop-blur-[2px]"
           onClick={() => setShowContextModal(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Contexto Maestro"
-            className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-2xl border border-[#E6E8F0] bg-white shadow-[0_20px_50px_rgba(16,24,40,0.2)]"
+            className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-2xl border border-[#DCE4E2] bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#E6E8F0] px-5 py-3.5">
-              <div className="text-[14px] font-semibold text-[#101828]">
+            <div className="flex items-center justify-between border-b border-[#DCE4E2] px-5 py-3.5">
+              <div className="font-display text-[14px] font-semibold text-[#0F1C20]">
                 Contexto Maestro — {context?.contextVersionId}
               </div>
               <button
                 type="button"
                 onClick={() => setShowContextModal(false)}
                 aria-label="Cerrar modal"
-                className="rounded-lg p-1 text-[#667085] hover:bg-[#F7F8FB] hover:text-[#101828]"
+                className="rounded-lg p-1 text-[#647980] hover:bg-[#F4F7F6]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <pre className="flex-1 overflow-auto p-5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-[#101828]">
+            <pre className="flex-1 overflow-auto p-5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-[#0F1C20]">
               {context?.rawContent}
             </pre>
           </div>

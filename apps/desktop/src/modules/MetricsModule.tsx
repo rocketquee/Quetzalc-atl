@@ -23,15 +23,15 @@ interface Props {
 }
 
 const AUDIT_COLORS: Record<'approved' | 'in_review' | 'blocked', string> = {
-  approved: '#15803D',
-  in_review: '#B45309',
-  blocked: '#B91C1C',
+  approved: '#0D9488',
+  in_review: '#F59E0B',
+  blocked: '#E11D48',
 };
 
 export function MetricsModule({ metrics }: Props) {
   if (!metrics) {
     return (
-      <div className="flex h-full items-center justify-center bg-[#F7F8FB] p-6 text-[13px] text-[#667085]">
+      <div className="flex h-full items-center justify-center p-6 text-[13px] text-[#647980]">
         Cargando métricas del workspace...
       </div>
     );
@@ -43,24 +43,24 @@ export function MetricsModule({ metrics }: Props) {
       value: `${metrics.kpis.kanbanCompletionPct}%`,
       meta: `${metrics.kpis.totalTasks} tareas totales`,
       icon: CheckCircle2,
-      iconBg: 'bg-[#ECFDF3]',
-      tone: 'text-[#15803D]',
+      iconBg: 'bg-[#F0FDFA]',
+      tone: 'text-[#0D9488]',
     },
     {
       label: 'ChangeSets auditados',
       value: `${metrics.kpis.auditedChangesets}/${metrics.kpis.totalChangesets}`,
       meta: 'Flujo human-in-the-loop',
       icon: ShieldCheck,
-      iconBg: 'bg-[#EEF0FF]',
-      tone: 'text-[#635BFF]',
+      iconBg: 'bg-[#ECFEFF]',
+      tone: 'text-[#0891B2]',
     },
     {
       label: 'Proveedores BYOK',
       value: `${metrics.kpis.configuredProvidersCount}/5`,
       meta: 'Activos en bóveda o Keychain',
       icon: KeyRound,
-      iconBg: 'bg-[#F1F3F8]',
-      tone: 'text-[#101828]',
+      iconBg: 'bg-[#FFFBEB]',
+      tone: 'text-[#D97706]',
     },
     {
       label: 'Alertas abiertas',
@@ -68,121 +68,138 @@ export function MetricsModule({ metrics }: Props) {
       meta: `${metrics.kpis.criticalWarningsCount} crítica(s)`,
       icon: AlertTriangle,
       iconBg:
-        metrics.kpis.criticalWarningsCount > 0 ? 'bg-[#FEF2F2]' : 'bg-[#FFFBEB]',
+        metrics.kpis.criticalWarningsCount > 0 ? 'bg-[#FFF1F2]' : 'bg-[#FFFBEB]',
       tone:
         metrics.kpis.criticalWarningsCount > 0
-          ? 'text-[#B91C1C]'
-          : 'text-[#B45309]',
+          ? 'text-[#BE123C]'
+          : 'text-[#D97706]',
     },
   ];
 
   const nonZeroAudit = metrics.auditBreakdown.filter((item) => item.count > 0);
-  const donutData =
-    nonZeroAudit.length > 0
-      ? nonZeroAudit
-      : [{ status: 'approved' as const, label: 'Sin datos', count: 1 }];
+  const totalKanbanCount = metrics.kanbanByColumn.reduce((s, c) => s + c.count, 0);
+  const hasProviderKeys = metrics.providerUsage.some((p) => p.configuredKeys > 0);
 
   return (
-    <div className="qtz-enter h-full overflow-y-auto bg-[#F7F8FB] px-6 py-6">
+    <div className="qtz-enter h-full overflow-y-auto px-6 py-6">
       <div className="mx-auto max-w-[1440px] space-y-6">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-tight text-[#101828]">
+          <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
             Analytics y progreso
           </h1>
-          <p className="mt-1 text-[13px] text-[#475467]">
-            Telemetría calculada desde tareas Kanban, bóveda BYOK, advertencias y actividad por integrante
+          <p className="mt-1 text-[13px] text-[#43565C]">
+            Telemetría real calculada desde Kanban, bóveda BYOK, advertencias y miembros activos
           </p>
         </div>
 
-        {/* KPI row */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {kpiCards.map((kpi) => {
             const Icon = kpi.icon;
             return (
               <div
                 key={kpi.label}
-                className="flex items-start justify-between gap-3 rounded-2xl border border-[#E6E8F0] bg-white p-5"
+                className="qtz-glass-card flex items-start justify-between gap-3 rounded-2xl p-5"
               >
                 <div className="space-y-1.5">
-                  <div className="text-[12.5px] font-medium text-[#475467]">
+                  <div className="text-[12.5px] font-medium text-[#43565C]">
                     {kpi.label}
                   </div>
-                  <div className="text-[28px] font-semibold leading-none tracking-tight text-[#101828] tabular-nums">
+                  <div className="font-mono text-[28px] font-semibold leading-none tracking-tight text-[#0F1C20] tabular-nums">
                     {kpi.value}
                   </div>
-                  <div className="text-[11.5px] text-[#667085]">{kpi.meta}</div>
+                  <div className="text-[11.5px] text-[#647980]">{kpi.meta}</div>
                 </div>
                 <span
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${kpi.iconBg} ${kpi.tone}`}
                 >
-                  <Icon className="h-4.5 w-4.5" strokeWidth={1.6} aria-hidden="true" />
+                  <Icon className="h-4.5 w-4.5" strokeWidth={1.7} aria-hidden="true" />
                 </span>
               </div>
             );
           })}
         </div>
 
-        {/* Charts grid */}
         <div className="grid gap-5 lg:grid-cols-12">
-          <section className="rounded-2xl border border-[#E6E8F0] bg-white p-5 lg:col-span-8">
-            <h2 className="mb-4 text-[14px] font-semibold text-[#101828]">
+          <section className="qtz-glass-card rounded-2xl p-5 lg:col-span-8">
+            <h2 className="mb-4 font-display text-[15px] font-semibold text-[#0F1C20]">
               Distribución de tareas Kanban
             </h2>
-            <div className="h-[260px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={metrics.kanbanByColumn} barSize={32}>
-                  <CartesianGrid
-                    stroke="#E6E8F0"
-                    strokeDasharray="3 3"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 12, fill: '#475467' }}
-                    axisLine={{ stroke: '#E6E8F0' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fontSize: 12, fill: '#667085' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    cursor={{ fill: '#F7F8FB' }}
-                    contentStyle={{
-                      backgroundColor: '#FFFFFF',
-                      borderColor: '#E6E8F0',
-                      borderRadius: '10px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar
-                    dataKey="count"
-                    name="Tareas"
-                    fill="#635BFF"
-                    radius={[6, 6, 0, 0]}
-                    isAnimationActive={false}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            {totalKanbanCount === 0 ? (
+              <div className="flex h-[250px] flex-col items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F4F7F6]/70 px-6 text-center">
+                <p className="font-display text-[14px] font-semibold text-[#0F1C20]">
+                  Sin tareas registradas aún
+                </p>
+                <p className="mt-1 text-[12px] text-[#647980]">
+                  Crea tareas o carga la plantilla de sprint en <strong>Kanban</strong> para poblar esta distribución.
+                </p>
+              </div>
+            ) : (
+              <div className="h-[250px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={metrics.kanbanByColumn} barSize={34}>
+                    <CartesianGrid stroke="#C2CECB" strokeDasharray="3 3" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 12, fill: '#33484E' }}
+                      axisLine={{ stroke: '#C2CECB' }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      tick={{ fontSize: 12, fill: '#43565C' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'rgba(13,148,136,0.06)' }}
+                      contentStyle={{
+                        backgroundColor: 'rgba(255,255,255,0.96)',
+                        borderColor: '#DCE4E2',
+                        borderRadius: '12px',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Bar
+                      dataKey="count"
+                      name="Tareas"
+                      radius={[8, 8, 0, 0]}
+                      isAnimationActive={false}
+                    >
+                      {metrics.kanbanByColumn.map((entry) => (
+                        <Cell
+                          key={entry.column}
+                          fill={
+                            entry.column === 'done'
+                              ? '#0D9488'
+                              : entry.column === 'in_progress'
+                                ? '#06B6D4'
+                                : entry.column === 'in_audit'
+                                  ? '#F59E0B'
+                                  : '#43565C'
+                          }
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </section>
 
-          <section className="rounded-2xl border border-[#E6E8F0] bg-white p-5 lg:col-span-4">
-            <h2 className="mb-3 text-[14px] font-semibold text-[#101828]">
+          <section className="qtz-glass-card rounded-2xl p-5 lg:col-span-4">
+            <h2 className="mb-3 font-display text-[15px] font-semibold text-[#0F1C20]">
               Estado de auditorías
             </h2>
             {nonZeroAudit.length === 0 ? (
-              <div className="flex h-[220px] items-center justify-center rounded-xl border border-dashed border-[#D5D9E4] bg-[#F7F8FB] text-[12px] text-[#667085]">
-                Sin datos aún
+              <div className="flex h-[210px] items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F4F7F6]/70 text-[12px] text-[#647980]">
+                Sin auditorías registradas aún
               </div>
             ) : (
               <div className="h-[210px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
-                      data={donutData}
+                      data={nonZeroAudit}
                       dataKey="count"
                       nameKey="label"
                       innerRadius={54}
@@ -190,18 +207,15 @@ export function MetricsModule({ metrics }: Props) {
                       paddingAngle={3}
                       isAnimationActive={false}
                     >
-                      {donutData.map((entry) => (
-                        <Cell
-                          key={entry.label}
-                          fill={AUDIT_COLORS[entry.status]}
-                        />
+                      {nonZeroAudit.map((entry) => (
+                        <Cell key={entry.label} fill={AUDIT_COLORS[entry.status]} />
                       ))}
                     </Pie>
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: '#FFFFFF',
-                        borderColor: '#E6E8F0',
-                        borderRadius: '10px',
+                        backgroundColor: 'rgba(255,255,255,0.96)',
+                        borderColor: '#DCE4E2',
+                        borderRadius: '12px',
                         fontSize: '12px',
                       }}
                     />
@@ -209,7 +223,7 @@ export function MetricsModule({ metrics }: Props) {
                 </ResponsiveContainer>
               </div>
             )}
-            <div className="mt-2 flex flex-wrap justify-center gap-3 text-[11px] text-[#475467]">
+            <div className="mt-2 flex flex-wrap justify-center gap-3 text-[11px] text-[#43565C]">
               {metrics.auditBreakdown.map((item) => (
                 <span key={item.status} className="inline-flex items-center gap-1.5">
                   <span
@@ -217,7 +231,10 @@ export function MetricsModule({ metrics }: Props) {
                     style={{ backgroundColor: AUDIT_COLORS[item.status] }}
                     aria-hidden="true"
                   />
-                  {item.label}: <strong className="tabular-nums text-[#101828]">{item.count}</strong>
+                  {item.label}:{' '}
+                  <strong className="font-mono text-[#0F1C20] tabular-nums">
+                    {item.count}
+                  </strong>
                 </span>
               ))}
             </div>
@@ -225,68 +242,76 @@ export function MetricsModule({ metrics }: Props) {
         </div>
 
         <div className="grid gap-5 lg:grid-cols-2">
-          <section className="rounded-2xl border border-[#E6E8F0] bg-white p-5">
+          <section className="qtz-glass-card rounded-2xl p-5">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-[14px] font-semibold text-[#101828]">
-                Capacidad y uso por proveedor BYOK
+              <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                Capacidad por proveedor BYOK
               </h2>
-              {metrics.kpis.configuredProvidersCount === 0 && (
-                <span className="rounded-full border border-[#E6E8F0] bg-[#F7F8FB] px-2.5 py-0.5 text-[11px] text-[#667085]">
+              {!hasProviderKeys && (
+                <span className="rounded-full bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-medium text-[#92400E]">
                   Sin llaves activas
                 </span>
               )}
             </div>
-            <div className="h-[220px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={metrics.providerUsage} barSize={26}>
-                  <CartesianGrid
-                    stroke="#E6E8F0"
-                    strokeDasharray="3 3"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 11, fill: '#475467' }}
-                    axisLine={{ stroke: '#E6E8F0' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    domain={[
-                      0,
-                      Math.max(1, ...metrics.providerUsage.map((p) => p.configuredKeys)),
-                    ]}
-                    tick={{ fontSize: 11, fill: '#667085' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    cursor={{ fill: '#F7F8FB' }}
-                    contentStyle={{
-                      backgroundColor: '#FFFFFF',
-                      borderColor: '#E6E8F0',
-                      borderRadius: '10px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar
-                    dataKey="configuredKeys"
-                    name="Llaves activas"
-                    fill="#A5A1FF"
-                    radius={[6, 6, 0, 0]}
-                    isAnimationActive={false}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            {!hasProviderKeys ? (
+              <div className="flex h-[210px] flex-col items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F4F7F6]/70 px-6 text-center">
+                <KeyRound className="h-6 w-6 text-[#D97706]" aria-hidden="true" />
+                <p className="mt-2 text-[13px] font-medium text-[#0F1C20]">
+                  Aún no hay proveedores con llave activa
+                </p>
+                <p className="mt-1 text-[12px] text-[#647980]">
+                  Configura OpenAI, Anthropic, Gemini, Groq u OpenRouter en <strong>Providers & Keys</strong>.
+                </p>
+              </div>
+            ) : (
+              <div className="h-[210px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={metrics.providerUsage} barSize={28}>
+                    <CartesianGrid stroke="#C2CECB" strokeDasharray="3 3" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 11.5, fill: '#33484E' }}
+                      axisLine={{ stroke: '#C2CECB' }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      domain={[
+                        0,
+                        Math.max(1, ...metrics.providerUsage.map((p) => p.configuredKeys)),
+                      ]}
+                      tick={{ fontSize: 11.5, fill: '#43565C' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'rgba(6,182,212,0.08)' }}
+                      contentStyle={{
+                        backgroundColor: 'rgba(255,255,255,0.96)',
+                        borderColor: '#DCE4E2',
+                        borderRadius: '12px',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Bar
+                      dataKey="configuredKeys"
+                      name="Llaves activas"
+                      fill="#06B6D4"
+                      radius={[8, 8, 0, 0]}
+                      isAnimationActive={false}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </section>
 
-          <section className="overflow-hidden rounded-2xl border border-[#E6E8F0] bg-white">
-            <header className="border-b border-[#E6E8F0] bg-[#F7F8FB] px-5 py-3 text-[13px] font-semibold text-[#101828]">
+          <section className="qtz-glass-card overflow-hidden rounded-2xl">
+            <header className="border-b border-[#DCE4E2]/80 bg-[#F4F7F6]/70 px-5 py-3 font-display text-[14px] font-semibold text-[#0F1C20]">
               Actividad por integrante
             </header>
             <table className="w-full text-left text-[12px]">
-              <thead className="border-b border-[#E6E8F0] text-[#475467]">
+              <thead className="border-b border-[#DCE4E2]/80 text-[#43565C]">
                 <tr>
                   <th className="px-5 py-2.5 font-medium">Integrante</th>
                   <th className="px-4 py-2.5 font-medium">Rol</th>
@@ -294,31 +319,28 @@ export function MetricsModule({ metrics }: Props) {
                   <th className="px-5 py-2.5 text-right font-medium">Acciones</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E8F0]">
+              <tbody className="divide-y divide-[#DCE4E2]/70">
                 {metrics.memberActivity.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={4}
-                      className="px-5 py-8 text-center text-[#667085]"
-                    >
+                    <td colSpan={4} className="px-5 py-8 text-center text-[#647980]">
                       Sin integrantes activos registrados.
                     </td>
                   </tr>
                 ) : (
                   metrics.memberActivity.map((m) => (
-                    <tr key={m.userId} className="hover:bg-[#F7F8FB]">
-                      <td className="px-5 py-2.5 font-medium text-[#101828]">
+                    <tr key={m.userId} className="hover:bg-[#F0FDFA]/50">
+                      <td className="px-5 py-2.5 font-medium text-[#0F1C20]">
                         {m.displayName}
                       </td>
                       <td className="px-4 py-2.5">
-                        <span className="rounded-md border border-[#E6E8F0] bg-[#F7F8FB] px-2 py-0.5 text-[11px] capitalize text-[#475467]">
+                        <span className="rounded-md bg-[#EBF1EF] px-2 py-0.5 text-[11px] capitalize text-[#43565C]">
                           {m.role}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-[#475467]">
+                      <td className="px-4 py-2.5 text-right font-mono text-[#43565C] tabular-nums">
                         {m.tasksAssigned}
                       </td>
-                      <td className="px-5 py-2.5 text-right font-mono tabular-nums text-[#101828]">
+                      <td className="px-5 py-2.5 text-right font-mono text-[#0F1C20] tabular-nums">
                         {m.actionsCount}
                       </td>
                     </tr>
