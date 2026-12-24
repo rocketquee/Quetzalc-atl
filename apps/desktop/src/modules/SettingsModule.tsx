@@ -1,11 +1,29 @@
 import { useState } from 'react';
-import { Copy, Key, UserMinus, UserPlus } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Key,
+  Keyboard,
+  Server,
+  SlidersHorizontal,
+  UserMinus,
+  UserPlus,
+  Users,
+} from 'lucide-react';
 import type {
   InvitationSummary,
   WorkspaceMember,
   WorkspaceRole,
 } from '@quetzalcoatl/contracts';
-import { api } from '../lib/api.ts';
+import {
+  api,
+  getDisplayApiTarget,
+  PRODUCTION_API_TARGET,
+  type HealthResponse,
+} from '../lib/api.ts';
+import type { BackendHealthState } from './OverviewModule.tsx';
+
+export type UiDensity = 'comfortable' | 'compact';
 
 interface Props {
   workspaceId: string;
@@ -14,6 +32,10 @@ interface Props {
   currentUserId: string;
   invitations: InvitationSummary[];
   members: WorkspaceMember[];
+  health: HealthResponse | null;
+  healthState: BackendHealthState;
+  uiDensity: UiDensity;
+  onUiDensityChange: (next: UiDensity) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -24,6 +46,10 @@ export function SettingsModule({
   currentUserId,
   invitations,
   members,
+  health,
+  healthState,
+  uiDensity,
+  onUiDensityChange,
   onRefresh,
 }: Props) {
   const isAdmin = role === 'owner' || role === 'admin';
@@ -31,7 +57,10 @@ export function SettingsModule({
   const [maxUses, setMaxUses] = useState(1);
   const [expiresInHours, setExpiresInHours] = useState(72);
   const [lastCreatedCode, setLastCreatedCode] = useState<string | null>(null);
+  const [copiedWebhook, setCopiedWebhook] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const webhookUrl = `${PRODUCTION_API_TARGET}/api/webhooks/github`;
 
   async function handleCreateInvite(e: React.FormEvent) {
     e.preventDefault();
@@ -65,28 +94,39 @@ export function SettingsModule({
   }
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-5">
-      <div className="mx-auto max-w-4xl space-y-4">
+    <div className="qtz-enter h-full overflow-y-auto px-6 py-6">
+      <div className="mx-auto max-w-[1440px] space-y-6">
         <div>
-          <h1 className="text-lg font-semibold text-[var(--text-primary)]">
-            Configuración / GitHub
+          <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
+            Configuración
           </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Códigos de invitación <code className="font-mono">QTZ-XXXX-XXXX</code>, offboarding inmediato y GitHub App.
+          <p className="mt-1 text-[13px] text-[#43565C]">
+            Gestión del workspace, invitaciones <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0F766E]">QTZ-XXXX-XXXX</code>, integraciones y preferencias de interfaz
           </p>
         </div>
 
         {error && (
-          <div className="rounded-lg border border-[var(--status-fail-border)] bg-[var(--status-fail-bg)] px-3 py-2 text-xs text-[var(--status-fail)]">
+          <div className="rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-2.5 text-[12.5px] text-[#BE123C]">
             {error}
           </div>
         )}
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section className="space-y-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-              <Key className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-              Invitaciones por código
+        {/* Balanced 2x2 Glass Grid */}
+        <div className="grid gap-5 lg:grid-cols-2">
+          {/* Card 1: Workspace & Invitations */}
+          <section className="qtz-glass-card space-y-4 rounded-2xl p-5">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0D9488]">
+                <Key className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                  Workspace e invitaciones QTZ
+                </h2>
+                <p className="text-[11.5px] text-[#647980]">
+                  Emite códigos temporales con rol y límite de usos
+                </p>
+              </div>
             </div>
 
             {isAdmin ? (
@@ -94,7 +134,7 @@ export function SettingsModule({
                 <select
                   value={invRole}
                   onChange={(e) => setInvRole(e.target.value as 'member' | 'admin')}
-                  className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+                  className="rounded-xl border border-[#DCE4E2] bg-white px-2.5 py-2 text-[12px]"
                 >
                   <option value="member">member</option>
                   <option value="admin">admin</option>
@@ -105,7 +145,7 @@ export function SettingsModule({
                   max={100}
                   value={maxUses}
                   onChange={(e) => setMaxUses(Number(e.target.value))}
-                  className="w-16 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+                  className="w-20 rounded-xl border border-[#DCE4E2] bg-white px-2.5 py-2 text-[12px]"
                   title="Usos máximos"
                 />
                 <input
@@ -114,59 +154,61 @@ export function SettingsModule({
                   max={720}
                   value={expiresInHours}
                   onChange={(e) => setExpiresInHours(Number(e.target.value))}
-                  className="w-16 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-1.5 text-xs"
+                  className="w-20 rounded-xl border border-[#DCE4E2] bg-white px-2.5 py-2 text-[12px]"
                   title="Expira en horas"
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--button-primary-bg)] px-3 py-1.5 text-xs font-medium text-white"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E]"
                 >
-                  <UserPlus className="h-3.5 w-3.5" />
+                  <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
                   Generar
                 </button>
               </form>
             ) : (
-              <p className="text-xs text-[var(--text-secondary)]">
+              <p className="text-[12px] text-[#647980]">
                 Solo owner/admin pueden emitir códigos de invitación.
               </p>
             )}
 
             {lastCreatedCode && (
-              <div className="flex items-center justify-between rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-2">
-                <code className="font-mono text-xs font-semibold text-[var(--text-primary)]">
+              <div className="flex items-center justify-between rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3.5 py-2.5">
+                <code className="font-mono text-[13px] font-semibold text-[#0F1C20]">
                   {lastCreatedCode}
                 </code>
                 <button
                   type="button"
-                  onClick={() => navigator.clipboard?.writeText(lastCreatedCode)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)]"
+                  onClick={() => void navigator.clipboard?.writeText(lastCreatedCode)}
+                  className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0F766E]"
                 >
-                  <Copy className="h-3 w-3" />
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                   Copiar
                 </button>
               </div>
             )}
 
             {isAdmin && invitations.length > 0 && (
-              <ul className="divide-y divide-[var(--border-default)] rounded-lg border border-[var(--border-default)]">
+              <ul className="divide-y divide-[#DCE4E2]/80 rounded-xl border border-[#DCE4E2] bg-white/80">
                 {invitations.map((inv) => (
                   <li
                     key={inv.id}
-                    className="flex items-center justify-between px-3 py-1.5 text-[11px]"
+                    className="flex items-center justify-between px-3.5 py-2 text-[11.5px]"
                   >
                     <span>
-                      <code className="font-semibold">{inv.codeHint}</code>{' '}
-                      <span className="text-[var(--text-secondary)]">
+                      <code className="font-mono font-semibold text-[#0F1C20]">
+                        {inv.codeHint}
+                      </code>{' '}
+                      <span className="text-[#647980]">
                         {inv.role} · {inv.usedCount}/{inv.maxUses}
                       </span>
                     </span>
                     {inv.revokedAt ? (
-                      <span className="text-[var(--status-fail)]">Revocado</span>
+                      <span className="text-[#BE123C]">Revocado</span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => void handleRevokeInvite(inv.id)}
-                        className="text-[var(--status-fail)] hover:underline"
+                        className="font-medium text-[#BE123C] hover:underline"
                       >
                         Revocar
                       </button>
@@ -177,44 +219,183 @@ export function SettingsModule({
             )}
           </section>
 
-          <section className="space-y-3 rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-4">
-            <h2 className="text-xs font-semibold text-[var(--text-primary)]">
-              Miembros y Offboarding
-            </h2>
-            <ul className="divide-y divide-[var(--border-default)] rounded-lg border border-[var(--border-default)]">
+          {/* Card 2: Members & Roles */}
+          <section className="qtz-glass-card space-y-4 rounded-2xl p-5">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#ECFEFF] text-[#0891B2]">
+                <Users className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                  Miembros y roles ({members.length})
+                </h2>
+                <p className="text-[11.5px] text-[#647980]">
+                  Control RBAC y offboarding inmediato de sesiones
+                </p>
+              </div>
+            </div>
+
+            <ul className="divide-y divide-[#DCE4E2]/80 rounded-xl border border-[#DCE4E2] bg-white/80">
               {members.map((m) => (
                 <li
                   key={m.userId}
-                  className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-[12px]"
                 >
                   <div className="min-w-0">
-                    <div className="truncate font-medium text-[var(--text-primary)]">
-                      {m.displayName}{' '}
-                      <span className="rounded border border-[var(--border-default)] bg-[var(--surface-subtle)] px-1 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                    <div className="flex items-center gap-2 truncate font-medium text-[#0F1C20]">
+                      <span className="truncate">{m.displayName}</span>
+                      <span className="rounded-md bg-[#EBF1EF] px-1.5 py-0.5 text-[10px] capitalize text-[#43565C]">
                         {m.role}
                       </span>
                     </div>
-                    <div className="truncate text-[10px] text-[var(--text-secondary)]">
-                      {m.email}
-                    </div>
+                    <div className="truncate text-[11px] text-[#647980]">{m.email}</div>
                   </div>
                   {m.status === 'revoked' ? (
-                    <span className="text-[10px] text-[var(--status-fail)]">Revocado</span>
+                    <span className="text-[11px] font-medium text-[#BE123C]">Revocado</span>
                   ) : isAdmin && m.userId !== currentUserId ? (
                     <button
                       type="button"
                       onClick={() => void handleRevokeMember(m.userId)}
-                      className="inline-flex items-center gap-1 rounded border border-[var(--status-fail-border)] px-2 py-0.5 text-[10px] text-[var(--status-fail)]"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-2.5 py-1 text-[11px] font-medium text-[#BE123C]"
                     >
-                      <UserMinus className="h-3 w-3" />
+                      <UserMinus className="h-3 w-3" aria-hidden="true" />
                       Revocar
                     </button>
                   ) : null}
                 </li>
               ))}
             </ul>
-            <div className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] p-2.5 text-[11px] text-[var(--text-secondary)]">
-              GitHub App (ramas <code className="font-mono">ai/&lt;id&gt;</code>, Branch Protection y webhooks HMAC) se activa en Fase 2.
+          </section>
+
+          {/* Card 3: GitHub & Render Integrations */}
+          <section className="qtz-glass-card space-y-4 rounded-2xl p-5">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFFBEB] text-[#D97706]">
+                <Server className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                  Integraciones GitHub y Render
+                </h2>
+                <p className="text-[11.5px] text-[#647980]">
+                  Endpoint activo del Control Plane y Webhook HMAC
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3 text-[12px]">
+              <div className="flex items-center justify-between rounded-xl border border-[#DCE4E2] bg-white/85 px-3.5 py-2.5">
+                <div>
+                  <div className="text-[11px] text-[#647980]">API Control Plane</div>
+                  <code className="font-mono text-[11.5px] text-[#0F1C20]">
+                    {getDisplayApiTarget()}
+                  </code>
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ${
+                    healthState === 'live'
+                      ? 'bg-[#F0FDFA] text-[#0F766E]'
+                      : 'bg-[#FFFBEB] text-[#92400E]'
+                  }`}
+                >
+                  {healthState === 'live'
+                    ? `Live · ${health?.storeMode ?? 'ok'}`
+                    : healthState}
+                </span>
+              </div>
+
+              <div className="space-y-1.5 rounded-xl border border-[#DCE4E2] bg-white/85 px-3.5 py-2.5">
+                <div className="text-[11px] text-[#647980]">
+                  Webhook URL para tu GitHub App
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <code className="truncate font-mono text-[11px] text-[#0F1C20]">
+                    {webhookUrl}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(webhookUrl);
+                      setCopiedWebhook(true);
+                      setTimeout(() => setCopiedWebhook(false), 1600);
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0B1215] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0D9488]"
+                  >
+                    {copiedWebhook ? (
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {copiedWebhook ? 'Copiado' : 'Copiar'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Card 4: UI Preferences */}
+          <section className="qtz-glass-card space-y-4 rounded-2xl p-5">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F4F7F6] text-[#0F1C20]">
+                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                  Preferencias de interfaz
+                </h2>
+                <p className="text-[11.5px] text-[#647980]">
+                  Densidad visual y atajos rápidos de teclado
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[12px] font-medium text-[#0F1C20]">
+                Densidad del workspace
+              </div>
+              <div className="inline-flex w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-1 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => onUiDensityChange('comfortable')}
+                  className={`flex-1 rounded-lg py-1.5 font-medium transition-colors ${
+                    uiDensity === 'comfortable'
+                      ? 'bg-white text-[#0F1C20] shadow-sm'
+                      : 'text-[#647980]'
+                  }`}
+                >
+                  Cómoda
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUiDensityChange('compact')}
+                  className={`flex-1 rounded-lg py-1.5 font-medium transition-colors ${
+                    uiDensity === 'compact'
+                      ? 'bg-white text-[#0F1C20] shadow-sm'
+                      : 'text-[#647980]'
+                  }`}
+                >
+                  Compacta
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-[#DCE4E2] bg-white/80 p-3.5 text-[12px]">
+              <div className="flex items-center gap-1.5 font-medium text-[#0F1C20]">
+                <Keyboard className="h-3.5 w-3.5 text-[#0D9488]" aria-hidden="true" />
+                Atajos de teclado
+              </div>
+              <div className="flex items-center justify-between text-[#43565C]">
+                <span>Paleta de búsqueda rápida</span>
+                <kbd className="rounded border border-[#DCE4E2] bg-[#F4F7F6] px-1.5 py-0.5 font-mono text-[10.5px]">
+                  Ctrl + K
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between text-[#43565C]">
+                <span>Alternar terminal acoplable</span>
+                <kbd className="rounded border border-[#DCE4E2] bg-[#F4F7F6] px-1.5 py-0.5 font-mono text-[10.5px]">
+                  Ctrl + `
+                </kbd>
+              </div>
             </div>
           </section>
         </div>

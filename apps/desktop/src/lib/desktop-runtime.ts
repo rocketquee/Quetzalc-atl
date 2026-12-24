@@ -281,6 +281,15 @@ export async function previewSkillSource(source: string): Promise<SkillPreviewIn
   };
 }
 
+export async function readSkillDoc(sourcePath: string): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string>('skills_read_doc', { sourcePath });
+  } catch {
+    return null;
+  }
+}
+
 export async function installSkillSource(
   source: string,
   targetRoot?: string,

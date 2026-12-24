@@ -802,6 +802,29 @@ fn skills_preview_source(source: String) -> Result<SkillPreviewInfo, String> {
 }
 
 #[tauri::command]
+fn skills_read_doc(source_path: String) -> Result<String, String> {
+    let trimmed = source_path.trim();
+    if trimmed.is_empty() {
+        return Err("Ruta de skill vacía.".to_string());
+    }
+    let skill_md = PathBuf::from(trimmed).join("SKILL.md");
+    if !skill_md.is_file() {
+        return Err("No se encontró SKILL.md en esa ruta.".to_string());
+    }
+    let raw = fs::read_to_string(&skill_md)
+        .map_err(|e| format!("No se pudo leer SKILL.md: {}", e))?;
+    let max_bytes = 16 * 1024;
+    if raw.len() <= max_bytes {
+        return Ok(raw);
+    }
+    let mut end = max_bytes;
+    while !raw.is_char_boundary(end) && end > 0 {
+        end -= 1;
+    }
+    Ok(format!("{}\n\n... (contenido truncado)", &raw[..end]))
+}
+
+#[tauri::command]
 fn skills_install(
     source: String,
     target_root: Option<String>,
@@ -896,6 +919,7 @@ pub fn run() {
             terminal_exec_command,
             skills_list_installed,
             skills_preview_source,
+            skills_read_doc,
             skills_install
         ])
         .run(tauri::generate_context!())

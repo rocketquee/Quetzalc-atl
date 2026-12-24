@@ -25,6 +25,7 @@ import {
   setApiBaseUrl,
   type HealthResponse,
 } from '../../lib/api.ts';
+import { QuetzalcoatlLogo } from '../brand/BrandMarks.tsx';
 import { isTauriRuntime } from '../../lib/keychain.ts';
 import {
   cancelDesktopOAuth,
@@ -315,13 +316,11 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--surface-subtle)] p-6">
+    <div className="qtz-atmosphere flex min-h-screen flex-col items-center justify-center p-6">
       <div className="w-full max-w-[420px] space-y-5">
         <div className="flex flex-col items-center text-center">
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-base font-bold text-white">
-            Q
-          </div>
-          <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+          <QuetzalcoatlLogo className="mb-3 h-16 w-16 shadow-[0_14px_32px_-12px_rgba(13,148,136,0.4)]" variant="light" />
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
             Quetzalcóatl
           </h1>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
@@ -329,7 +328,7 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
           </p>
         </div>
 
-        <div className="space-y-4 rounded-2xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-6">
+        <div className="qtz-glass-card space-y-4 rounded-2xl p-6">
           {waitingProvider ? (
             <div className="space-y-4 py-3 text-center">
               <Loader2 className="mx-auto h-7 w-7 animate-spin text-[var(--accent-primary)]" />

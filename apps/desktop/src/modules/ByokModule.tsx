@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  KeyRound,
+  Loader2,
   Lock,
   PlugZap,
   Plus,
+  Search,
   ShieldAlert,
+  Star,
   Trash2,
   X,
   XCircle,
@@ -13,430 +17,1064 @@ import type {
   AIProvider,
   ByokScope,
   ByokStorageMode,
-  EffectiveKeySource,
-  KeyValidationResult,
   MaskedProviderKey,
   WorkspaceModelsResponse,
   WorkspaceRole,
 } from '@quetzalcoatl/contracts';
-import { api, type ProviderInfo } from '../lib/api.ts';
+import { api, type HealthResponse } from '../lib/api.ts';
 import { keychainDelete, keychainGet, keychainSet } from '../lib/keychain.ts';
+import {
+  EXTENDED_PROVIDERS_CATALOG,
+  probeExternalProvider,
+  type CustomAuthType,
+  type CustomProviderConfig,
+  type ExtendedProviderItem,
+  type ProviderCategory,
+  type ProviderProbeResult,
+  type ProviderWorkspacePrefs,
+} from '../lib/providers-catalog.ts';
+import { ProviderMark } from '../components/brand/BrandMarks.tsx';
 
 interface Props {
   workspaceId: string;
   token: string;
   role: WorkspaceRole;
-  providers: ProviderInfo[];
   keys: MaskedProviderKey[];
   modelCatalog: WorkspaceModelsResponse | null;
+  health: HealthResponse | null;
+  providerPrefs: ProviderWorkspacePrefs;
+  customProviders: CustomProviderConfig[];
+  onToggleProvider: (id: string) => void;
+  onToggleFavorite: (id: string) => void;
+  onUpdateDefaultModel: (id: string, model: string) => void;
+  onAddCustomProvider: (config: CustomProviderConfig) => void;
+  onDeleteCustomProvider: (id: string) => void;
   onKeysChange: (keys: MaskedProviderKey[]) => void;
   onModelsRefresh: () => Promise<void>;
 }
 
-const PROVIDER_SHORT_LABELS: Record<AIProvider, string> = {
-  openai: 'OpenAI',
-  gemini: 'Google',
-  anthropic: 'Anthropic',
-  groq: 'Groq',
-  openrouter: 'OpenRouter',
-};
+const CATEGORY_TABS: Array<{ id: 'all' | ProviderCategory | 'custom'; label: string }> = [
+  { id: 'all', label: 'Todos' },
+  { id: 'cloud_llm', label: 'LLMs Cloud' },
+  { id: 'local_llm', label: 'Modelos Locales' },
+  { id: 'infra', label: 'Infraestructura & DevTools' },
+  { id: 'custom', label: 'Personalizados' },
+];
 
-const SOURCE_LABELS: Record<EffectiveKeySource, string> = {
-  local_keychain: 'local_keychain',
-  personal_vault: 'personal_vault',
-  workspace_vault: 'workspace_vault',
-  none: 'none',
+const CATEGORY_BADGE: Record<ProviderCategory, string> = {
+  cloud_llm: 'LLM Cloud',
+  local_llm: 'Local',
+  infra: 'Infra',
 };
 
 export function ByokModule({
   workspaceId,
   token,
   role,
-  providers,
   keys,
   modelCatalog,
+  health,
+  providerPrefs,
+  customProviders,
+  onToggleProvider,
+  onToggleFavorite,
+  onUpdateDefaultModel,
+  onAddCustomProvider,
+  onDeleteCustomProvider,
   onKeysChange,
   onModelsRefresh,
 }: Props) {
-  const [showAdd, setShowAdd] = useState(false);
-  const [provider, setProvider] = useState<AIProvider>('openrouter');
-  const [scope, setScope] = useState<ByokScope>('personal');
-  const [storageMode, setStorageMode] = useState<ByokStorageMode>('server_vault');
-  const [label, setLabel] = useState('');
-  const [apiKey, setApiKey] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [testingKey, setTestingKey] = useState<string | null>(null);
-  const [testResults, setTestResults] = useState<Record<string, KeyValidationResult>>({});
-
   const canManageWorkspace = role === 'owner' || role === 'admin';
 
-  async function handleSave(e: React.FormEvent) {
+  const [categoryFilter, setCategoryFilter] = useState<
+    'all' | ProviderCategory | 'custom'
+  >('all');
+  const [search, setSearch] = useState('');
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [probeResults, setProbeResults] = useState<
+    Record<string, ProviderProbeResult>
+  >({});
+  const [localHintMap, setLocalHintMap] = useState<Record<string, string>>({});
+  const [globalError, setGlobalError] = useState<string | null>(null);
+
+  // Configure / edit secret modal
+  const [configTarget, setConfigTarget] = useState<{
+    id: string;
+    name: string;
+    backendByokId?: AIProvider;
+    isCustom?: boolean;
+  } | null>(null);
+  const [scope, setScope] = useState<ByokScope>('personal');
+  const [storageMode, setStorageMode] = useState<ByokStorageMode>('server_vault');
+  const [secretLabel, setSecretLabel] = useState('');
+  const [secretValue, setSecretValue] = useState('');
+  const [savingSecret, setSavingSecret] = useState(false);
+
+  // Custom provider modal
+  const [showCustomModal, setShowCustomModal] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customBaseUrl, setCustomBaseUrl] = useState('');
+  const [customAuthType, setCustomAuthType] = useState<CustomAuthType>('bearer');
+  const [customHeaderName, setCustomHeaderName] = useState('');
+  const [customDefaultModel, setCustomDefaultModel] = useState('');
+  const [customSecret, setCustomSecret] = useState('');
+
+  const visibleBuiltIn = useMemo(() => {
+    if (categoryFilter === 'custom') return [];
+    const needle = search.trim().toLowerCase();
+    return EXTENDED_PROVIDERS_CATALOG.filter((item) => {
+      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      if (!needle) return true;
+      return (
+        item.name.toLowerCase().includes(needle) ||
+        item.description.toLowerCase().includes(needle)
+      );
+    });
+  }, [categoryFilter, search]);
+
+  const visibleCustom = useMemo(() => {
+    if (categoryFilter !== 'all' && categoryFilter !== 'custom') return [];
+    const needle = search.trim().toLowerCase();
+    return customProviders.filter((c) => {
+      if (!needle) return true;
+      return (
+        c.name.toLowerCase().includes(needle) ||
+        c.baseUrl.toLowerCase().includes(needle)
+      );
+    });
+  }, [categoryFilter, search, customProviders]);
+
+  function openKeyConfig(target: {
+    id: string;
+    name: string;
+    backendByokId?: AIProvider;
+    isCustom?: boolean;
+  }) {
+    setConfigTarget(target);
+    setGlobalError(null);
+    setSecretLabel(`${target.name} Principal`);
+    setSecretValue('');
+    setStorageMode(target.backendByokId ? 'server_vault' : 'local_keychain');
+    setScope('personal');
+  }
+
+  async function handleSaveSecret(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
-    if (!label.trim() || apiKey.trim().length < 8) {
-      setError('Ingresa una etiqueta y una API key válida.');
+    if (!configTarget) return;
+    const clean = secretValue.trim();
+    if (clean.length < 6) {
+      setGlobalError('Ingresa una credencial válida (mínimo 6 caracteres).');
       return;
     }
 
-    setSaving(true);
+    setSavingSecret(true);
+    setGlobalError(null);
     try {
-      const cleanKey = apiKey.trim();
-      if (storageMode === 'local_keychain') {
-        await keychainSet(`byok:${provider}`, cleanKey);
-        const { key } = await api.createKey(workspaceId, token, {
-          provider,
-          scope: 'personal',
-          storageMode: 'local_keychain',
-          label: label.trim(),
-          last4Hint: cleanKey.slice(-4),
-        });
-        onKeysChange([...keys, key]);
+      if (configTarget.backendByokId) {
+        if (storageMode === 'local_keychain') {
+          await keychainSet(`byok:${configTarget.backendByokId}`, clean);
+          const { key } = await api.createKey(workspaceId, token, {
+            provider: configTarget.backendByokId,
+            scope: 'personal',
+            storageMode: 'local_keychain',
+            label: secretLabel.trim() || configTarget.name,
+            last4Hint: clean.slice(-4),
+          });
+          onKeysChange([...keys, key]);
+        } else {
+          const { key } = await api.createKey(workspaceId, token, {
+            provider: configTarget.backendByokId,
+            scope,
+            storageMode: 'server_vault',
+            label: secretLabel.trim() || configTarget.name,
+            apiKey: clean,
+          });
+          onKeysChange([...keys, key]);
+        }
+        await onModelsRefresh();
       } else {
-        const { key } = await api.createKey(workspaceId, token, {
-          provider,
-          scope,
-          storageMode: 'server_vault',
-          label: label.trim(),
-          apiKey: cleanKey,
-        });
-        onKeysChange([...keys, key]);
+        await keychainSet(`byok:ext:${configTarget.id}`, clean);
+        setLocalHintMap((prev) => ({
+          ...prev,
+          [configTarget.id]: `...${clean.slice(-4)}`,
+        }));
       }
-      setLabel('');
-      setApiKey('');
-      setShowAdd(false);
+      setConfigTarget(null);
+      setSecretValue('');
+    } catch (err) {
+      setGlobalError(
+        err instanceof Error ? err.message : 'No se pudo guardar la llave.',
+      );
+    } finally {
+      setSavingSecret(false);
+    }
+  }
+
+  async function handleDeleteVaultKey(k: MaskedProviderKey) {
+    try {
+      await api.deleteKey(workspaceId, k.id, token);
+      if (k.storageMode === 'local_keychain') {
+        await keychainDelete(`byok:${k.provider}`);
+      }
+      onKeysChange(keys.filter((item) => item.id !== k.id));
       await onModelsRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error guardando llave');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleDelete(k: MaskedProviderKey) {
-    await api.deleteKey(workspaceId, k.id, token);
-    if (k.storageMode === 'local_keychain') {
-      await keychainDelete(`byok:${k.provider}`);
-    }
-    onKeysChange(keys.filter((item) => item.id !== k.id));
-    await onModelsRefresh();
-  }
-
-  async function handleTestProvider(p: AIProvider, keyId?: string) {
-    const busyId = keyId ?? p;
-    setTestingKey(busyId);
-    setError(null);
-    try {
-      const localKey = await keychainGet(`byok:${p}`);
-      const res = await api.testProviderKey(
-        workspaceId,
-        token,
-        { provider: p, keyId },
-        localKey,
+      setGlobalError(
+        err instanceof Error ? err.message : 'No se pudo eliminar la llave.',
       );
-      setTestResults((prev) => ({ ...prev, [p]: res.validation }));
-      if (keyId) {
-        setTestResults((prev) => ({ ...prev, [keyId]: res.validation }));
+    }
+  }
+
+  async function handleTestBuiltIn(item: ExtendedProviderItem) {
+    setTestingId(item.id);
+    setGlobalError(null);
+    const checkedAt = new Date().toISOString();
+
+    try {
+      if (item.id === 'render' || item.id === 'aiven') {
+        const started = performance.now();
+        const res = await api.health();
+        const latencyMs = Math.round(performance.now() - started);
+        const ok =
+          item.id === 'render'
+            ? res.status === 'ok'
+            : res.storeMode === 'postgres';
+        setProbeResults((prev) => ({
+          ...prev,
+          [item.id]: {
+            status: ok ? 'connected' : 'offline',
+            latencyMs,
+            label: ok ? `Conectado · ${latencyMs} ms` : 'Pendiente DB',
+            detail:
+              item.id === 'render'
+                ? `Control Plane activo (${res.queueEngine})`
+                : `Modo almacenamiento: ${res.storeMode}`,
+            checkedAt,
+          },
+        }));
+        return;
       }
+
+      if (item.id === 'github') {
+        setProbeResults((prev) => ({
+          ...prev,
+          [item.id]: {
+            status: health?.oauthProviders?.github ? 'connected' : 'no_key',
+            label: health?.oauthProviders?.github
+              ? 'OAuth activo'
+              : 'OAuth pendiente',
+            detail: health?.oauthProviders?.github
+              ? 'Integración GitHub disponible en /health.'
+              : 'Configura GITHUB_APP_ID / OAuth en Render.',
+            checkedAt,
+          },
+        }));
+        return;
+      }
+
+      if (item.backendByokId) {
+        const localSecret = await keychainGet(`byok:${item.backendByokId}`);
+        const res = await api.testProviderKey(
+          workspaceId,
+          token,
+          { provider: item.backendByokId },
+          localSecret,
+        );
+        const v = res.validation;
+        setProbeResults((prev) => ({
+          ...prev,
+          [item.id]: {
+            status: v.valid
+              ? 'connected'
+              : v.statusLabel?.includes('401')
+                ? 'auth_error'
+                : 'offline',
+            latencyMs: v.latencyMs,
+            label: v.valid
+              ? `Conectado${v.latencyMs !== undefined ? ` · ${v.latencyMs} ms` : ''}`
+              : (v.statusLabel ?? 'Error de auth'),
+            detail: v.reason ?? 'Verificación completada en el Control Plane.',
+            checkedAt: v.checkedAt,
+          },
+        }));
+        return;
+      }
+
+      const extSecret = item.requiresSecret
+        ? await keychainGet(`byok:ext:${item.id}`)
+        : null;
+      const result = await probeExternalProvider({
+        baseUrl: item.defaultBaseUrl,
+        probePath: item.probePath,
+        authType:
+          item.authStyle === 'x-api-key'
+            ? 'x-api-key'
+            : item.authStyle === 'none'
+              ? 'none'
+              : 'bearer',
+        credential: extSecret,
+        requiresSecret: item.requiresSecret,
+      });
+      setProbeResults((prev) => ({ ...prev, [item.id]: result }));
     } catch (err) {
-      setTestResults((prev) => ({
+      setProbeResults((prev) => ({
         ...prev,
-        [busyId]: {
-          valid: false,
-          provider: p,
-          checkedAt: new Date().toISOString(),
-          statusLabel: 'Error',
-          reason: err instanceof Error ? err.message : 'No se pudo probar conexión',
-        },
-        [p]: {
-          valid: false,
-          provider: p,
-          checkedAt: new Date().toISOString(),
-          statusLabel: 'Error',
-          reason: err instanceof Error ? err.message : 'No se pudo probar conexión',
+        [item.id]: {
+          status: 'offline',
+          label: 'Sin conexión',
+          detail:
+            err instanceof Error ? err.message : 'Error probando conexión.',
+          checkedAt,
         },
       }));
     } finally {
-      setTestingKey(null);
+      setTestingId(null);
     }
   }
 
+  async function handleTestCustom(config: CustomProviderConfig) {
+    setTestingId(config.id);
+    try {
+      const secret =
+        config.authType === 'none'
+          ? null
+          : await keychainGet(`byok:ext:${config.id}`);
+      const result = await probeExternalProvider({
+        baseUrl: config.baseUrl,
+        probePath: '/models',
+        authType: config.authType,
+        customHeaderName: config.customHeaderName,
+        credential: secret,
+        requiresSecret: config.authType !== 'none',
+      });
+      setProbeResults((prev) => ({ ...prev, [config.id]: result }));
+    } finally {
+      setTestingId(null);
+    }
+  }
+
+  async function handleCreateCustom(e: React.FormEvent) {
+    e.preventDefault();
+    if (!customName.trim() || !customBaseUrl.trim()) return;
+    const id = `custom-${Date.now()}`;
+    let maskedHint: string | undefined;
+    if (customSecret.trim()) {
+      await keychainSet(`byok:ext:${id}`, customSecret.trim());
+      maskedHint = `...${customSecret.trim().slice(-4)}`;
+    }
+    const created: CustomProviderConfig = {
+      id,
+      name: customName.trim(),
+      baseUrl: customBaseUrl.trim().replace(/\/+$/, ''),
+      authType: customAuthType,
+      customHeaderName: customHeaderName.trim() || undefined,
+      defaultModel: customDefaultModel.trim() || 'custom-model',
+      category: 'cloud_llm',
+      maskedHint,
+      enabled: true,
+    };
+    onAddCustomProvider(created);
+    setCustomName('');
+    setCustomBaseUrl('');
+    setCustomHeaderName('');
+    setCustomDefaultModel('');
+    setCustomSecret('');
+    setShowCustomModal(false);
+  }
+
+  function renderStatusBadge(
+    enabled: boolean,
+    hasSecret: boolean,
+    requiresSecret: boolean,
+    probe?: ProviderProbeResult,
+  ) {
+    if (!enabled) {
+      return {
+        label: 'Desactivado',
+        classes: 'border-[#DCE4E2] bg-[#F4F7F6] text-[#647980]',
+      };
+    }
+    if (probe) {
+      if (probe.status === 'connected') {
+        return {
+          label: probe.label,
+          classes: 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]',
+        };
+      }
+      if (probe.status === 'auth_error') {
+        return {
+          label: 'Error de auth',
+          classes: 'border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]',
+        };
+      }
+      if (probe.status === 'no_key') {
+        return {
+          label: 'Sin llave',
+          classes: 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]',
+        };
+      }
+      return {
+        label: probe.label,
+        classes: 'border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]',
+      };
+    }
+    if (requiresSecret && !hasSecret) {
+      return {
+        label: 'Sin llave',
+        classes: 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]',
+      };
+    }
+    if (hasSecret) {
+      return {
+        label: 'Llave lista',
+        classes: 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]',
+      };
+    }
+    return {
+      label: 'Listo para probar',
+      classes: 'border-[#A5F3FC] bg-[#ECFEFF] text-[#0E7490]',
+    };
+  }
+
   return (
-    <div className="h-full overflow-y-auto px-6 py-5">
-      <div className="mx-auto max-w-4xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="qtz-enter h-full overflow-y-auto px-6 py-6">
+      <div className="mx-auto max-w-[1440px] space-y-6">
+        {/* Header */}
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-lg font-semibold text-[var(--text-primary)]">
-              API Keys (BYOK)
+            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
+              Proveedores y API Keys (BYOK)
             </h1>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Alcance <strong>Personal</strong> o <strong>Workspace</strong> (solo <code className="font-mono">owner/admin</code>) · bóveda <code className="font-mono">AES-256-GCM</code> u OS Keychain.
+            <p className="mt-1 text-[13px] text-[#43565C]">
+              Catálogo unificado de LLMs en la nube, modelos locales e infraestructura. Tus llaves se cifran con <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0F766E]">AES-256-GCM</code> o se quedan en el OS Keychain.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setShowAdd((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--button-primary-bg)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--button-primary-hover)]"
+            onClick={() => setShowCustomModal(true)}
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0D9488] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] transition-colors hover:bg-[#0F766E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488]"
           >
-            {showAdd ? (
-              <>
-                <X className="h-3.5 w-3.5" />
-                Cerrar
-              </>
-            ) : (
-              <>
-                <Plus className="h-3.5 w-3.5" />
-                Conectar llave
-              </>
-            )}
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Agregar proveedor personalizado
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
-          <span>
-            <strong className="text-[var(--text-primary)]">Precedencia activa:</strong>{' '}
-            <code className="font-mono">local_keychain</code> →{' '}
-            <code className="font-mono">personal_vault</code> →{' '}
-            <code className="font-mono">workspace_vault</code> →{' '}
-            <code className="font-mono">none</code>
-          </span>
-          <span className="inline-flex items-center gap-1 text-[var(--status-warn-text)]">
-            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[var(--status-warn)]" />
-            Login ≠ API Keys
+        {/* Precedence strip */}
+        <div className="qtz-glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-[12px] text-[#43565C]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-[#0F1C20]">Precedencia activa:</span>
+            <code className="rounded-md bg-[#F0FDFA] px-2 py-0.5 font-mono text-[11px] text-[#0F766E]">
+              local_keychain
+            </code>
+            <span>→</span>
+            <code className="rounded-md bg-[#ECFEFF] px-2 py-0.5 font-mono text-[11px] text-[#0E7490]">
+              personal_vault
+            </code>
+            <span>→</span>
+            <code className="rounded-md bg-[#FFFBEB] px-2 py-0.5 font-mono text-[11px] text-[#92400E]">
+              workspace_vault
+            </code>
+          </div>
+          <span className="inline-flex items-center gap-1.5 font-medium text-[#92400E]">
+            <ShieldAlert className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
+            Tu login OAuth es independiente de tus API keys
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {providers.map((p) => {
-            const avail = modelCatalog?.providers.find((x) => x.provider === p.id);
-            const activeSource: EffectiveKeySource = avail?.activeSource ?? 'none';
-            const linked = keys.filter((k) => k.provider === p.id);
-            const result = testResults[p.id];
-            const isTesting = testingKey === p.id;
+        {globalError && (
+          <div className="rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-2.5 text-[12.5px] text-[#BE123C]">
+            {globalError}
+          </div>
+        )}
+
+        {/* Filter bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#DCE4E2] bg-white/75 p-1 backdrop-blur-sm">
+            {CATEGORY_TABS.map((tab) => {
+              const active = categoryFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCategoryFilter(tab.id)}
+                  className={`rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors ${
+                    active
+                      ? 'bg-[#0B1215] text-white'
+                      : 'text-[#43565C] hover:text-[#0F1C20]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex min-w-[240px] items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white/80 px-3 py-2 focus-within:border-[#0D9488]">
+            <Search className="h-4 w-4 shrink-0 text-[#647980]" aria-hidden="true" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar proveedor o servicio..."
+              className="w-full bg-transparent text-[13px] text-[#0F1C20] placeholder-[#647980] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Built-in & Custom Grid */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {visibleBuiltIn.map((item) => {
+            const enabled = providerPrefs.enabled[item.id] ?? false;
+            const pinned = providerPrefs.favorites.includes(item.id);
+            const selectedModel =
+              providerPrefs.defaultModel[item.id] ?? item.models[0] ?? '';
+            const avail = item.backendByokId
+              ? modelCatalog?.providers.find((x) => x.provider === item.backendByokId)
+              : undefined;
+            const hasBackendSecret =
+              avail !== undefined && avail.activeSource !== 'none';
+            const hasLocalExt = Boolean(localHintMap[item.id]);
+            const hasSecret =
+              hasBackendSecret ||
+              hasLocalExt ||
+              (item.id === 'render' && health?.status === 'ok') ||
+              (item.id === 'aiven' && health?.storeMode === 'postgres');
+            const probe = probeResults[item.id];
+            const status = renderStatusBadge(
+              enabled,
+              hasSecret,
+              item.requiresSecret,
+              probe,
+            );
+            const isTesting = testingId === item.id;
+
             return (
-              <div
-                key={p.id}
-                className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3.5"
+              <article
+                key={item.id}
+                className={`qtz-glass-card qtz-glass-card-interactive flex flex-col justify-between gap-4 rounded-2xl p-5 ${
+                  enabled ? '' : 'opacity-80'
+                }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    {PROVIDER_SHORT_LABELS[p.id]}
-                  </span>
-                  <span
-                    className={`h-2 w-2 shrink-0 rounded-full ${
-                      activeSource !== 'none'
-                        ? 'bg-[var(--status-pass)]'
-                        : 'bg-[var(--border-muted)]'
-                    }`}
-                  />
-                </div>
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <ProviderMark provider={item.brandId} className="h-10 w-10 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h2 className="truncate font-display text-[15px] font-semibold text-[#0F1C20]">
+                            {item.name}
+                          </h2>
+                          <span className="shrink-0 rounded-md bg-[#EBF1EF] px-1.5 py-0.5 text-[10px] font-medium text-[#43565C]">
+                            {CATEGORY_BADGE[item.category]}
+                          </span>
+                        </div>
+                        <div className="truncate font-mono text-[10.5px] text-[#647980]">
+                          {item.defaultBaseUrl.replace(/^https?:\/\//, '')}
+                        </div>
+                      </div>
+                    </div>
 
-                <div className="space-y-1 text-[10px] text-[var(--text-secondary)]">
-                  <div className="flex items-center justify-between gap-1">
-                    <span>Origen:</span>
-                    <code className="rounded border border-[var(--border-default)] bg-[var(--surface-subtle)] px-1 py-0.5 font-mono text-[9.5px] text-[var(--text-primary)]">
-                      {SOURCE_LABELS[activeSource]}
-                    </code>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {avail?.hasLocalKeychain && (
-                      <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[9.5px] text-[var(--accent-primary)]">
-                        Keychain
-                      </span>
-                    )}
-                    {avail?.hasPersonalKey && (
-                      <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[9.5px] text-[var(--text-primary)]">
-                        Personal
-                      </span>
-                    )}
-                    {avail?.hasWorkspaceKey && (
-                      <span className="rounded bg-[var(--status-pass-bg)] px-1.5 py-0.5 text-[9.5px] text-[var(--status-pass)]">
-                        Workspace
-                      </span>
-                    )}
-                    {activeSource === 'none' && <span>Sin configurar</span>}
-                  </div>
-                </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onToggleFavorite(item.id)}
+                        title={pinned ? 'Quitar de Overview' : 'Fijar en Overview'}
+                        aria-label={pinned ? 'Quitar de Overview' : 'Fijar en Overview'}
+                        className={`rounded-lg p-1.5 transition-colors ${
+                          pinned
+                            ? 'text-[#D97706] hover:bg-[#FFFBEB]'
+                            : 'text-[#647980] hover:bg-[#EBF1EF]'
+                        }`}
+                      >
+                        <Star
+                          className="h-4 w-4"
+                          fill={pinned ? '#F59E0B' : 'none'}
+                          aria-hidden="true"
+                        />
+                      </button>
 
-                {result && (
-                  <div
-                    className={`flex items-center gap-1 rounded border px-2 py-1 text-[10px] ${
-                      result.valid
-                        ? 'border-[var(--status-pass-border)] bg-[var(--status-pass-bg)] text-[var(--status-pass)]'
-                        : 'border-[var(--status-fail-border)] bg-[var(--status-fail-bg)] text-[var(--status-fail)]'
-                    }`}
-                  >
-                    {result.valid ? (
-                      <CheckCircle2 className="h-3 w-3 shrink-0" />
-                    ) : (
-                      <XCircle className="h-3 w-3 shrink-0" />
-                    )}
-                    <span className="truncate font-medium">
-                      {result.statusLabel ?? (result.valid ? 'OK' : 'Error')}
-                      {result.latencyMs !== undefined ? ` · ${result.latencyMs}ms` : ''}
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={enabled}
+                        aria-label={`Activar ${item.name}`}
+                        onClick={() => onToggleProvider(item.id)}
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                          enabled ? 'bg-[#0D9488]' : 'bg-[#C2CECB]'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                            enabled ? 'translate-x-4.5' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-[12.5px] leading-relaxed text-[#43565C]">
+                    {item.description}
+                  </p>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium tabular-nums ${status.classes}`}
+                    >
+                      {probe?.status === 'connected' ? (
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      ) : probe?.status === 'auth_error' ? (
+                        <XCircle className="h-3 w-3" aria-hidden="true" />
+                      ) : null}
+                      {status.label}
                     </span>
+                    {avail && avail.activeSource !== 'none' && (
+                      <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[10px] text-[#43565C]">
+                        {avail.activeSource}
+                      </code>
+                    )}
+                    {localHintMap[item.id] && (
+                      <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[10px] text-[#43565C]">
+                        {localHintMap[item.id]}
+                      </code>
+                    )}
                   </div>
-                )}
 
-                <div className="flex items-center gap-1.5">
+                  {enabled && item.models.length > 0 && (
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-[#43565C]">
+                        Modelo predeterminado
+                      </label>
+                      <select
+                        value={selectedModel}
+                        onChange={(e) => onUpdateDefaultModel(item.id, e.target.value)}
+                        className="w-full rounded-lg border border-[#DCE4E2] bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-[#0F1C20] focus:border-[#0D9488] focus:outline-none"
+                      >
+                        {item.models.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {probe?.detail && (
+                    <p className="text-[11px] text-[#647980]">{probe.detail}</p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 border-t border-[#DCE4E2]/80 pt-3">
                   <button
                     type="button"
                     disabled={isTesting}
-                    onClick={() => void handleTestProvider(p.id)}
-                    className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2 py-1 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:opacity-50"
+                    onClick={() => void handleTestBuiltIn(item)}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DCE4E2] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#0F1C20] transition-colors hover:border-[#0D9488] hover:text-[#0F766E] disabled:opacity-50"
                   >
-                    <PlugZap className="h-3 w-3" />
-                    {isTesting ? 'Probando…' : 'Probar conexión'}
+                    {isTesting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {isTesting ? 'Probando...' : 'Probar conexión'}
+                  </button>
+                  {item.requiresSecret && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openKeyConfig({
+                          id: item.id,
+                          name: item.name,
+                          backendByokId: item.backendByokId,
+                        })
+                      }
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0B1215] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#0D9488]"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                      {hasSecret ? 'Editar' : 'Configurar'}
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+
+          {visibleCustom.map((cfg) => {
+            const probe = probeResults[cfg.id];
+            const status = renderStatusBadge(
+              cfg.enabled,
+              Boolean(cfg.maskedHint || localHintMap[cfg.id]),
+              cfg.authType !== 'none',
+              probe,
+            );
+            const isTesting = testingId === cfg.id;
+
+            return (
+              <article
+                key={cfg.id}
+                className="qtz-glass-card qtz-glass-card-interactive flex flex-col justify-between gap-4 rounded-2xl p-5"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <ProviderMark provider="custom" className="h-10 w-10 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h2 className="truncate font-display text-[15px] font-semibold text-[#0F1C20]">
+                            {cfg.name}
+                          </h2>
+                          <span className="rounded-md bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-medium text-[#92400E]">
+                            Custom
+                          </span>
+                        </div>
+                        <div className="truncate font-mono text-[10.5px] text-[#647980]">
+                          {cfg.baseUrl}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteCustomProvider(cfg.id)}
+                      title="Eliminar proveedor personalizado"
+                      className="rounded-lg p-1.5 text-[#647980] hover:bg-[#FFF1F2] hover:text-[#BE123C]"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-medium tabular-nums ${status.classes}`}
+                    >
+                      {status.label}
+                    </span>
+                    <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[10px] text-[#43565C]">
+                      {cfg.defaultModel}
+                    </code>
+                  </div>
+                  {probe?.detail && (
+                    <p className="text-[11px] text-[#647980]">{probe.detail}</p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 border-t border-[#DCE4E2]/80 pt-3">
+                  <button
+                    type="button"
+                    disabled={isTesting}
+                    onClick={() => void handleTestCustom(cfg)}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DCE4E2] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+                  >
+                    {isTesting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    Probar conexión
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setProvider(p.id);
-                      setShowAdd(true);
-                    }}
-                    className="rounded border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-1 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
+                    onClick={() =>
+                      openKeyConfig({
+                        id: cfg.id,
+                        name: cfg.name,
+                        isCustom: true,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1215] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#0D9488]"
                   >
-                    {linked.length > 0 ? '+' : 'Vincular'}
+                    <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                    Llave
                   </button>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
 
-        {showAdd && (
-          <form
-            onSubmit={handleSave}
-            className="grid gap-2.5 rounded-xl border border-[var(--border-default)] bg-[var(--surface-subtle)] p-4 md:grid-cols-3"
-          >
-            <select
-              value={provider}
-              onChange={(e) => setProvider(e.target.value as AIProvider)}
-              className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1.5 text-xs"
-            >
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.displayName}
-                </option>
-              ))}
-            </select>
-            <select
-              value={storageMode}
-              onChange={(e) => {
-                const mode = e.target.value as ByokStorageMode;
-                setStorageMode(mode);
-                if (mode === 'local_keychain') setScope('personal');
-              }}
-              className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1.5 text-xs"
-            >
-              <option value="server_vault">Bóveda cifrada (AES-256-GCM)</option>
-              <option value="local_keychain">Solo local en OS Keychain</option>
-            </select>
-            <select
-              value={scope}
-              onChange={(e) => setScope(e.target.value as ByokScope)}
-              disabled={storageMode === 'local_keychain' || !canManageWorkspace}
-              className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1.5 text-xs disabled:opacity-60"
-            >
-              <option value="personal">Llave personal</option>
-              {canManageWorkspace && storageMode === 'server_vault' && (
-                <option value="workspace">Llave de workspace (compartida)</option>
-              )}
-            </select>
-            <input
-              type="text"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="Etiqueta (ej. OpenRouter Personal)"
-              className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1.5 text-xs"
-            />
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="API key (sk-...)"
-              autoComplete="off"
-              className="rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1.5 font-mono text-xs md:col-span-2"
-            />
-            <div className="flex flex-wrap items-center gap-3 md:col-span-3">
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--button-primary-bg)] px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                {saving ? 'Guardando…' : 'Guardar de forma segura'}
-              </button>
-              {!canManageWorkspace && (
-                <span className="text-[11px] text-[var(--text-secondary)]">
-                  Solo owner/admin pueden crear llaves de workspace.
-                </span>
-              )}
-              {error && <span className="text-xs text-[var(--status-fail)]">{error}</span>}
-            </div>
-          </form>
-        )}
-
-        <div className="divide-y divide-[var(--border-default)] overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)]">
+        {/* Saved Server Vault & Keychain Table */}
+        <section className="qtz-glass-card overflow-hidden rounded-2xl">
+          <div className="flex items-center justify-between border-b border-[#DCE4E2]/80 px-5 py-3.5">
+            <h2 className="font-display text-[14px] font-semibold text-[#0F1C20]">
+              Llaves registradas en la bóveda ({keys.length})
+            </h2>
+            <span className="text-[11px] text-[#647980]">
+              Los valores completos nunca se muestran ni se exportan
+            </span>
+          </div>
           {keys.length === 0 ? (
-            <div className="px-4 py-6 text-center text-xs text-[var(--text-secondary)]">
-              Sin llaves guardadas todavía. Selecciona un proveedor arriba para vincular tu primera API key.
+            <div className="px-5 py-6 text-center text-[12.5px] text-[#647980]">
+              Aún no hay llaves en la bóveda del workspace. Pulsa «Configurar» en cualquier proveedor LLM.
             </div>
           ) : (
-            keys.map((k) => {
-              const res = testResults[k.id];
-              return (
+            <div className="divide-y divide-[#DCE4E2]/70">
+              {keys.map((k) => (
                 <div
                   key={k.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[12px]"
                 >
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="font-semibold uppercase text-[var(--text-primary)]">
-                      {k.provider}
-                    </span>
-                    <span className="text-[var(--text-secondary)]">{k.label}</span>
-                    <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px]">
+                    <ProviderMark provider={k.provider} className="h-7 w-7" />
+                    <span className="font-semibold text-[#0F1C20]">{k.label}</span>
+                    <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[10.5px] text-[#0F1C20]">
                       {k.maskedPreview}
                     </code>
-                    {res && (
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                          res.valid
-                            ? 'bg-[var(--status-pass-bg)] text-[var(--status-pass)]'
-                            : 'bg-[var(--status-fail-bg)] text-[var(--status-fail)]'
-                        }`}
-                      >
-                        {res.statusLabel ?? (res.valid ? 'OK' : 'Error')}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-[10px] text-[var(--text-secondary)]">
-                      {k.storageMode === 'server_vault' ? 'Servidor KMS' : 'OS Keychain'} · {k.scope}
+                    <span className="rounded-full bg-[#F0FDFA] px-2 py-0.5 text-[10.5px] font-medium text-[#0F766E]">
+                      {k.storageMode === 'server_vault' ? 'Bóveda KMS' : 'OS Keychain'} · {k.scope}
                     </span>
-                    <button
-                      type="button"
-                      disabled={testingKey === k.id}
-                      onClick={() => void handleTestProvider(k.provider, k.id)}
-                      className="text-[11px] font-medium text-[var(--accent-primary)] hover:underline disabled:opacity-50"
-                    >
-                      Probar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(k)}
-                      className="inline-flex items-center gap-1 text-[11px] text-[var(--status-fail)] hover:underline"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      Eliminar
-                    </button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteVaultKey(k)}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11.5px] font-medium text-[#BE123C] hover:bg-[#FFF1F2]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Eliminar
+                  </button>
                 </div>
-              );
-            })
+              ))}
+            </div>
           )}
-        </div>
+        </section>
       </div>
+
+      {/* Configure Secret Modal */}
+      {configTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/50 p-6 backdrop-blur-[2px]"
+          onClick={() => setConfigTarget(null)}
+        >
+          <form
+            onSubmit={handleSaveSecret}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-[#DCE4E2] bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-[16px] font-semibold text-[#0F1C20]">
+                Configurar {configTarget.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setConfigTarget(null)}
+                className="rounded-lg p-1 text-[#647980] hover:bg-[#F4F7F6]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {configTarget.backendByokId ? (
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-[#43565C]">
+                    Almacenamiento
+                  </label>
+                  <select
+                    value={storageMode}
+                    onChange={(e) => {
+                      const next = e.target.value as ByokStorageMode;
+                      setStorageMode(next);
+                      if (next === 'local_keychain') setScope('personal');
+                    }}
+                    className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-2.5 py-2 text-[12px]"
+                  >
+                    <option value="server_vault">Bóveda KMS (servidor)</option>
+                    <option value="local_keychain">Solo OS Keychain</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-[#43565C]">
+                    Alcance
+                  </label>
+                  <select
+                    value={scope}
+                    onChange={(e) => setScope(e.target.value as ByokScope)}
+                    disabled={storageMode === 'local_keychain' || !canManageWorkspace}
+                    className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-2.5 py-2 text-[12px] disabled:opacity-60"
+                  >
+                    <option value="personal">Personal</option>
+                    {canManageWorkspace && storageMode === 'server_vault' && (
+                      <option value="workspace">Workspace (equipo)</option>
+                    )}
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3 py-2 text-[11.5px] text-[#0F766E]">
+                Se guardará únicamente en el <strong>OS Keychain</strong> local (nunca en texto plano ni en el servidor).
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-[#43565C]">
+                Etiqueta
+              </label>
+              <input
+                type="text"
+                value={secretLabel}
+                onChange={(e) => setSecretLabel(e.target.value)}
+                className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 text-[12.5px] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-[#43565C]">
+                API Key / Token
+              </label>
+              <input
+                type="password"
+                value={secretValue}
+                onChange={(e) => setSecretValue(e.target.value)}
+                placeholder="Pega tu llave aquí"
+                autoComplete="off"
+                className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[12px] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfigTarget(null)}
+                className="rounded-xl border border-[#DCE4E2] bg-white px-4 py-2 text-[12px] font-medium text-[#0F1C20]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingSecret}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+              >
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                {savingSecret ? 'Guardando...' : 'Guardar seguro'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Add Custom Provider Modal */}
+      {showCustomModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/50 p-6 backdrop-blur-[2px]"
+          onClick={() => setShowCustomModal(false)}
+        >
+          <form
+            onSubmit={handleCreateCustom}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg space-y-4 rounded-2xl border border-[#DCE4E2] bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-[16px] font-semibold text-[#0F1C20]">
+                Agregar proveedor personalizado
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCustomModal(false)}
+                className="rounded-lg p-1 text-[#647980] hover:bg-[#F4F7F6]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="text-[12px] text-[#43565C]">
+              Compatible con cualquier API OpenAI-compatible o endpoint REST personalizado.
+            </p>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-[#43565C]">Nombre</label>
+                <input
+                  required
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  placeholder="Ej. Together AI / vLLM"
+                  className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 text-[12.5px] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-[#43565C]">
+                  Modelo por defecto
+                </label>
+                <input
+                  value={customDefaultModel}
+                  onChange={(e) => setCustomDefaultModel(e.target.value)}
+                  placeholder="meta-llama/Llama-3.3-70B"
+                  className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[11.5px] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-[#43565C]">Base URL</label>
+              <input
+                required
+                value={customBaseUrl}
+                onChange={(e) => setCustomBaseUrl(e.target.value)}
+                placeholder="https://api.tu-proveedor.com/v1"
+                className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[12px] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-[#43565C]">
+                  Tipo de autenticación
+                </label>
+                <select
+                  value={customAuthType}
+                  onChange={(e) => setCustomAuthType(e.target.value as CustomAuthType)}
+                  className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-2.5 py-2 text-[12px]"
+                >
+                  <option value="bearer">Bearer Token</option>
+                  <option value="x-api-key">Header x-api-key</option>
+                  <option value="custom_header">Header personalizado</option>
+                  <option value="none">Sin autenticación</option>
+                </select>
+              </div>
+              {customAuthType === 'custom_header' && (
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-[#43565C]">
+                    Nombre del Header
+                  </label>
+                  <input
+                    value={customHeaderName}
+                    onChange={(e) => setCustomHeaderName(e.target.value)}
+                    placeholder="X-Custom-Auth"
+                    className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[12px]"
+                  />
+                </div>
+              )}
+            </div>
+
+            {customAuthType !== 'none' && (
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-[#43565C]">
+                  API Key (opcional, guardada en OS Keychain)
+                </label>
+                <input
+                  type="password"
+                  value={customSecret}
+                  onChange={(e) => setCustomSecret(e.target.value)}
+                  autoComplete="off"
+                  className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[12px]"
+                />
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowCustomModal(false)}
+                className="rounded-xl border border-[#DCE4E2] bg-white px-4 py-2 text-[12px] font-medium text-[#0F1C20]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#0D9488] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E]"
+              >
+                Registrar proveedor
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

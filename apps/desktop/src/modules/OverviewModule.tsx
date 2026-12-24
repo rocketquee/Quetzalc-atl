@@ -26,9 +26,10 @@ import type {
 import type { HealthResponse } from '../lib/api.ts';
 import type { ExecutionRun } from '../lib/executions.ts';
 import {
-  ProviderMark,
-  type BrandProviderId,
-} from '../components/brand/BrandMarks.tsx';
+  EXTENDED_PROVIDERS_CATALOG,
+  type ProviderWorkspacePrefs,
+} from '../lib/providers-catalog.ts';
+import { ProviderMark } from '../components/brand/BrandMarks.tsx';
 
 export type BackendHealthState = 'checking' | 'live' | 'sleeping' | 'error';
 
@@ -40,6 +41,8 @@ interface OverviewModuleProps {
   health: HealthResponse | null;
   healthState: BackendHealthState;
   healthLatencyMs: number | null;
+  providerPrefs: ProviderWorkspacePrefs;
+  onToggleProvider: (id: string) => void;
   onRefreshHealth: () => Promise<void>;
   onNavigate: (
     nav:
@@ -54,18 +57,6 @@ interface OverviewModuleProps {
   onOpenTerminalDock: () => void;
 }
 
-type StackStatus = 'Active' | 'Expiring' | 'Pending' | 'Offline';
-
-interface StackRow {
-  id: BrandProviderId;
-  name: string;
-  subtitle: string;
-  status: StackStatus;
-  detail: string;
-  primaryActionLabel: string;
-  onPrimaryAction: () => void;
-}
-
 const DEMO_USAGE_SERIES = [
   { label: 'Lun', apiCalls: 42, localRuns: 14 },
   { label: 'Mar', apiCalls: 58, localRuns: 19 },
@@ -76,33 +67,35 @@ const DEMO_USAGE_SERIES = [
   { label: 'Dom', apiCalls: 36, localRuns: 16 },
 ];
 
-const STATUS_STYLES: Record<
-  StackStatus,
+type PillStatus = 'Active' | 'Pending' | 'Warning' | 'Offline';
+
+const STATUS_BADGE: Record<
+  PillStatus,
   { bg: string; text: string; dot: string; border: string }
 > = {
   Active: {
-    bg: 'bg-[#ECFDF3]',
-    text: 'text-[#15803D]',
-    dot: 'bg-[#15803D]',
-    border: 'border-[#BBF7D0]',
+    bg: 'bg-[#F0FDFA]',
+    text: 'text-[#0F766E]',
+    dot: 'bg-[#0D9488]',
+    border: 'border-[#99F6E4]',
   },
-  Expiring: {
+  Warning: {
     bg: 'bg-[#FFFBEB]',
-    text: 'text-[#B45309]',
-    dot: 'bg-[#B45309]',
+    text: 'text-[#92400E]',
+    dot: 'bg-[#F59E0B]',
     border: 'border-[#FDE68A]',
   },
   Pending: {
-    bg: 'bg-[#EEF0FF]',
-    text: 'text-[#4338CA]',
-    dot: 'bg-[#635BFF]',
-    border: 'border-[#C7D2FE]',
+    bg: 'bg-[#ECFEFF]',
+    text: 'text-[#0E7490]',
+    dot: 'bg-[#06B6D4]',
+    border: 'border-[#A5F3FC]',
   },
   Offline: {
-    bg: 'bg-[#FEF2F2]',
-    text: 'text-[#B91C1C]',
-    dot: 'bg-[#B91C1C]',
-    border: 'border-[#FECACA]',
+    bg: 'bg-[#FFF1F2]',
+    text: 'text-[#BE123C]',
+    dot: 'bg-[#E11D48]',
+    border: 'border-[#FECDD3]',
   },
 };
 
@@ -114,6 +107,8 @@ export function OverviewModule({
   health,
   healthState,
   healthLatencyMs,
+  providerPrefs,
+  onToggleProvider,
   onRefreshHealth,
   onNavigate,
   onOpenTerminalDock,
@@ -148,22 +143,15 @@ export function OverviewModule({
     const bucketMap = new Map(buckets.map((b) => [b.key, b]));
 
     for (const run of executions) {
-      const key = run.startedAt.slice(0, 10);
-      const bucket = bucketMap.get(key);
+      const bucket = bucketMap.get(run.startedAt.slice(0, 10));
       if (!bucket) continue;
-      if (run.kind === 'api') {
-        bucket.apiCalls += 1;
-      } else {
-        bucket.localRuns += 1;
-      }
+      if (run.kind === 'api') bucket.apiCalls += 1;
+      else bucket.localRuns += 1;
     }
 
     for (const cs of changesets) {
-      const key = cs.createdAt.slice(0, 10);
-      const bucket = bucketMap.get(key);
-      if (bucket) {
-        bucket.apiCalls += 1;
-      }
+      const bucket = bucketMap.get(cs.createdAt.slice(0, 10));
+      if (bucket) bucket.apiCalls += 1;
     }
 
     const totalProviderReqs =
@@ -192,318 +180,262 @@ export function OverviewModule({
     (metrics?.kpis.auditedChangesets ?? 0) +
     (metrics?.providerUsage.reduce((sum, p) => sum + p.requests, 0) ?? 0);
 
-  const successfulLocalRuns = executions.filter(
-    (r) => r.status === 'success',
-  ).length;
+  const successfulLocalRuns = executions.filter((r) => r.status === 'success').length;
   const completionPct = metrics?.kpis.kanbanCompletionPct ?? 0;
   const totalTasks = metrics?.kpis.totalTasks ?? 0;
   const configuredProviders = metrics?.kpis.configuredProvidersCount ?? 0;
-
-  const hasKeyFor = (provider: 'openai' | 'anthropic' | 'gemini') =>
-    keys.some((k) => k.provider === provider);
-
-  const openRouterFallback = keys.some((k) => k.provider === 'openrouter');
-
-  const stackRows: StackRow[] = [
-    {
-      id: 'openai',
-      name: 'OpenAI',
-      subtitle: hasKeyFor('openai')
-        ? 'GPT-4.1 · Llave activa'
-        : openRouterFallback
-          ? 'Vía OpenRouter'
-          : 'Sin llave configurada',
-      status: hasKeyFor('openai')
-        ? 'Active'
-        : openRouterFallback
-          ? 'Pending'
-          : 'Pending',
-      detail: 'API BYOK',
-      primaryActionLabel: 'Configurar llave',
-      onPrimaryAction: () => onNavigate('byok'),
-    },
-    {
-      id: 'anthropic',
-      name: 'Anthropic',
-      subtitle: hasKeyFor('anthropic')
-        ? 'Claude Sonnet · Llave activa'
-        : openRouterFallback
-          ? 'Vía OpenRouter'
-          : 'Sin llave configurada',
-      status: hasKeyFor('anthropic')
-        ? 'Active'
-        : openRouterFallback
-          ? 'Pending'
-          : 'Pending',
-      detail: 'API BYOK',
-      primaryActionLabel: 'Configurar llave',
-      onPrimaryAction: () => onNavigate('byok'),
-    },
-    {
-      id: 'gemini',
-      name: 'Google Gemini',
-      subtitle: hasKeyFor('gemini')
-        ? 'Gemini 2.5 · Llave activa'
-        : openRouterFallback
-          ? 'Vía OpenRouter'
-          : 'Sin llave configurada',
-      status: hasKeyFor('gemini')
-        ? 'Active'
-        : openRouterFallback
-          ? 'Pending'
-          : 'Pending',
-      detail: 'API + OAuth',
-      primaryActionLabel: 'Configurar llave',
-      onPrimaryAction: () => onNavigate('byok'),
-    },
-    {
-      id: 'github',
-      name: 'GitHub',
-      subtitle:
-        changesets.length > 0
-          ? `${changesets.length} ChangeSet(s) vinculados`
-          : 'Webhook / App listo para conectar',
-      status: changesets.length > 0 ? 'Active' : 'Pending',
-      detail: 'CI & PRs',
-      primaryActionLabel: 'Abrir auditoría',
-      onPrimaryAction: () => onNavigate('audit'),
-    },
-    {
-      id: 'render',
-      name: 'Render',
-      subtitle:
-        healthState === 'live'
-          ? `Control Plane · ${healthLatencyMs ?? 0} ms`
-          : healthState === 'sleeping'
-            ? 'Iniciando o en reposo'
-            : healthState === 'checking'
-              ? 'Verificando /health'
-              : 'Sin respuesta del backend',
-      status:
-        healthState === 'live'
-          ? 'Active'
-          : healthState === 'sleeping'
-            ? 'Expiring'
-            : healthState === 'checking'
-              ? 'Pending'
-              : 'Offline',
-      detail: 'API host',
-      primaryActionLabel: 'Verificar salud',
-      onPrimaryAction: () => void onRefreshHealth(),
-    },
-    {
-      id: 'aiven',
-      name: 'Aiven',
-      subtitle:
-        health?.storeMode === 'postgres'
-          ? `PostgreSQL + ${health.queueEngine}`
-          : health?.storeMode === 'memory'
-            ? 'Modo memoria local'
-            : 'Esperando estado de /health',
-      status:
-        health?.storeMode === 'postgres'
-          ? 'Active'
-          : health?.storeMode === 'memory'
-            ? 'Expiring'
-            : 'Pending',
-      detail: 'Database',
-      primaryActionLabel: 'Ver analíticas',
-      onPrimaryAction: () => onNavigate('analytics'),
-    },
-  ];
-
-  const activeServicesCount = stackRows.filter((r) => r.status === 'Active').length;
   const openWarnings = metrics?.kpis.openWarningsCount ?? 0;
 
+  const pinnedItems = useMemo(() => {
+    const favorites = new Set(providerPrefs.favorites);
+    const list = EXTENDED_PROVIDERS_CATALOG.filter((p) => favorites.has(p.id));
+    return (list.length > 0 ? list : EXTENDED_PROVIDERS_CATALOG.slice(0, 6)).slice(
+      0,
+      7,
+    );
+  }, [providerPrefs.favorites]);
+
+  const stackRows = pinnedItems.map((item) => {
+    const enabled = providerPrefs.enabled[item.id] ?? false;
+    const hasKey = item.backendByokId
+      ? keys.some((k) => k.provider === item.backendByokId)
+      : false;
+    const modelLabel =
+      providerPrefs.defaultModel[item.id] ?? item.models[0] ?? '';
+
+    let status: PillStatus = 'Pending';
+    let subtitle = item.description;
+
+    if (!enabled) {
+      status = 'Pending';
+      subtitle = 'Desactivado en este workspace';
+    } else if (item.id === 'render') {
+      status =
+        healthState === 'live'
+          ? 'Active'
+          : healthState === 'sleeping'
+            ? 'Warning'
+            : healthState === 'checking'
+              ? 'Pending'
+              : 'Offline';
+      subtitle =
+        healthState === 'live'
+          ? `Live · ${healthLatencyMs ?? 0} ms`
+          : healthState === 'sleeping'
+            ? 'Iniciando o en reposo'
+            : 'Sin respuesta de /health';
+    } else if (item.id === 'aiven') {
+      status =
+        health?.storeMode === 'postgres'
+          ? 'Active'
+          : health?.storeMode === 'memory'
+            ? 'Warning'
+            : 'Pending';
+      subtitle =
+        health?.storeMode === 'postgres'
+          ? `PostgreSQL + ${health.queueEngine}`
+          : 'Esperando estado de DB';
+    } else if (item.id === 'github') {
+      status = changesets.length > 0 ? 'Active' : 'Pending';
+      subtitle =
+        changesets.length > 0
+          ? `${changesets.length} ChangeSet(s) vinculados`
+          : 'OAuth / Webhook listo';
+    } else if (hasKey) {
+      status = 'Active';
+      subtitle = modelLabel ? `${modelLabel} · Llave lista` : 'Llave configurada';
+    } else if (item.requiresSecret) {
+      status = 'Warning';
+      subtitle = modelLabel ? `${modelLabel} · Sin llave` : 'Sin llave configurada';
+    }
+
+    return { item, enabled, status, subtitle };
+  });
+
+  const activeServicesCount = stackRows.filter((r) => r.status === 'Active').length;
+
   return (
-    <div className="qtz-enter h-full overflow-y-auto bg-[#F7F8FB] px-6 py-6">
+    <div className="qtz-enter h-full overflow-y-auto px-6 py-6">
       <div className="mx-auto max-w-[1440px] space-y-6">
-        {/* Page Heading */}
+        {/* Heading */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-tight text-[#101828]">
+            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
               Resumen operativo
             </h1>
-            <p className="mt-1 text-[13px] text-[#475467]">
-              Estado del Control Plane, ejecuciones recientes y servicios conectados en tiempo real
+            <p className="mt-1 text-[13px] text-[#43565C]">
+              Estado del Control Plane, ejecuciones recientes y proveedores activos del equipo
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onOpenTerminalDock}
-              className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#E6E8F0] bg-white px-3.5 text-[13px] font-medium text-[#101828] transition-colors hover:border-[#635BFF] hover:text-[#635BFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF]"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white/85 px-4 text-[13px] font-medium text-[#0F1C20] transition-colors hover:border-[#0D9488] hover:text-[#0F766E]"
             >
-              <Terminal className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              <Terminal className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
               Abrir terminal
             </button>
             <button
               type="button"
               onClick={() => onNavigate('skills')}
-              className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-[#635BFF] px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-[#5248F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] focus-visible:ring-offset-2"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0D9488] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] transition-colors hover:bg-[#0F766E]"
             >
-              <Wrench className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              <Wrench className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
               Gestionar skills
             </button>
           </div>
         </div>
 
-        {/* 3 Equal-Height Top KPI Cards */}
+        {/* 3 Equal-Height KPI Cards */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="flex items-start justify-between gap-4 rounded-2xl border border-[#E6E8F0] bg-white p-5">
+          <div className="qtz-glass-card qtz-glass-card-interactive flex items-start justify-between gap-4 rounded-2xl p-5">
             <div className="space-y-2">
-              <div className="text-[13px] font-medium text-[#475467]">
+              <div className="text-[13px] font-medium text-[#43565C]">
                 Ejecuciones registradas
               </div>
-              <div className="text-[30px] font-semibold leading-none tracking-tight text-[#101828] tabular-nums">
+              <div className="font-mono text-[30px] font-semibold leading-none tracking-tight text-[#0F1C20] tabular-nums">
                 {totalExecutionsCount}
               </div>
               <div className="flex items-center gap-1.5 text-[12px]">
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#ECFDF3] px-2 py-0.5 font-medium text-[#15803D] tabular-nums">
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#F0FDFA] px-2 py-0.5 font-medium text-[#0F766E] tabular-nums">
                   <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                   {executions.length > 0
                     ? `${Math.round((successfulLocalRuns / executions.length) * 100)}%`
                     : '0%'}
                 </span>
-                <span className="text-[#667085]">
-                  tasa local exitosa ({executions.length} runs)
+                <span className="text-[#647980]">
+                  éxito local ({executions.length} runs)
                 </span>
               </div>
             </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#EEF0FF] text-[#635BFF]">
-              <Activity className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F0FDFA] text-[#0D9488]">
+              <Activity className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
             </span>
           </div>
 
-          <div className="flex items-start justify-between gap-4 rounded-2xl border border-[#E6E8F0] bg-white p-5">
+          <div className="qtz-glass-card qtz-glass-card-interactive flex items-start justify-between gap-4 rounded-2xl p-5">
             <div className="space-y-2">
-              <div className="text-[13px] font-medium text-[#475467]">
+              <div className="text-[13px] font-medium text-[#43565C]">
                 Progreso del workspace
               </div>
-              <div className="text-[30px] font-semibold leading-none tracking-tight text-[#101828] tabular-nums">
+              <div className="font-mono text-[30px] font-semibold leading-none tracking-tight text-[#0F1C20] tabular-nums">
                 {completionPct}%
               </div>
               <div className="flex items-center gap-1.5 text-[12px]">
                 {openWarnings > 0 ? (
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FEF2F2] px-2 py-0.5 font-medium text-[#B91C1C] tabular-nums">
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFF1F2] px-2 py-0.5 font-medium text-[#BE123C] tabular-nums">
                     <ArrowDownRight className="h-3 w-3" aria-hidden="true" />
                     {openWarnings}
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-[#ECFDF3] px-2 py-0.5 font-medium text-[#15803D]">
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-[#F0FDFA] px-2 py-0.5 font-medium text-[#0F766E]">
                     Sin alertas
                   </span>
                 )}
-                <span className="text-[#667085] tabular-nums">
+                <span className="text-[#647980] tabular-nums">
                   {totalTasks} tareas en Kanban
                 </span>
               </div>
             </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ECFDF3] text-[#15803D]">
-              <CheckCircle2 className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ECFEFF] text-[#0891B2]">
+              <CheckCircle2 className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
             </span>
           </div>
 
-          <div className="flex items-start justify-between gap-4 rounded-2xl border border-[#E6E8F0] bg-white p-5">
+          <div className="qtz-glass-card qtz-glass-card-interactive flex items-start justify-between gap-4 rounded-2xl p-5">
             <div className="space-y-2">
-              <div className="text-[13px] font-medium text-[#475467]">
+              <div className="text-[13px] font-medium text-[#43565C]">
                 Servicios activos
               </div>
-              <div className="text-[30px] font-semibold leading-none tracking-tight text-[#101828] tabular-nums">
+              <div className="font-mono text-[30px] font-semibold leading-none tracking-tight text-[#0F1C20] tabular-nums">
                 {activeServicesCount}/{stackRows.length}
               </div>
               <div className="flex items-center gap-1.5 text-[12px]">
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium tabular-nums ${
-                    healthState === 'live'
-                      ? 'bg-[#ECFDF3] text-[#15803D]'
-                      : 'bg-[#FFFBEB] text-[#B45309]'
+                    configuredProviders > 0
+                      ? 'bg-[#F0FDFA] text-[#0F766E]'
+                      : 'bg-[#FFFBEB] text-[#92400E]'
                   }`}
                 >
                   {configuredProviders}/5 BYOK
                 </span>
-                <span className="text-[#667085]">
+                <span className="text-[#647980]">
                   {health?.storeMode === 'postgres'
                     ? 'Aiven PostgreSQL en línea'
-                    : 'Pendiente de conexión DB'}
+                    : 'Pendiente estado DB'}
                 </span>
               </div>
             </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F1F3F8] text-[#101828]">
-              <Server className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FFFBEB] text-[#D97706]">
+              <Server className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
             </span>
           </div>
         </div>
 
-        {/* Main Asymmetric Content Row */}
+        {/* Main Asymmetric Row */}
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          {/* App Usage & Executions Chart */}
-          <section className="flex flex-col rounded-2xl border border-[#E6E8F0] bg-white p-5 xl:col-span-8">
+          {/* App usage stacked bar chart */}
+          <section className="qtz-glass-card flex flex-col rounded-2xl p-5 xl:col-span-8">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-[15px] font-semibold text-[#101828]">
-                    App usage y ejecuciones
+                  <h2 className="font-display text-[16px] font-semibold text-[#0F1C20]">
+                    Uso y ejecuciones
                   </h2>
                   {dataMode === 'demo' && (
-                    <span className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[11px] font-medium text-[#B45309]">
+                    <span className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[11px] font-medium text-[#92400E]">
                       Demo
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-[12px] text-[#667085]">
-                  Actividad de los últimos 7 días entre llamadas al Control Plane y runs locales
+                <p className="mt-0.5 text-[12px] text-[#647980]">
+                  Últimos 7 días entre llamadas al Control Plane y runs locales
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div
-                  role="group"
-                  aria-label="Origen de datos de la gráfica"
-                  className="inline-flex rounded-[10px] border border-[#E6E8F0] bg-[#F7F8FB] p-0.5 text-[12px]"
+              <div className="inline-flex rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-0.5 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => setDataMode('real')}
+                  className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                    dataMode === 'real'
+                      ? 'bg-white text-[#0F1C20] shadow-sm'
+                      : 'text-[#647980] hover:text-[#0F1C20]'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setDataMode('real')}
-                    className={`rounded-[8px] px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] ${
-                      dataMode === 'real'
-                        ? 'bg-white text-[#101828] shadow-[0_1px_2px_rgba(16,24,40,0.06)]'
-                        : 'text-[#667085] hover:text-[#101828]'
-                    }`}
-                  >
-                    Datos reales
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDataMode('demo')}
-                    className={`rounded-[8px] px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] ${
-                      dataMode === 'demo'
-                        ? 'bg-white text-[#101828] shadow-[0_1px_2px_rgba(16,24,40,0.06)]'
-                        : 'text-[#667085] hover:text-[#101828]'
-                    }`}
-                  >
-                    Demo
-                  </button>
-                </div>
+                  Datos reales
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDataMode('demo')}
+                  className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                    dataMode === 'demo'
+                      ? 'bg-white text-[#0F1C20] shadow-sm'
+                      : 'text-[#647980] hover:text-[#0F1C20]'
+                  }`}
+                >
+                  Demo
+                </button>
               </div>
             </div>
 
-            {/* Interactive Legend + Summary */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E8F0] pb-4">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE4E2]/80 pb-4">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowApiSeries((v) => !v)}
                   aria-pressed={showApiSeries}
-                  className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] ${
+                  className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
                     showApiSeries
-                      ? 'border-[#C7D2FE] bg-[#EEF0FF] text-[#101828]'
-                      : 'border-[#E6E8F0] bg-white text-[#667085] opacity-60'
+                      ? 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F1C20]'
+                      : 'border-[#DCE4E2] bg-white text-[#647980] opacity-60'
                   }`}
                 >
-                  <span className="h-2.5 w-2.5 rounded-sm bg-[#635BFF]" aria-hidden="true" />
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#0D9488]" aria-hidden="true" />
                   API y auditorías
-                  <span className="font-mono text-[11px] text-[#475467] tabular-nums">
+                  <span className="font-mono text-[11px] text-[#43565C] tabular-nums">
                     {chartTotalApi}
                   </span>
                 </button>
@@ -511,49 +443,53 @@ export function OverviewModule({
                   type="button"
                   onClick={() => setShowLocalSeries((v) => !v)}
                   aria-pressed={showLocalSeries}
-                  className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] ${
+                  className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
                     showLocalSeries
-                      ? 'border-[#C7D2FE] bg-[#F7F8FB] text-[#101828]'
-                      : 'border-[#E6E8F0] bg-white text-[#667085] opacity-60'
+                      ? 'border-[#A5F3FC] bg-[#ECFEFF] text-[#0F1C20]'
+                      : 'border-[#DCE4E2] bg-white text-[#647980] opacity-60'
                   }`}
                 >
-                  <span className="h-2.5 w-2.5 rounded-sm bg-[#A5A1FF]" aria-hidden="true" />
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#06B6D4]" aria-hidden="true" />
                   Skills y terminal
-                  <span className="font-mono text-[11px] text-[#475467] tabular-nums">
+                  <span className="font-mono text-[11px] text-[#43565C] tabular-nums">
                     {chartTotalLocal}
                   </span>
                 </button>
               </div>
-              <div className="text-[12px] text-[#475467] tabular-nums">
-                Total periodo:{' '}
-                <strong className="font-semibold text-[#101828]">{chartTotal}</strong>
+              <div className="text-[12px] text-[#43565C] tabular-nums">
+                Total:{' '}
+                <strong className="font-mono font-semibold text-[#0F1C20]">
+                  {chartTotal}
+                </strong>
                 {dataMode === 'demo' && (
-                  <span className="ml-2 text-[#15803D]">+18.4% vs semana anterior</span>
+                  <span className="ml-2 font-medium text-[#D97706]">
+                    +18.4% vs semana anterior
+                  </span>
                 )}
               </div>
             </div>
 
             {dataMode === 'real' && !hasRealTelemetry ? (
-              <div className="flex h-[300px] flex-col items-center justify-center rounded-xl border border-dashed border-[#D5D9E4] bg-[#F7F8FB] px-6 text-center mt-4">
-                <Activity className="h-7 w-7 text-[#667085]" strokeWidth={1.5} aria-hidden="true" />
-                <div className="mt-3 text-[14px] font-medium text-[#101828]">
+              <div className="mt-4 flex h-[300px] flex-col items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F4F7F6]/70 px-6 text-center">
+                <Activity className="h-7 w-7 text-[#0D9488]" strokeWidth={1.6} aria-hidden="true" />
+                <div className="mt-3 font-display text-[15px] font-semibold text-[#0F1C20]">
                   Sin datos aún en los últimos 7 días
                 </div>
-                <p className="mt-1 max-w-md text-[12px] text-[#475467]">
+                <p className="mt-1 max-w-md text-[12.5px] text-[#43565C]">
                   Ejecuta una skill, corre un comando en la terminal o audita un ChangeSet para ver la telemetría real aquí.
                 </p>
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
                   <button
                     type="button"
                     onClick={onOpenTerminalDock}
-                    className="rounded-lg bg-[#635BFF] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#5248F5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF]"
+                    className="rounded-xl bg-[#0D9488] px-3.5 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E]"
                   >
                     Abrir terminal
                   </button>
                   <button
                     type="button"
                     onClick={() => setDataMode('demo')}
-                    className="rounded-lg border border-[#E6E8F0] bg-white px-3 py-1.5 text-[12px] font-medium text-[#101828] hover:border-[#635BFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF]"
+                    className="rounded-xl border border-[#DCE4E2] bg-white px-3.5 py-2 text-[12px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
                   >
                     Previsualizar serie Demo
                   </button>
@@ -568,31 +504,31 @@ export function OverviewModule({
                     margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
                   >
                     <CartesianGrid
-                      stroke="#E6E8F0"
+                      stroke="#DCE4E2"
                       strokeDasharray="3 3"
                       vertical={false}
                     />
                     <XAxis
                       dataKey="label"
-                      tick={{ fontSize: 12, fill: '#475467' }}
-                      axisLine={{ stroke: '#E6E8F0' }}
+                      tick={{ fontSize: 12, fill: '#43565C' }}
+                      axisLine={{ stroke: '#DCE4E2' }}
                       tickLine={false}
                     />
                     <YAxis
                       allowDecimals={false}
-                      tick={{ fontSize: 12, fill: '#667085' }}
+                      tick={{ fontSize: 12, fill: '#647980' }}
                       axisLine={false}
                       tickLine={false}
                     />
                     <Tooltip
-                      cursor={{ fill: '#F7F8FB' }}
+                      cursor={{ fill: 'rgba(13,148,136,0.06)' }}
                       contentStyle={{
-                        backgroundColor: '#FFFFFF',
-                        border: '1px solid #E6E8F0',
-                        borderRadius: '10px',
-                        boxShadow: '0 4px 12px rgba(16, 24, 40, 0.08)',
+                        backgroundColor: 'rgba(255,255,255,0.95)',
+                        border: '1px solid #DCE4E2',
+                        borderRadius: '12px',
+                        boxShadow: '0 8px 24px rgba(11,18,21,0.1)',
                         fontSize: '12px',
-                        color: '#101828',
+                        color: '#0F1C20',
                       }}
                     />
                     {showApiSeries && (
@@ -600,7 +536,7 @@ export function OverviewModule({
                         dataKey="apiCalls"
                         name="API y auditorías"
                         stackId="usage"
-                        fill="#635BFF"
+                        fill="#0D9488"
                         radius={showLocalSeries ? [0, 0, 0, 0] : [6, 6, 0, 0]}
                         isAnimationActive={false}
                       />
@@ -610,7 +546,7 @@ export function OverviewModule({
                         dataKey="localRuns"
                         name="Skills y terminal"
                         stackId="usage"
-                        fill="#A5A1FF"
+                        fill="#06B6D4"
                         radius={[6, 6, 0, 0]}
                         isAnimationActive={false}
                       />
@@ -621,110 +557,93 @@ export function OverviewModule({
             )}
           </section>
 
-          {/* Providers & Stack Status List */}
-          <section className="flex flex-col rounded-2xl border border-[#E6E8F0] bg-white p-5 xl:col-span-4">
+          {/* Pinned / Active Providers Quick Panel */}
+          <section className="qtz-glass-card flex flex-col rounded-2xl p-5 xl:col-span-4">
             <div className="flex items-center justify-between gap-2 pb-4">
               <div>
-                <h2 className="text-[15px] font-semibold text-[#101828]">
+                <h2 className="font-display text-[16px] font-semibold text-[#0F1C20]">
                   Proveedores y servicios
                 </h2>
-                <p className="mt-0.5 text-[12px] text-[#667085]">
-                  Modelos BYOK e infraestructura
+                <p className="mt-0.5 text-[12px] text-[#647980]">
+                  Favoritos y estado rápido del stack
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigate('byok')}
-                className="text-[12px] font-medium text-[#635BFF] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] rounded"
+                className="text-[12px] font-medium text-[#0F766E] hover:underline"
               >
-                Ver llaves
+                Ver catálogo
               </button>
             </div>
 
-            <div className="divide-y divide-[#E6E8F0]">
-              {stackRows.map((row) => {
-                const badge = STATUS_STYLES[row.status];
-                const menuOpen = openMenuId === row.id;
+            <div className="divide-y divide-[#DCE4E2]/70">
+              {stackRows.map(({ item, enabled, status, subtitle }) => {
+                const badge = STATUS_BADGE[status];
+                const menuOpen = openMenuId === item.id;
                 return (
                   <div
-                    key={row.id}
-                    className="relative flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
+                    key={item.id}
+                    className="relative flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-1"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <ProviderMark
-                        provider={row.id}
-                        className="h-9 w-9 shrink-0"
-                      />
+                      <ProviderMark provider={item.brandId} className="h-9 w-9 shrink-0" />
                       <div className="min-w-0">
-                        <div className="truncate text-[13px] font-medium text-[#101828]">
-                          {row.name}
+                        <div className="truncate text-[13px] font-medium text-[#0F1C20]">
+                          {item.name}
                         </div>
-                        <div className="truncate text-[12px] text-[#667085]">
-                          {row.subtitle}
+                        <div className="truncate text-[11.5px] text-[#647980]">
+                          {subtitle}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.bg} ${badge.text} ${badge.border}`}
                       >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${badge.dot}`}
-                          aria-hidden="true"
-                        />
-                        {row.status}
+                        <span className={`h-1.5 w-1.5 rounded-full ${badge.dot}`} aria-hidden="true" />
+                        {status}
                       </span>
 
                       <button
                         type="button"
                         onClick={() =>
-                          setOpenMenuId((prev) => (prev === row.id ? null : row.id))
+                          setOpenMenuId((prev) => (prev === item.id ? null : item.id))
                         }
-                        aria-label={`Acciones para ${row.name}`}
-                        aria-expanded={menuOpen}
-                        className="rounded-lg p-1 text-[#667085] transition-colors hover:bg-[#F7F8FB] hover:text-[#101828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF]"
+                        aria-label={`Acciones para ${item.name}`}
+                        className="rounded-lg p-1 text-[#647980] hover:bg-[#EBF1EF] hover:text-[#0F1C20]"
                       >
-                        <MoreHorizontal className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                       </button>
 
                       {menuOpen && (
                         <div
                           role="menu"
-                          className="absolute top-12 right-0 z-20 w-44 rounded-xl border border-[#E6E8F0] bg-white p-1 shadow-[0_8px_24px_rgba(16,24,40,0.08)]"
+                          className="absolute top-11 right-0 z-20 w-44 rounded-xl border border-[#DCE4E2] bg-white p-1 shadow-xl"
                         >
                           <button
                             type="button"
                             role="menuitem"
                             onClick={() => {
                               setOpenMenuId(null);
-                              row.onPrimaryAction();
+                              onToggleProvider(item.id);
                             }}
-                            className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-[12px] font-medium text-[#101828] hover:bg-[#F7F8FB]"
+                            className="flex w-full rounded-lg px-2.5 py-1.5 text-left text-[12px] font-medium text-[#0F1C20] hover:bg-[#F4F7F6]"
                           >
-                            {row.primaryActionLabel}
+                            {enabled ? 'Desactivar' : 'Activar'}
                           </button>
                           <button
                             type="button"
                             role="menuitem"
                             onClick={() => {
                               setOpenMenuId(null);
-                              onOpenTerminalDock();
+                              if (item.id === 'render') void onRefreshHealth();
+                              else onNavigate('byok');
                             }}
-                            className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[#475467] hover:bg-[#F7F8FB] hover:text-[#101828]"
+                            className="flex w-full rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[#43565C] hover:bg-[#F4F7F6]"
                           >
-                            Abrir terminal
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              onNavigate('executions');
-                            }}
-                            className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[#475467] hover:bg-[#F7F8FB] hover:text-[#101828]"
-                          >
-                            Ver ejecuciones
+                            {item.id === 'render' ? 'Verificar salud' : 'Configurar'}
                           </button>
                         </div>
                       )}
@@ -736,28 +655,28 @@ export function OverviewModule({
           </section>
         </div>
 
-        {/* Recent Executions Compact Table */}
-        <section className="overflow-hidden rounded-2xl border border-[#E6E8F0] bg-white">
-          <div className="flex items-center justify-between border-b border-[#E6E8F0] px-5 py-3.5">
-            <h2 className="text-[14px] font-semibold text-[#101828]">
+        {/* Recent Local Executions */}
+        <section className="qtz-glass-card overflow-hidden rounded-2xl">
+          <div className="flex items-center justify-between border-b border-[#DCE4E2]/80 px-5 py-3.5">
+            <h2 className="font-display text-[14.5px] font-semibold text-[#0F1C20]">
               Últimas ejecuciones locales
             </h2>
             <button
               type="button"
               onClick={() => onNavigate('executions')}
-              className="text-[12px] font-medium text-[#635BFF] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BFF] rounded"
+              className="text-[12px] font-medium text-[#0F766E] hover:underline"
             >
               Ver historial completo
             </button>
           </div>
           {executions.length === 0 ? (
-            <div className="px-5 py-8 text-center text-[13px] text-[#667085]">
+            <div className="px-5 py-8 text-center text-[13px] text-[#647980]">
               Sin ejecuciones locales aún. Las corridas de Terminal y Skills aparecerán aquí.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[12px]">
-                <thead className="border-b border-[#E6E8F0] bg-[#F7F8FB] text-[#475467]">
+                <thead className="border-b border-[#DCE4E2]/80 bg-[#F4F7F6]/70 text-[#43565C]">
                   <tr>
                     <th className="px-5 py-2.5 font-medium">Ejecución</th>
                     <th className="px-4 py-2.5 font-medium">Tipo</th>
@@ -766,34 +685,34 @@ export function OverviewModule({
                     <th className="px-5 py-2.5 text-right font-medium">Hora</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E6E8F0]">
+                <tbody className="divide-y divide-[#DCE4E2]/70">
                   {executions.slice(0, 5).map((run) => (
-                    <tr key={run.id} className="hover:bg-[#F7F8FB]">
-                      <td className="px-5 py-2.5 font-medium text-[#101828]">
+                    <tr key={run.id} className="hover:bg-[#F0FDFA]/50">
+                      <td className="px-5 py-2.5 font-medium text-[#0F1C20]">
                         <div className="max-w-md truncate">{run.title}</div>
                       </td>
-                      <td className="px-4 py-2.5 text-[#475467] capitalize">
+                      <td className="px-4 py-2.5 capitalize text-[#43565C]">
                         {run.kind}
                       </td>
                       <td className="px-4 py-2.5">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                             run.status === 'success'
-                              ? 'border-[#BBF7D0] bg-[#ECFDF3] text-[#15803D]'
+                              ? 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]'
                               : run.status === 'error'
-                                ? 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]'
-                                : 'border-[#C7D2FE] bg-[#EEF0FF] text-[#4338CA]'
+                                ? 'border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]'
+                                : 'border-[#A5F3FC] bg-[#ECFEFF] text-[#0E7490]'
                           }`}
                         >
                           {run.status}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono text-[#475467] tabular-nums">
+                      <td className="px-4 py-2.5 text-right font-mono text-[#43565C] tabular-nums">
                         {run.durationMs < 1000
                           ? `${run.durationMs} ms`
                           : `${(run.durationMs / 1000).toFixed(2)} s`}
                       </td>
-                      <td className="px-5 py-2.5 text-right font-mono text-[#667085] tabular-nums">
+                      <td className="px-5 py-2.5 text-right font-mono text-[#647980] tabular-nums">
                         {new Date(run.startedAt).toLocaleTimeString('es-MX', {
                           hour12: false,
                         })}
