@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
 import {
   GOOGLE_CALENDAR_MIN_SCOPE,
   PROTECTED_PATH_PATTERNS,
@@ -12,6 +12,10 @@ import {
   type ChangeSetFileEntry,
   type ChangeSetRecord,
   type ChangeSetStatus,
+  type ChatMessageRecord,
+  type ChatRole,
+  type ChatThread,
+  type ChatThreadScope,
   type ContextChunkMatch,
   type ContextSnapshot,
   type ContextSourceType,
@@ -45,6 +49,8 @@ import {
   authIdentities,
   calendarIntegrations,
   changesets,
+  chatMessages,
+  chatThreads,
   contextChunks,
   contextVersions,
   conversations,
@@ -69,6 +75,8 @@ import {
 import { buildTimeseriesBuckets } from '../utils/redact.js';
 import { loadLocalContextSnapshot } from './context-loader.js';
 import type {
+  CreateChatMessageInput,
+  CreateChatThreadInput,
   DataStore,
   PkcePendingState,
   StoredCalendarIntegration,
@@ -2053,5 +2061,320 @@ export class PostgresDataStore implements DataStore {
       .returning();
     if (!row) throw new Error('Failed to upsert execution run');
     return this.mapExecutionRun(row);
+  }
+
+  private mapChatThread(row: typeof chatThreads.$inferSelect): ChatThread {
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      scope: row.scope as ChatThreadScope,
+      ownerUserId: row.ownerUserId ?? null,
+      title: row.title,
+      provider: row.provider as AIProvider,
+      model: row.model,
+      systemPrompt: row.systemPrompt ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private async attachLastMessagePreviews(
+    threads: ChatThread[],
+  ): Promise<ChatThread[]> {
+    if (threads.length === 0) return threads;
+    const rows = await this.db
+      .select({
+        threadId: chatMessages.threadId,
+        content: chatMessages.content,
+        createdAt: chatMessages.createdAt,
+      })
+      .from(chatMessages)
+      .where(
+        inArray(
+          chatMessages.threadId,
+          threads.map((t) => t.id),
+        ),
+      )
+      .orderBy(desc(chatMessages.createdAt));
+
+    const latestByThread = new Map<string, string>();
+    for (const row of rows) {
+      if (!latestByThread.has(row.threadId)) {
+        latestByThread.set(row.threadId, row.content.slice(0, 96));
+      }
+    }
+    return threads.map((t) => ({
+      ...t,
+      lastMessagePreview: latestByThread.get(t.id) ?? null,
+    }));
+  }
+
+  async getOrCreateMasterChatThread(workspaceId: string): Promise<ChatThread> {
+    const existing = await this.db
+      .select()
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.workspaceId, workspaceId),
+          eq(chatThreads.scope, 'master'),
+        ),
+      )
+      .limit(1);
+    if (existing[0]) {
+      const [withPreview] = await this.attachLastMessagePreviews([
+        this.mapChatThread(existing[0]),
+      ]);
+      return withPreview ?? this.mapChatThread(existing[0]);
+    }
+    const inserted = await this.db
+      .insert(chatThreads)
+      .values({
+        workspaceId,
+        scope: 'master',
+        ownerUserId: null,
+        title: 'Chat Maestro',
+        provider: 'openrouter',
+        model: 'openai/gpt-4o-mini',
+        systemPrompt: null,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (inserted[0]) {
+      return { ...this.mapChatThread(inserted[0]), lastMessagePreview: null };
+    }
+    const refetched = await this.db
+      .select()
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.workspaceId, workspaceId),
+          eq(chatThreads.scope, 'master'),
+        ),
+      )
+      .limit(1);
+    if (!refetched[0]) {
+      throw new Error('Failed to create master chat thread');
+    }
+    const [withPreview] = await this.attachLastMessagePreviews([
+      this.mapChatThread(refetched[0]),
+    ]);
+    return withPreview ?? this.mapChatThread(refetched[0]);
+  }
+
+  async listPersonalChatThreads(
+    workspaceId: string,
+    ownerUserId: string,
+  ): Promise<ChatThread[]> {
+    const rows = await this.db
+      .select()
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.workspaceId, workspaceId),
+          eq(chatThreads.scope, 'personal'),
+          eq(chatThreads.ownerUserId, ownerUserId),
+        ),
+      )
+      .orderBy(desc(chatThreads.updatedAt));
+    return this.attachLastMessagePreviews(rows.map((r) => this.mapChatThread(r)));
+  }
+
+  async getChatThreadById(threadId: string): Promise<ChatThread | null> {
+    const rows = await this.db
+      .select()
+      .from(chatThreads)
+      .where(eq(chatThreads.id, threadId))
+      .limit(1);
+    if (!rows[0]) return null;
+    const [withPreview] = await this.attachLastMessagePreviews([
+      this.mapChatThread(rows[0]),
+    ]);
+    return withPreview ?? this.mapChatThread(rows[0]);
+  }
+
+  async createChatThread(input: CreateChatThreadInput): Promise<ChatThread> {
+    const [row] = await this.db
+      .insert(chatThreads)
+      .values({
+        workspaceId: input.workspaceId,
+        scope: input.scope,
+        ownerUserId: input.ownerUserId,
+        title: input.title,
+        provider: input.provider,
+        model: input.model,
+        systemPrompt: input.systemPrompt,
+      })
+      .returning();
+    if (!row) throw new Error('Failed to create chat thread');
+    return { ...this.mapChatThread(row), lastMessagePreview: null };
+  }
+
+  async updateChatThread(
+    threadId: string,
+    patch: Partial<{
+      title: string;
+      provider: AIProvider;
+      model: string;
+      systemPrompt: string | null;
+    }>,
+  ): Promise<ChatThread | null> {
+    const setValues: Record<string, unknown> = { updatedAt: new Date() };
+    if (patch.title !== undefined) setValues.title = patch.title;
+    if (patch.provider !== undefined) setValues.provider = patch.provider;
+    if (patch.model !== undefined) setValues.model = patch.model;
+    if (patch.systemPrompt !== undefined) {
+      setValues.systemPrompt = patch.systemPrompt;
+    }
+    const [row] = await this.db
+      .update(chatThreads)
+      .set(setValues)
+      .where(eq(chatThreads.id, threadId))
+      .returning();
+    if (!row) return null;
+    const [withPreview] = await this.attachLastMessagePreviews([
+      this.mapChatThread(row),
+    ]);
+    return withPreview ?? this.mapChatThread(row);
+  }
+
+  async resetMasterChatThread(
+    threadId: string,
+    patch?: Partial<{
+      title: string;
+      provider: AIProvider;
+      model: string;
+      systemPrompt: string | null;
+    }>,
+  ): Promise<ChatThread | null> {
+    const existing = await this.getChatThreadById(threadId);
+    if (!existing || existing.scope !== 'master') return null;
+    await this.db
+      .delete(chatMessages)
+      .where(eq(chatMessages.threadId, threadId));
+    const setValues: Record<string, unknown> = { updatedAt: new Date() };
+    if (patch?.title !== undefined) setValues.title = patch.title;
+    if (patch?.provider !== undefined) setValues.provider = patch.provider;
+    if (patch?.model !== undefined) setValues.model = patch.model;
+    if (patch?.systemPrompt !== undefined) {
+      setValues.systemPrompt = patch.systemPrompt;
+    }
+    const [row] = await this.db
+      .update(chatThreads)
+      .set(setValues)
+      .where(eq(chatThreads.id, threadId))
+      .returning();
+    if (!row) return null;
+    return { ...this.mapChatThread(row), lastMessagePreview: null };
+  }
+
+  async deleteChatThread(threadId: string): Promise<boolean> {
+    const deleted = await this.db
+      .delete(chatThreads)
+      .where(eq(chatThreads.id, threadId))
+      .returning({ id: chatThreads.id });
+    return deleted.length > 0;
+  }
+
+  async listChatMessages(
+    threadId: string,
+    options?: { limit?: number; before?: string },
+  ): Promise<{
+    messages: ChatMessageRecord[];
+    hasMore: boolean;
+    nextCursor: string | null;
+  }> {
+    const safeLimit = Math.min(100, Math.max(1, Math.trunc(options?.limit ?? 50)));
+    const conditions = [eq(chatMessages.threadId, threadId)];
+    if (options?.before) {
+      const beforeDate = new Date(options.before);
+      if (!Number.isNaN(beforeDate.getTime())) {
+        conditions.push(lt(chatMessages.createdAt, beforeDate));
+      }
+    }
+    const rows = await this.db
+      .select({
+        id: chatMessages.id,
+        threadId: chatMessages.threadId,
+        authorUserId: chatMessages.authorUserId,
+        authorName: users.displayName,
+        role: chatMessages.role,
+        content: chatMessages.content,
+        provider: chatMessages.provider,
+        model: chatMessages.model,
+        tokensIn: chatMessages.tokensIn,
+        tokensOut: chatMessages.tokensOut,
+        createdAt: chatMessages.createdAt,
+      })
+      .from(chatMessages)
+      .leftJoin(users, eq(chatMessages.authorUserId, users.id))
+      .where(and(...conditions))
+      .orderBy(desc(chatMessages.createdAt))
+      .limit(safeLimit + 1);
+
+    const hasMore = rows.length > safeLimit;
+    const pageDesc = rows.slice(0, safeLimit);
+    const messages: ChatMessageRecord[] = pageDesc.reverse().map((row) => ({
+      id: row.id,
+      threadId: row.threadId,
+      authorUserId: row.authorUserId ?? null,
+      authorName: row.authorName ?? null,
+      role: row.role as ChatRole,
+      content: row.content,
+      provider: row.provider ?? null,
+      model: row.model ?? null,
+      tokensIn: row.tokensIn,
+      tokensOut: row.tokensOut,
+      createdAt: row.createdAt.toISOString(),
+    }));
+    const nextCursor = hasMore ? (messages[0]?.createdAt ?? null) : null;
+    return { messages, hasMore, nextCursor };
+  }
+
+  async createChatMessage(
+    input: CreateChatMessageInput,
+  ): Promise<ChatMessageRecord> {
+    const [row] = await this.db
+      .insert(chatMessages)
+      .values({
+        threadId: input.threadId,
+        authorUserId: input.authorUserId,
+        role: input.role,
+        content: input.content,
+        provider: input.provider,
+        model: input.model,
+        tokensIn: input.tokensIn,
+        tokensOut: input.tokensOut,
+      })
+      .returning();
+    if (!row) throw new Error('Failed to create chat message');
+
+    await this.db
+      .update(chatThreads)
+      .set({ updatedAt: new Date() })
+      .where(eq(chatThreads.id, input.threadId));
+
+    let authorName: string | null = null;
+    if (row.authorUserId) {
+      const userRows = await this.db
+        .select({ displayName: users.displayName })
+        .from(users)
+        .where(eq(users.id, row.authorUserId))
+        .limit(1);
+      authorName = userRows[0]?.displayName ?? null;
+    }
+
+    return {
+      id: row.id,
+      threadId: row.threadId,
+      authorUserId: row.authorUserId ?? null,
+      authorName,
+      role: row.role as ChatRole,
+      content: row.content,
+      provider: row.provider ?? null,
+      model: row.model ?? null,
+      tokensIn: row.tokensIn,
+      tokensOut: row.tokensOut,
+      createdAt: row.createdAt.toISOString(),
+    };
   }
 }

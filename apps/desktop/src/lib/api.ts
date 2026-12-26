@@ -10,10 +10,12 @@ import type {
   CalendarSyncResult,
   ChangeSetFileEntry,
   ChangeSetRecord,
+  ChatThread,
   CheckRunSummary,
   ContextChunkMatch,
   ContextSnapshot,
   ContextSourceType,
+  CreateChatThreadRequest,
   CreateInvitationResponse,
   CreateSyncedExecutionRequest,
   DecisionImpact,
@@ -25,6 +27,8 @@ import type {
   KanbanPriority,
   KanbanTask,
   KeyValidationResult,
+  ListChatMessagesResponse,
+  ListChatsResponse,
   ListExecutionsResponse,
   MaskedProviderKey,
   MetricsTimeseriesResponse,
@@ -36,7 +40,10 @@ import type {
   PromptTaskType,
   ResearchEntry,
   ResearchKind,
+  SendChatMessageRequest,
+  SendChatMessageResponse,
   SyncedExecution,
+  UpdateChatThreadRequest,
   WorkspaceMember,
   WorkspaceMetrics,
   WorkspaceModelsResponse,
@@ -81,6 +88,24 @@ export function setApiBaseUrl(url: string): void {
     }
   } catch {
     // ignore storage errors
+  }
+}
+
+export class ApiHttpError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly provider?: string;
+
+  constructor(
+    message: string,
+    status: number,
+    meta?: { code?: string; provider?: string },
+  ) {
+    super(message);
+    this.name = 'ApiHttpError';
+    this.status = status;
+    this.code = meta?.code;
+    this.provider = meta?.provider;
   }
 }
 
@@ -350,13 +375,21 @@ async function apiFetch<T>(
 
     if (!res.ok) {
       let message = `Error HTTP ${res.status}`;
+      let code: string | undefined;
+      let provider: string | undefined;
       try {
-        const err = (await res.json()) as { error?: string };
+        const err = (await res.json()) as {
+          error?: string;
+          code?: string;
+          provider?: string;
+        };
         if (err.error) message = err.error;
+        code = err.code;
+        provider = err.provider;
       } catch {
         // ignore json error
       }
-      throw new Error(message);
+      throw new ApiHttpError(message, res.status, { code, provider });
     }
     return (await res.json()) as T;
   }
@@ -454,6 +487,79 @@ export const api = {
       { method: 'POST', body: JSON.stringify(payload) },
       token,
       { retryOnColdStart: false },
+    );
+  },
+
+  listChats(workspaceId: string, token: string) {
+    return apiFetch<ListChatsResponse>(
+      `/api/chats?workspaceId=${encodeURIComponent(workspaceId)}`,
+      {},
+      token,
+    );
+  },
+
+  createChat(token: string, payload: CreateChatThreadRequest) {
+    return apiFetch<{ thread: ChatThread }>(
+      '/api/chats',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+      { retryOnColdStart: false },
+    );
+  },
+
+  updateChat(
+    threadId: string,
+    token: string,
+    payload: UpdateChatThreadRequest,
+  ) {
+    return apiFetch<{ thread: ChatThread }>(
+      `/api/chats/${encodeURIComponent(threadId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token,
+      { retryOnColdStart: false },
+    );
+  },
+
+  deleteChat(threadId: string, token: string) {
+    return apiFetch<{ ok: boolean }>(
+      `/api/chats/${encodeURIComponent(threadId)}`,
+      { method: 'DELETE' },
+      token,
+      { retryOnColdStart: false },
+    );
+  },
+
+  listChatMessages(
+    threadId: string,
+    token: string,
+    options: { limit?: number; before?: string } = {},
+  ) {
+    const params = new URLSearchParams();
+    if (options.limit) params.set('limit', String(options.limit));
+    if (options.before) params.set('before', options.before);
+    const qs = params.toString();
+    return apiFetch<ListChatMessagesResponse>(
+      `/api/chats/${encodeURIComponent(threadId)}/messages${qs ? `?${qs}` : ''}`,
+      {},
+      token,
+    );
+  },
+
+  sendChatMessage(
+    threadId: string,
+    token: string,
+    payload: SendChatMessageRequest,
+    localProviderKey?: string | null,
+  ) {
+    const headers: Record<string, string> = {};
+    if (localProviderKey) {
+      headers['x-local-provider-key'] = localProviderKey;
+    }
+    return apiFetch<SendChatMessageResponse>(
+      `/api/chats/${encodeURIComponent(threadId)}/messages`,
+      { method: 'POST', body: JSON.stringify(payload), headers },
+      token,
+      { timeoutMs: 90_000, retryOnColdStart: false },
     );
   },
 

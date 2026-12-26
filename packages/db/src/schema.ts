@@ -522,3 +522,56 @@ export const executionRuns = pgTable(
     ),
   ],
 );
+
+export const chatThreads = pgTable(
+  'chat_threads',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    scope: text('scope').notNull().default('personal'),
+    ownerUserId: uuid('owner_user_id').references(() => users.id, {
+      onDelete: 'cascade',
+    }),
+    title: text('title').notNull(),
+    provider: text('provider').notNull().default('openrouter'),
+    model: text('model').notNull().default('openai/gpt-4o-mini'),
+    systemPrompt: text('system_prompt'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('chat_threads_ws_scope_owner_idx').on(
+      table.workspaceId,
+      table.scope,
+      table.ownerUserId,
+    ),
+  ],
+);
+
+export const chatMessages = pgTable(
+  'chat_messages',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => chatThreads.id, { onDelete: 'cascade' }),
+    authorUserId: uuid('author_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    role: text('role').notNull(),
+    content: text('content').notNull(),
+    provider: text('provider'),
+    model: text('model'),
+    tokensIn: integer('tokens_in').notNull().default(0),
+    tokensOut: integer('tokens_out').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('chat_messages_thread_created_idx').on(
+      table.threadId,
+      table.createdAt,
+    ),
+  ],
+);

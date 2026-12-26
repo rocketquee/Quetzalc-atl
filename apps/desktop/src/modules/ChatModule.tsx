@@ -1,56 +1,102 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Copy, Download, Image as ImageIcon, Search } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  Download,
+  Globe2,
+  Image as ImageIcon,
+  KeyRound,
+  Loader2,
+  Lock,
+  MessageSquare,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Send,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   AIProvider,
+  ChatMessageRecord,
+  ChatThread,
   ContextChunkMatch,
   GenerateImageResponse,
   ImageProvider,
   WorkspaceModelsResponse,
+  WorkspaceRole,
 } from '@quetzalcoatl/contracts';
+import { MarkdownMessage } from '../components/chat/MarkdownMessage.tsx';
 import {
-  ActivityHeader,
-  ChangeSetReviewCard,
-  TaskProgressCard,
-  type LiveExecutionStep,
-} from '../components/live-execution/index.ts';
-import { UnifiedComposer } from '../components/workspace/UnifiedComposer.tsx';
-import {
+  ApiHttpError,
   api,
   loadUserModelPref,
   saveUserModelPref,
   type ProviderInfo,
 } from '../lib/api.ts';
 import { keychainGet } from '../lib/keychain.ts';
-import { PHASE1_CHANGESET_FILES } from '../lib/workspace-data.ts';
 
 interface Props {
   workspaceId: string;
   userId: string;
+  currentUserName: string;
+  role: WorkspaceRole;
   token: string;
   contextVersionId: string;
   providers: ProviderInfo[];
   modelCatalog: WorkspaceModelsResponse | null;
-  onOpenReview: (path?: string) => void;
+  onNavigateToByok: () => void;
   draftPrompt?: string | null;
   onDraftConsumed?: () => void;
   draftImagePrompt?: string | null;
   onDraftImageConsumed?: () => void;
 }
 
-interface UiMessage {
-  role: 'user' | 'assistant';
-  content: string;
-  image?: GenerateImageResponse;
+interface ImageItem {
+  id: string;
+  prompt: string;
+  image: GenerateImageResponse;
+  createdAt: string;
+}
+
+function getInitials(name: string | null): string {
+  if (!name) return 'US';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'US';
+  if (parts.length === 1) return (parts[0] ?? 'U').slice(0, 2).toUpperCase();
+  return `${parts[0]?.[0] ?? ''}${parts[parts.length - 1]?.[0] ?? ''}`.toUpperCase();
+}
+
+function formatMsgTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString('es-MX', {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function ChatModule({
   workspaceId,
   userId,
+  currentUserName,
+  role,
   token,
   contextVersionId,
   providers,
   modelCatalog,
-  onOpenReview,
+  onNavigateToByok,
   draftPrompt,
   onDraftConsumed,
   draftImagePrompt,
@@ -60,51 +106,168 @@ export function ChatModule({
   const [provider, setProvider] = useState<AIProvider>(
     savedPref?.provider ?? 'openrouter',
   );
-  const currentInfo = providers.find((p) => p.id === provider) ?? providers[0];
   const [modelId, setModelId] = useState(
-    savedPref?.modelId ??
-      currentInfo?.defaultModels[0]?.id ??
-      'openai/gpt-4o-mini',
+    savedPref?.modelId ?? 'openai/gpt-4o-mini',
   );
-  const [imageMode, setImageMode] = useState(false);
 
-  const [messages, setMessages] = useState<UiMessage[]>([
-    {
-      role: 'user',
-      content:
-        'Aplica los tokens de @CONTEXT.md y prepara el workspace estilo Antigravity con dock derecho.',
-    },
-    {
-      role: 'assistant',
-      content:
-        'Listo. Consolidé la guía de marca y los tokens de 3 capas (primitive → semantic → component), integré el patrón de ejecución en vivo y dejé el panel derecho colapsable para Logs, Tasks y Diff. Pulsa Review para inspeccionar.',
-    },
-  ]);
+  const [masterThread, setMasterThread] = useState<ChatThread | null>(null);
+  const [personalThreads, setPersonalThreads] = useState<ChatThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingThreads, setLoadingThreads] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+
   const [input, setInput] = useState('');
-  const [streaming, setStreaming] = useState(false);
-  const [traceExpanded, setTraceExpanded] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [imageMode, setImageMode] = useState(false);
+  const [generatedImages, setGeneratedImages] = useState<ImageItem[]>([]);
+  const [copiedImgId, setCopiedImgId] = useState<string | null>(null);
+
   const [error, setError] = useState<string | null>(null);
+  const [missingByokProvider, setMissingByokProvider] =
+    useState<AIProvider | null>(null);
+
+  const [citeOpen, setCiteOpen] = useState(false);
   const [citeQuery, setCiteQuery] = useState('');
   const [citeMatches, setCiteMatches] = useState<ContextChunkMatch[]>([]);
   const [citing, setCiting] = useState(false);
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
-  const activeProviderAvail = modelCatalog?.providers.find(
-    (p) => p.provider === provider,
-  );
-  const selectableModels =
-    modelCatalog && modelCatalog.availableModels.length > 0
-      ? modelCatalog.availableModels
-      : (currentInfo?.defaultModels ?? []);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const isAdmin = role === 'owner' || role === 'admin';
 
-  const updateSelection = useCallback(
+  const activeThread = useMemo(() => {
+    if (masterThread && masterThread.id === activeThreadId) return masterThread;
+    return personalThreads.find((t) => t.id === activeThreadId) ?? masterThread;
+  }, [masterThread, personalThreads, activeThreadId]);
+
+  const providerAvailability = useMemo(() => {
+    const map = new Map<AIProvider, { configured: boolean; source: string }>();
+    for (const p of modelCatalog?.providers ?? []) {
+      map.set(p.provider, {
+        configured: p.activeSource !== 'none',
+        source: p.activeSource,
+      });
+    }
+    return map;
+  }, [modelCatalog]);
+
+  const selectableModels = useMemo(() => {
+    const fromCatalog = (modelCatalog?.availableModels ?? []).filter(
+      (m) => m.provider === provider,
+    );
+    if (fromCatalog.length > 0) return fromCatalog;
+    return (
+      providers.find((p) => p.id === provider)?.defaultModels ?? [
+        { id: modelId, label: modelId, provider },
+      ]
+    );
+  }, [modelCatalog, provider, providers, modelId]);
+
+  const activeProviderConfigured =
+    providerAvailability.get(provider)?.configured ?? false;
+
+  const updateModelSelection = useCallback(
     (nextProvider: AIProvider, nextModelId: string) => {
       setProvider(nextProvider);
       setModelId(nextModelId);
+      setMissingByokProvider(null);
       saveUserModelPref(userId, { provider: nextProvider, modelId: nextModelId });
+      if (activeThread) {
+        void api
+          .updateChat(activeThread.id, token, {
+            provider: nextProvider,
+            model: nextModelId,
+          })
+          .then(({ thread }) => {
+            if (thread.scope === 'master') setMasterThread(thread);
+            else {
+              setPersonalThreads((prev) =>
+                prev.map((t) => (t.id === thread.id ? thread : t)),
+              );
+            }
+          })
+          .catch(() => {});
+      }
     },
-    [userId],
+    [userId, activeThread, token],
   );
+
+  const loadThreads = useCallback(async () => {
+    if (!workspaceId || !token) return;
+    setLoadingThreads(true);
+    setError(null);
+    try {
+      const res = await api.listChats(workspaceId, token);
+      setMasterThread(res.master);
+      setPersonalThreads(res.personal);
+      setActiveThreadId((prev) => {
+        if (
+          prev &&
+          (prev === res.master.id || res.personal.some((t) => t.id === prev))
+        ) {
+          return prev;
+        }
+        return res.master.id;
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudieron cargar los chats del workspace.',
+      );
+    } finally {
+      setLoadingThreads(false);
+    }
+  }, [workspaceId, token]);
+
+  useEffect(() => {
+    void loadThreads();
+  }, [loadThreads]);
+
+  const loadMessages = useCallback(
+    async (threadId: string) => {
+      setLoadingMessages(true);
+      setError(null);
+      setMissingByokProvider(null);
+      try {
+        const res = await api.listChatMessages(threadId, token, { limit: 40 });
+        setMessages(res.messages);
+        setHasMore(res.hasMore);
+        setNextCursor(res.nextCursor);
+        if (res.thread.provider) {
+          setProvider(res.thread.provider);
+          setModelId(res.thread.model);
+        }
+      } catch (err) {
+        setMessages([]);
+        setHasMore(false);
+        setNextCursor(null);
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo cargar el historial del chat.',
+        );
+      } finally {
+        setLoadingMessages(false);
+      }
+    },
+    [token],
+  );
+
+  useEffect(() => {
+    if (!activeThreadId) return;
+    void loadMessages(activeThreadId);
+  }, [activeThreadId, loadMessages]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, sending, generatedImages.length]);
 
   useEffect(() => {
     if (draftPrompt && draftPrompt.trim().length > 0) {
@@ -121,6 +284,109 @@ export function ChatModule({
       onDraftImageConsumed?.();
     }
   }, [draftImagePrompt, onDraftImageConsumed]);
+
+  async function handleLoadOlder() {
+    if (!activeThreadId || !nextCursor || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const res = await api.listChatMessages(activeThreadId, token, {
+        limit: 40,
+        before: nextCursor,
+      });
+      setMessages((prev) => [...res.messages, ...prev]);
+      setHasMore(res.hasMore);
+      setNextCursor(res.nextCursor);
+    } catch {
+      // keep current messages visible
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  async function handleCreatePersonalChat() {
+    setError(null);
+    try {
+      const { thread } = await api.createChat(token, {
+        workspaceId,
+        scope: 'personal',
+        title: 'Nuevo chat',
+        provider,
+        model: modelId,
+      });
+      setPersonalThreads((prev) => [thread, ...prev]);
+      setActiveThreadId(thread.id);
+      setMessages([]);
+      setHasMore(false);
+      setNextCursor(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'No se pudo crear el chat privado.',
+      );
+    }
+  }
+
+  async function handleRenameSubmit(thread: ChatThread) {
+    const cleaned = renameDraft.trim();
+    setRenamingId(null);
+    if (!cleaned || cleaned === thread.title) return;
+    try {
+      const { thread: updated } = await api.updateChat(thread.id, token, {
+        title: cleaned,
+      });
+      if (updated.scope === 'master') setMasterThread(updated);
+      else {
+        setPersonalThreads((prev) =>
+          prev.map((t) => (t.id === updated.id ? updated : t)),
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'No se pudo renombrar el chat.',
+      );
+    }
+  }
+
+  async function handleDeleteThread(thread: ChatThread) {
+    if (thread.scope !== 'personal') return;
+    setError(null);
+    try {
+      await api.deleteChat(thread.id, token);
+      setPersonalThreads((prev) => prev.filter((t) => t.id !== thread.id));
+      if (activeThreadId === thread.id) {
+        setActiveThreadId(masterThread?.id ?? null);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'No se pudo eliminar el chat.',
+      );
+    }
+  }
+
+  async function handleResetMaster() {
+    if (!masterThread || !isAdmin) return;
+    setError(null);
+    try {
+      const { thread } = await api.createChat(token, {
+        workspaceId,
+        scope: 'master',
+        resetMaster: true,
+        provider,
+        model: modelId,
+      });
+      setMasterThread(thread);
+      if (activeThreadId === thread.id) {
+        setMessages([]);
+        setHasMore(false);
+        setNextCursor(null);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo reiniciar el Chat Maestro.',
+      );
+    }
+  }
 
   async function handleSearchCitations() {
     if (citeQuery.trim().length < 2) return;
@@ -144,53 +410,20 @@ export function ChatModule({
     setInput((prev) => (prev.trim() ? `${prev.trim()}\n${citation}` : citation));
     setCiteMatches([]);
     setCiteQuery('');
+    setCiteOpen(false);
   }
-
-  const traceSteps: LiveExecutionStep[] = [
-    {
-      id: 'ctx',
-      label: `Cargar contexto maestro (${contextVersionId})`,
-      detail: 'SSOT main',
-      status: 'done',
-    },
-    {
-      id: 'tokens',
-      label: 'Validar tokens brand + design-system',
-      detail: '3 capas',
-      status: 'done',
-    },
-    {
-      id: 'stream',
-      label: imageMode
-        ? 'Generación de imagen nativa'
-        : `Enrutar vía ${currentInfo?.displayName ?? provider}`,
-      detail: streaming
-        ? 'procesando…'
-        : activeProviderAvail?.activeSource ?? 'none',
-      status: streaming ? 'in_progress' : 'done',
-    },
-    {
-      id: 'review',
-      label: 'Revisar diff en dock derecho',
-      detail: 'Review',
-      status: 'pending',
-    },
-  ];
 
   async function handleGenerateImage(promptText: string) {
     setError(null);
-    const userMsg: UiMessage = { role: 'user', content: `/imagen ${promptText}` };
-    setMessages((prev) => [...prev, userMsg]);
+    setMissingByokProvider(null);
+    setSending(true);
     setInput('');
-    setStreaming(true);
     try {
-      const preferredImgProvider: ImageProvider | undefined =
+      const preferredImgProvider: ImageProvider =
         provider === 'openrouter' || provider === 'openai' || provider === 'gemini'
           ? provider
-          : undefined;
-      const localKey = preferredImgProvider
-        ? await keychainGet(`byok:${preferredImgProvider}`)
-        : null;
+          : 'openai';
+      const localKey = await keychainGet(`byok:${preferredImgProvider}`);
       const { image } = await api.generateImage(
         workspaceId,
         token,
@@ -201,28 +434,30 @@ export function ChatModule({
         },
         localKey,
       );
-      setMessages((prev) => [
+      setGeneratedImages((prev) => [
         ...prev,
         {
-          role: 'assistant',
-          content:
-            image.revisedPrompt ??
-            `Imagen generada con ${image.modelId} (origen: ${image.source}).`,
+          id: `img-${Date.now()}`,
+          prompt: promptText,
           image,
+          createdAt: new Date().toISOString(),
         },
       ]);
     } catch (err) {
+      if (err instanceof ApiHttpError && err.status === 422) {
+        setMissingByokProvider((err.provider as AIProvider) ?? provider);
+      }
       setError(
         err instanceof Error ? err.message : 'No se pudo generar la imagen.',
       );
     } finally {
-      setStreaming(false);
+      setSending(false);
     }
   }
 
   async function handleSend() {
     const trimmed = input.trim();
-    if (!trimmed || streaming) return;
+    if (!trimmed || sending || !activeThread) return;
 
     if (trimmed.startsWith('/imagen ')) {
       await handleGenerateImage(trimmed.slice('/imagen '.length).trim());
@@ -234,250 +469,616 @@ export function ChatModule({
     }
 
     setError(null);
-    const nextMessages: UiMessage[] = [
-      ...messages,
-      { role: 'user', content: trimmed },
-    ];
-    setMessages([...nextMessages, { role: 'assistant', content: '' }]);
+    setMissingByokProvider(null);
+    setSending(true);
     setInput('');
-    setStreaming(true);
 
-    const localKey = await keychainGet(`byok:${provider}`);
-
-    await api.streamChat({
-      workspaceId,
-      token,
-      provider,
-      modelId,
-      messages: nextMessages.map((m) => ({ role: m.role, content: m.content })),
-      localProviderKey: localKey,
-      onDelta: (text) => {
-        setMessages((prev) => {
-          const copy = [...prev];
-          const last = copy[copy.length - 1];
-          if (last && last.role === 'assistant') {
-            copy[copy.length - 1] = {
-              role: 'assistant',
-              content: last.content + text,
-            };
-          }
-          return copy;
-        });
-      },
-      onError: (msg) => {
-        setError(msg);
-      },
-    });
-    setStreaming(false);
-  }
-
-  function handleDownloadImage(img: GenerateImageResponse) {
-    const src = img.dataUrl ?? img.imageUrl;
-    if (!src) return;
-    const a = document.createElement('a');
-    a.href = src;
-    a.download = `quetzalcoatl-${Date.now()}.png`;
-    a.click();
-  }
-
-  async function handleCopyImage(img: GenerateImageResponse, idx: number) {
-    const src = img.dataUrl ?? img.imageUrl;
-    if (!src) return;
     try {
-      await navigator.clipboard?.writeText(src);
-      setCopiedIdx(idx);
-      setTimeout(() => setCopiedIdx(null), 1600);
-    } catch {
-      // ignore clipboard errors in headless mode
+      const localKey = await keychainGet(`byok:${provider}`);
+      const res = await api.sendChatMessage(
+        activeThread.id,
+        token,
+        {
+          content: trimmed,
+          provider,
+          model: modelId,
+          includeContext: activeThread.scope === 'master',
+        },
+        localKey,
+      );
+
+      setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
+      if (res.thread.scope === 'master') {
+        setMasterThread(res.thread);
+      } else {
+        setPersonalThreads((prev) =>
+          [res.thread, ...prev.filter((t) => t.id !== res.thread.id)],
+        );
+      }
+    } catch (err) {
+      setInput(trimmed);
+      if (
+        err instanceof ApiHttpError &&
+        (err.code === 'MISSING_BYOK_KEY' || err.status === 422)
+      ) {
+        setMissingByokProvider((err.provider as AIProvider) ?? provider);
+      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo obtener respuesta del proveedor.',
+      );
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function handleComposerKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void handleSend();
     }
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex-1 overflow-y-auto px-6 py-5">
-        <div className="mx-auto max-w-3xl space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="text-lg font-semibold text-[var(--text-primary)]">
-                Chat Multi-IA
-              </h1>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Contexto <code className="font-mono">{contextVersionId}</code> · origen llave:{' '}
-                <code className="font-mono">
-                  {activeProviderAvail?.activeSource ?? 'none'}
-                </code>
+    <div className="qtz-enter flex h-full min-h-0 overflow-hidden p-4 md:p-5">
+      <div className="qtz-glass-card flex min-h-0 flex-1 overflow-hidden rounded-2xl">
+        {/* Left Column: Master & Personal Chats */}
+        <aside className="flex w-[268px] shrink-0 flex-col border-r border-[#DCE4E2]/80 bg-[#F4F7F6]/70">
+          <div className="border-b border-[#DCE4E2]/80 p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#647980]">
+              Canal del equipo
+            </div>
+            {loadingThreads && !masterThread ? (
+              <div className="mt-2 flex items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white/80 p-3 text-[12px] text-[#647980]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D9488]" />
+                Cargando chats...
+              </div>
+            ) : masterThread ? (
+              <button
+                type="button"
+                onClick={() => setActiveThreadId(masterThread.id)}
+                className={`mt-2 flex w-full flex-col gap-1 rounded-xl border p-3 text-left transition-all ${
+                  activeThread?.id === masterThread.id
+                    ? 'border-[#0D9488] bg-[#F0FDFA] shadow-[0_6px_18px_-12px_rgba(13,148,136,0.55)]'
+                    : 'border-[#DCE4E2] bg-white/85 hover:border-[#99F6E4]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 font-display text-[13px] font-semibold text-[#0F1C20]">
+                    <Globe2 className="h-3.5 w-3.5 shrink-0 text-[#0D9488]" />
+                    <span className="truncate">{masterThread.title}</span>
+                  </span>
+                  <span className="shrink-0 rounded-full border border-[#99F6E4] bg-[#CCFBF1]/70 px-2 py-0.5 text-[10px] font-medium text-[#0F766E]">
+                    Workspace
+                  </span>
+                </div>
+                <p className="line-clamp-1 text-[11px] text-[#647980]">
+                  {masterThread.lastMessagePreview ||
+                    `Contexto global ${contextVersionId}`}
+                </p>
+              </button>
+            ) : null}
+          </div>
+
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex items-center justify-between px-3.5 pt-3.5 pb-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#647980]">
+                Mis Chats
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCreatePersonalChat()}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#0D9488] px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#0F766E]"
+              >
+                <Plus className="h-3 w-3" />
+                Nuevo chat
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 pb-3">
+              {personalThreads.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#C2CECB] bg-white/50 p-4 text-center text-[11.5px] text-[#647980]">
+                  Tus chats privados aparecerán aquí. Solo tú puedes verlos.
+                </div>
+              ) : (
+                personalThreads.map((thread) => {
+                  const isActive = activeThread?.id === thread.id;
+                  const isEditing = renamingId === thread.id;
+                  return (
+                    <div
+                      key={thread.id}
+                      className={`group rounded-xl border p-2.5 transition-colors ${
+                        isActive
+                          ? 'border-[#06B6D4] bg-[#ECFEFF]/90'
+                          : 'border-transparent bg-white/75 hover:border-[#DCE4E2] hover:bg-white'
+                      }`}
+                    >
+                      {isEditing ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleRenameSubmit(thread);
+                          }}
+                          className="flex items-center gap-1"
+                        >
+                          <input
+                            autoFocus
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            className="min-w-0 flex-1 rounded-md border border-[#0D9488] bg-white px-2 py-0.5 text-[12px] text-[#0F1C20] focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            aria-label="Guardar nombre"
+                            className="rounded p-1 text-[#0F766E] hover:bg-[#F0FDFA]"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Cancelar"
+                            onClick={() => setRenamingId(null)}
+                            className="rounded p-1 text-[#647980] hover:bg-[#EBF1EF]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-start justify-between gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setActiveThreadId(thread.id)}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-[#0F1C20]">
+                              <Lock className="h-3 w-3 shrink-0 text-[#0891B2]" />
+                              <span className="truncate">{thread.title}</span>
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] text-[#647980]">
+                              {thread.lastMessagePreview || 'Sin mensajes aún'}
+                            </div>
+                          </button>
+                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                            <button
+                              type="button"
+                              title="Renombrar"
+                              onClick={() => {
+                                setRenamingId(thread.id);
+                                setRenameDraft(thread.title);
+                              }}
+                              className="rounded p-1 text-[#647980] hover:bg-[#EBF1EF] hover:text-[#0F1C20]"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Eliminar"
+                              onClick={() => void handleDeleteThread(thread)}
+                              className="rounded p-1 text-[#647980] hover:bg-[#FFF1F2] hover:text-[#BE123C]"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </aside>
+
+        {/* Right Column: Active Conversation */}
+        <section className="flex min-w-0 flex-1 flex-col bg-white/80">
+          {/* Header */}
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE4E2]/80 px-5 py-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="truncate font-display text-[15.5px] font-semibold text-[#0F1C20]">
+                  {activeThread?.title ?? 'Multi-AI Chat'}
+                </h1>
+                {activeThread?.scope === 'master' ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-0.5 text-[11px] font-medium text-[#0F766E]">
+                    <Globe2 className="h-3 w-3" />
+                    Chat Maestro · Equipo
+                  </span>
+                ) : activeThread ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#A5F3FC] bg-[#ECFEFF] px-2.5 py-0.5 text-[11px] font-medium text-[#0E7490]">
+                    <Lock className="h-3 w-3" />
+                    Privado · Solo tú
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-0.5 text-[11.5px] text-[#647980]">
+                {activeThread?.scope === 'master'
+                  ? `Comparte historial con todo el equipo e inyecta CONTEXT.md (${contextVersionId}).`
+                  : 'Conversación privada persistida en PostgreSQL para tu usuario.'}
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+
+            <div className="flex flex-wrap items-center gap-2">
               <select
-                aria-label="Selector unificado de modelo"
-                value={`${provider}::${modelId}`}
+                value={provider}
                 onChange={(e) => {
-                  const [nextProv, nextModel] = e.target.value.split('::');
-                  if (nextProv && nextModel) {
-                    updateSelection(nextProv as AIProvider, nextModel);
-                  }
+                  const nextProv = e.target.value as AIProvider;
+                  const firstFromCatalog = modelCatalog?.availableModels.find(
+                    (m) => m.provider === nextProv,
+                  );
+                  const firstDefault = providers.find((p) => p.id === nextProv)
+                    ?.defaultModels[0];
+                  updateModelSelection(
+                    nextProv,
+                    firstFromCatalog?.id ?? firstDefault?.id ?? modelId,
+                  );
                 }}
-                className="max-w-[240px] truncate rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-primary)]"
+                aria-label="Proveedor de IA"
+                className="h-8 rounded-lg border border-[#DCE4E2] bg-white px-2.5 text-[12px] font-medium text-[#0F1C20] focus:border-[#0D9488] focus:outline-none"
+              >
+                {providers.map((p) => {
+                  const ok = providerAvailability.get(p.id)?.configured ?? false;
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.displayName} {ok ? '· Listo' : '· Sin llave'}
+                    </option>
+                  );
+                })}
+              </select>
+
+              <select
+                value={modelId}
+                onChange={(e) => updateModelSelection(provider, e.target.value)}
+                aria-label="Modelo"
+                className="h-8 max-w-[200px] rounded-lg border border-[#DCE4E2] bg-white px-2.5 font-mono text-[11.5px] text-[#0F1C20] focus:border-[#0D9488] focus:outline-none"
               >
                 {selectableModels.map((m) => (
-                  <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
-                    {m.provider.toUpperCase()} · {m.label}
+                  <option key={m.id} value={m.id}>
+                    {m.label}
                   </option>
                 ))}
               </select>
-            </div>
-          </div>
 
-          <div className="space-y-4">
-            {messages[0] && (
-              <div className="ml-auto max-w-xl rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2.5 text-xs leading-relaxed text-[var(--text-primary)]">
-                {messages[0].content}
-              </div>
-            )}
-
-            <div className="space-y-2.5">
-              <ActivityHeader
-                elapsedLabel={streaming ? '…' : '9s'}
-                completedSteps={traceSteps.filter((s) => s.status === 'done').length}
-                totalSteps={traceSteps.length}
-                isRunning={streaming}
-                expanded={traceExpanded}
-                onToggle={() => setTraceExpanded((prev) => !prev)}
-              />
-              {traceExpanded && (
-                <div className="space-y-2.5">
-                  <TaskProgressCard steps={traceSteps} />
-                  <ChangeSetReviewCard
-                    files={PHASE1_CHANGESET_FILES.slice(0, 3)}
-                    defaultExpanded
-                    runningTasksCount={streaming ? 1 : 0}
-                    footerLabel={streaming ? '1 task running' : 'Ready for review'}
-                    onReview={() => onOpenReview()}
-                    onSelectFile={(path) => onOpenReview(path)}
-                  />
-                </div>
+              {activeThread?.scope === 'master' && isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => void handleResetMaster()}
+                  title="Reiniciar historial del Chat Maestro"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DCE4E2] bg-white px-2.5 text-[11.5px] font-medium text-[#43565C] hover:border-[#F59E0B] hover:text-[#92400E]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reiniciar
+                </button>
               )}
             </div>
+          </header>
 
-            {messages.slice(1).map((m, idx) => (
-              <div
-                key={idx}
-                className={`max-w-2xl space-y-2 rounded-xl border px-4 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
-                  m.role === 'user'
-                    ? 'ml-auto border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
-                    : 'border-[var(--border-default)] bg-[var(--surface-canvas)] text-[var(--text-primary)]'
-                }`}
+          {/* Missing BYOK warning banner */}
+          {(!activeProviderConfigured || missingByokProvider) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FDE68A] bg-[#FFFBEB] px-5 py-2.5 text-[12px] text-[#78350F]">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 shrink-0 text-[#D97706]" />
+                <span>
+                  No hay API key activa para{' '}
+                  <strong>{missingByokProvider ?? provider}</strong> en tu
+                  bóveda o workspace.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onNavigateToByok}
+                className="rounded-lg bg-[#D97706] px-3 py-1 text-[11.5px] font-medium text-white hover:bg-[#B45309]"
               >
-                <div>{m.content || (streaming ? 'Pensando…' : '')}</div>
-                {m.image && (m.image.dataUrl || m.image.imageUrl) && (
-                  <div className="space-y-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] p-2">
-                    <img
-                      src={m.image.dataUrl ?? m.image.imageUrl ?? ''}
-                      alt={m.image.prompt}
-                      className="max-h-80 w-full rounded-md object-contain"
-                    />
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[var(--text-secondary)]">
-                      <span className="inline-flex items-center gap-1 font-mono">
-                        <ImageIcon className="h-3 w-3" />
-                        {m.image.provider} · {m.image.modelId} ({m.image.source})
-                      </span>
-                      <div className="flex items-center gap-1.5">
+                Configurar en Providers & Keys
+              </button>
+            </div>
+          )}
+
+          {/* Messages */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <div className="mx-auto flex max-w-3xl flex-col gap-4">
+              {hasMore && (
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    disabled={loadingOlder}
+                    onClick={() => void handleLoadOlder()}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#DCE4E2] bg-white px-3 py-1 text-[11.5px] font-medium text-[#43565C] hover:border-[#0D9488] hover:text-[#0F766E]"
+                  >
+                    {loadingOlder && (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    )}
+                    Cargar mensajes anteriores
+                  </button>
+                </div>
+              )}
+
+              {loadingMessages ? (
+                <div className="flex flex-col items-center justify-center gap-2 py-16 text-[13px] text-[#647980]">
+                  <Loader2 className="h-5 w-5 animate-spin text-[#0D9488]" />
+                  Cargando historial real...
+                </div>
+              ) : messages.length === 0 && generatedImages.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#C2CECB] bg-[#F4F7F6]/60 px-6 py-14 text-center">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F0FDFA] text-[#0D9488]">
+                    <MessageSquare className="h-5 w-5" />
+                  </span>
+                  <h2 className="mt-3 font-display text-[15px] font-semibold text-[#0F1C20]">
+                    {activeThread?.scope === 'master'
+                      ? 'Inicia la conversación del equipo'
+                      : 'Empieza un chat privado'}
+                  </h2>
+                  <p className="mt-1 max-w-md text-[12.5px] text-[#647980]">
+                    {activeThread?.scope === 'master'
+                      ? 'Cada mensaje y respuesta queda guardado en PostgreSQL para todo el workspace, usando el contexto maestro vigente.'
+                      : 'Solo tú puedes ver este hilo. Las respuestas provienen en vivo de tu proveedor BYOK configurado.'}
+                  </p>
+                </div>
+              ) : (
+                messages.map((msg) => {
+                  const isUser = msg.role === 'user';
+                  const authorLabel = isUser
+                    ? msg.authorName || currentUserName
+                    : `${msg.model || 'IA'}`;
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}
+                    >
+                      {!isUser && (
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0B1215] text-[#22D3EE]">
+                          <Sparkles className="h-3.5 w-3.5" />
+                        </div>
+                      )}
+                      <div
+                        className={`max-w-[85%] rounded-2xl px-4 py-3 ${
+                          isUser
+                            ? 'bg-[#0D9488] text-white'
+                            : 'border border-[#DCE4E2] bg-white text-[#0F1C20]'
+                        }`}
+                      >
+                        <div
+                          className={`mb-1 flex items-center gap-2 text-[10.5px] ${
+                            isUser ? 'text-[#CCFBF1]' : 'text-[#647980]'
+                          }`}
+                        >
+                          <span className="font-semibold">
+                            {activeThread?.scope === 'master' || !isUser
+                              ? authorLabel
+                              : 'Tú'}
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            {formatMsgTime(msg.createdAt)}
+                          </span>
+                          {!isUser && (msg.tokensIn > 0 || msg.tokensOut > 0) && (
+                            <span className="font-mono tabular-nums">
+                              · {msg.tokensIn + msg.tokensOut} tok
+                            </span>
+                          )}
+                        </div>
+                        {isUser ? (
+                          <p className="whitespace-pre-wrap text-[13px] leading-relaxed">
+                            {msg.content}
+                          </p>
+                        ) : (
+                          <MarkdownMessage content={msg.content} />
+                        )}
+                      </div>
+                      {isUser && activeThread?.scope === 'master' && (
+                        <div
+                          title={authorLabel}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#101A1E] text-[10px] font-semibold text-[#FCD34D]"
+                        >
+                          {getInitials(authorLabel)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+
+              {generatedImages.map((item) => {
+                const src = item.image.dataUrl ?? item.image.imageUrl ?? '';
+                return (
+                  <div key={item.id} className="flex gap-3">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0B1215] text-[#F59E0B]">
+                      <ImageIcon className="h-3.5 w-3.5" />
+                    </div>
+                    <div className="max-w-md space-y-2 rounded-2xl border border-[#DCE4E2] bg-white p-3">
+                      <div className="text-[11px] font-medium text-[#43565C]">
+                        {item.image.modelId} · {item.prompt}
+                      </div>
+                      {src && (
+                        <img
+                          src={src}
+                          alt={item.prompt}
+                          className="w-full rounded-xl border border-[#DCE4E2]"
+                        />
+                      )}
+                      <div className="flex items-center gap-2">
+                        {src && (
+                          <a
+                            href={src}
+                            download={`quetzalcoatl-${item.id}.png`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4E2] px-2.5 py-1 text-[11px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+                          >
+                            <Download className="h-3 w-3" />
+                            Descargar
+                          </a>
+                        )}
                         <button
                           type="button"
-                          onClick={() => handleDownloadImage(m.image!)}
-                          className="inline-flex items-center gap-1 rounded border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
+                          onClick={() => {
+                            void navigator.clipboard
+                              .writeText(item.image.imageUrl ?? item.prompt)
+                              .catch(() => {});
+                            setCopiedImgId(item.id);
+                            window.setTimeout(() => setCopiedImgId(null), 1500);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4E2] px-2.5 py-1 text-[11px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
                         >
-                          <Download className="h-2.5 w-2.5" />
-                          Descargar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyImage(m.image!, idx)}
-                          className="inline-flex items-center gap-1 rounded border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
-                        >
-                          <Copy className="h-2.5 w-2.5" />
-                          {copiedIdx === idx ? 'Copiado' : 'Copiar'}
+                          {copiedImgId === item.id ? (
+                            <Check className="h-3 w-3 text-[#0D9488]" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          {copiedImgId === item.id ? 'Copiado' : 'Copiar'}
                         </button>
                       </div>
                     </div>
                   </div>
+                );
+              })}
+
+              {sending && (
+                <div className="flex items-center gap-2.5 text-[12.5px] text-[#43565C]">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0B1215] text-[#22D3EE]">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  </div>
+                  <span>
+                    {imageMode
+                      ? 'Generando imagen...'
+                      : `Esperando respuesta real de ${provider} (${modelId})...`}
+                  </span>
+                </div>
+              )}
+
+              {error && (
+                <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-2.5 text-[12px] text-[#BE123C]">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                  {missingByokProvider && (
+                    <button
+                      type="button"
+                      onClick={onNavigateToByok}
+                      className="rounded-lg bg-[#BE123C] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#9F1239]"
+                    >
+                      Ir a Providers & Keys
+                    </button>
+                  )}
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
+          </div>
+
+          {/* Composer */}
+          <div className="border-t border-[#DCE4E2]/80 bg-[#F4F7F6]/60 px-5 py-3">
+            {citeOpen && (
+              <div className="mx-auto mb-2 max-w-3xl rounded-xl border border-[#DCE4E2] bg-white p-2.5">
+                <div className="flex items-center gap-2">
+                  <Search className="h-3.5 w-3.5 text-[#647980]" />
+                  <input
+                    value={citeQuery}
+                    onChange={(e) => setCiteQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleSearchCitations();
+                      }
+                    }}
+                    placeholder="Buscar en CONTEXT.md, ADRs o investigaciones..."
+                    className="min-w-0 flex-1 text-[12px] text-[#0F1C20] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={citing}
+                    onClick={() => void handleSearchCitations()}
+                    className="rounded-lg bg-[#0D9488] px-2.5 py-1 text-[11px] font-medium text-white"
+                  >
+                    {citing ? 'Buscando...' : 'Buscar'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCiteOpen(false)}
+                    className="rounded p-1 text-[#647980] hover:bg-[#F4F7F6]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {citeMatches.length > 0 && (
+                  <div className="mt-2 space-y-1">
+                    {citeMatches.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => insertCitation(m)}
+                        className="block w-full rounded-lg border border-[#DCE4E2] bg-[#F4F7F6]/70 px-2.5 py-1.5 text-left text-[11.5px] hover:border-[#0D9488]"
+                      >
+                        <div className="font-mono text-[10.5px] font-medium text-[#0F766E]">
+                          @{m.sourcePath}
+                        </div>
+                        <div className="line-clamp-1 text-[#43565C]">
+                          {m.content}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
-            ))}
-          </div>
+            )}
 
-          {error && (
-            <div className="rounded-lg border border-[var(--status-fail-border)] bg-[var(--status-fail-bg)] px-3 py-2 text-xs text-[var(--status-fail)]">
-              {error}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="shrink-0 border-t border-[var(--border-default)] bg-[var(--surface-subtle)] px-6 py-3">
-        <div className="mx-auto max-w-3xl space-y-2">
-          <div className="flex items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-1">
-            <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
-            <input
-              type="text"
-              value={citeQuery}
-              onChange={(e) => setCiteQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void handleSearchCitations();
+            <div className="mx-auto max-w-3xl rounded-2xl border border-[#DCE4E2] bg-white p-2.5 shadow-[0_8px_24px_-18px_rgba(11,18,21,0.2)] focus-within:border-[#0D9488]">
+              <textarea
+                rows={2}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleComposerKeyDown}
+                placeholder={
+                  imageMode
+                    ? 'Describe la imagen que quieres generar...'
+                    : activeThread?.scope === 'master'
+                      ? 'Escribe al Chat Maestro del equipo... (Enter envía, Shift+Enter salto de línea)'
+                      : 'Escribe tu mensaje... (Enter envía, Shift+Enter salto de línea)'
                 }
-              }}
-              placeholder="Citas @ (pgvector): busca reglas en CONTEXT.md, ADRs o investigaciones…"
-              className="min-w-0 flex-1 bg-transparent text-[11px] text-[var(--text-primary)] focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => void handleSearchCitations()}
-              disabled={citing}
-              className="shrink-0 rounded border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
-            >
-              {citing ? '…' : 'Citar @'}
-            </button>
-          </div>
-          {citeMatches.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {citeMatches.map((m) => (
+                className="w-full resize-none bg-transparent px-1.5 text-[13px] text-[#0F1C20] placeholder:text-[#647980] focus:outline-none"
+              />
+              <div className="mt-1.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCiteOpen((v) => !v)}
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                      citeOpen
+                        ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
+                        : 'border-[#DCE4E2] text-[#43565C] hover:text-[#0F1C20]'
+                    }`}
+                  >
+                    @ Contexto
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImageMode((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                      imageMode
+                        ? 'border-[#F59E0B] bg-[#FFFBEB] text-[#92400E]'
+                        : 'border-[#DCE4E2] text-[#43565C] hover:text-[#0F1C20]'
+                    }`}
+                  >
+                    <ImageIcon className="h-3 w-3" />
+                    Imagen
+                  </button>
+                </div>
+
                 <button
-                  key={m.id}
                   type="button"
-                  onClick={() => insertCitation(m)}
-                  className="max-w-full truncate rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[10px] text-[var(--accent-primary)]"
+                  disabled={sending || input.trim().length === 0 || !activeThread}
+                  onClick={() => void handleSend()}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 text-[12px] font-medium text-white transition-colors hover:bg-[#0F766E] disabled:opacity-50"
                 >
-                  + @{m.sourcePath} ({Math.round(Math.max(0, m.score) * 100)}%)
+                  {sending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  Enviar
                 </button>
-              ))}
+              </div>
             </div>
-          )}
-          <UnifiedComposer
-            value={input}
-            onChange={setInput}
-            onSubmit={() => void handleSend()}
-            placeholder={
-              imageMode
-                ? 'Describe la imagen que quieres generar…'
-                : 'Escribe un mensaje, /imagen <prompt> o usa @ para contexto…'
-            }
-            disabled={streaming}
-            providers={providers}
-            provider={provider}
-            modelId={modelId}
-            onProviderChange={(next) => {
-              const first = providers.find((p) => p.id === next)?.defaultModels[0];
-              updateSelection(next, first?.id ?? modelId);
-            }}
-            onModelChange={(nextModel) => updateSelection(provider, nextModel)}
-            contextLabel={contextVersionId}
-            imageMode={imageMode}
-            onToggleImageMode={() => setImageMode((prev) => !prev)}
-          />
-        </div>
+          </div>
+        </section>
       </div>
     </div>
   );

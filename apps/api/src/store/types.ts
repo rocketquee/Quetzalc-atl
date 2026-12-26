@@ -11,6 +11,10 @@ import type {
   ChangeSetFileEntry,
   ChangeSetRecord,
   ChangeSetStatus,
+  ChatMessageRecord,
+  ChatRole,
+  ChatThread,
+  ChatThreadScope,
   ContextChunkMatch,
   ContextSourceType,
   ContextSnapshot,
@@ -117,6 +121,27 @@ export interface UpsertExecutionRunInput {
   exitCode: number | null;
   outputSummary: string;
   startedAt: string;
+}
+
+export interface CreateChatThreadInput {
+  workspaceId: string;
+  scope: ChatThreadScope;
+  ownerUserId: string | null;
+  title: string;
+  provider: AIProvider;
+  model: string;
+  systemPrompt: string | null;
+}
+
+export interface CreateChatMessageInput {
+  threadId: string;
+  authorUserId: string | null;
+  role: ChatRole;
+  content: string;
+  provider: string | null;
+  model: string | null;
+  tokensIn: number;
+  tokensOut: number;
 }
 
 export interface DataStore {
@@ -446,6 +471,42 @@ export interface DataStore {
     limit?: number,
   ): Promise<SyncedExecution[]>;
   upsertExecutionRun(input: UpsertExecutionRunInput): Promise<SyncedExecution>;
+
+  getOrCreateMasterChatThread(workspaceId: string): Promise<ChatThread>;
+  listPersonalChatThreads(
+    workspaceId: string,
+    ownerUserId: string,
+  ): Promise<ChatThread[]>;
+  getChatThreadById(threadId: string): Promise<ChatThread | null>;
+  createChatThread(input: CreateChatThreadInput): Promise<ChatThread>;
+  updateChatThread(
+    threadId: string,
+    patch: Partial<{
+      title: string;
+      provider: AIProvider;
+      model: string;
+      systemPrompt: string | null;
+    }>,
+  ): Promise<ChatThread | null>;
+  resetMasterChatThread(
+    threadId: string,
+    patch?: Partial<{
+      title: string;
+      provider: AIProvider;
+      model: string;
+      systemPrompt: string | null;
+    }>,
+  ): Promise<ChatThread | null>;
+  deleteChatThread(threadId: string): Promise<boolean>;
+  listChatMessages(
+    threadId: string,
+    options?: { limit?: number; before?: string },
+  ): Promise<{
+    messages: ChatMessageRecord[];
+    hasMore: boolean;
+    nextCursor: string | null;
+  }>;
+  createChatMessage(input: CreateChatMessageInput): Promise<ChatMessageRecord>;
 
   close?(): Promise<void>;
 }

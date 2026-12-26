@@ -11,6 +11,8 @@ import {
   type ChangeSetFileEntry,
   type ChangeSetRecord,
   type ChangeSetStatus,
+  type ChatMessageRecord,
+  type ChatThread,
   type ContextChunkMatch,
   type ContextSnapshot,
   type ContextSourceType,
@@ -40,6 +42,8 @@ import { cosineSimilarity } from '../modules/context/embeddings.js';
 import { buildTimeseriesBuckets } from '../utils/redact.js';
 import { loadLocalContextSnapshot } from './context-loader.js';
 import type {
+  CreateChatMessageInput,
+  CreateChatThreadInput,
   DataStore,
   PkcePendingState,
   StoredCalendarIntegration,
@@ -95,6 +99,8 @@ export class InMemoryDataStore implements DataStore {
     createdAt: string;
   }> = [];
   private readonly executionRuns = new Map<string, SyncedExecution>();
+  private readonly chatThreads = new Map<string, ChatThread>();
+  private readonly chatMessages: ChatMessageRecord[] = [];
   private readonly contextSnapshot: ContextSnapshot;
 
   constructor() {
@@ -1528,6 +1534,210 @@ export class InMemoryDataStore implements DataStore {
     };
     this.executionRuns.set(compositeKey, record);
     return record;
+  }
+
+  private withLastPreview(thread: ChatThread): ChatThread {
+    let latest: ChatMessageRecord | undefined;
+    for (const msg of this.chatMessages) {
+      if (msg.threadId !== thread.id) continue;
+      if (!latest || Date.parse(msg.createdAt) >= Date.parse(latest.createdAt)) {
+        latest = msg;
+      }
+    }
+    return {
+      ...thread,
+      lastMessagePreview: latest ? latest.content.slice(0, 96) : null,
+    };
+  }
+
+  async getOrCreateMasterChatThread(workspaceId: string): Promise<ChatThread> {
+    for (const thread of this.chatThreads.values()) {
+      if (thread.workspaceId === workspaceId && thread.scope === 'master') {
+        return this.withLastPreview(thread);
+      }
+    }
+    const nowIso = new Date().toISOString();
+    const created: ChatThread = {
+      id: randomUUID(),
+      workspaceId,
+      scope: 'master',
+      ownerUserId: null,
+      title: 'Chat Maestro',
+      provider: 'openrouter',
+      model: 'openai/gpt-4o-mini',
+      systemPrompt: null,
+      lastMessagePreview: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.chatThreads.set(created.id, created);
+    return created;
+  }
+
+  async listPersonalChatThreads(
+    workspaceId: string,
+    ownerUserId: string,
+  ): Promise<ChatThread[]> {
+    return Array.from(this.chatThreads.values())
+      .filter(
+        (t) =>
+          t.workspaceId === workspaceId &&
+          t.scope === 'personal' &&
+          t.ownerUserId === ownerUserId,
+      )
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+      .map((t) => this.withLastPreview(t));
+  }
+
+  async getChatThreadById(threadId: string): Promise<ChatThread | null> {
+    const found = this.chatThreads.get(threadId);
+    return found ? this.withLastPreview(found) : null;
+  }
+
+  async createChatThread(input: CreateChatThreadInput): Promise<ChatThread> {
+    const nowIso = new Date().toISOString();
+    const created: ChatThread = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      scope: input.scope,
+      ownerUserId: input.ownerUserId,
+      title: input.title,
+      provider: input.provider,
+      model: input.model,
+      systemPrompt: input.systemPrompt,
+      lastMessagePreview: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.chatThreads.set(created.id, created);
+    return created;
+  }
+
+  async updateChatThread(
+    threadId: string,
+    patch: Partial<{
+      title: string;
+      provider: AIProvider;
+      model: string;
+      systemPrompt: string | null;
+    }>,
+  ): Promise<ChatThread | null> {
+    const existing = this.chatThreads.get(threadId);
+    if (!existing) return null;
+    const updated: ChatThread = {
+      ...existing,
+      title: patch.title ?? existing.title,
+      provider: patch.provider ?? existing.provider,
+      model: patch.model ?? existing.model,
+      systemPrompt:
+        patch.systemPrompt !== undefined
+          ? patch.systemPrompt
+          : existing.systemPrompt,
+      updatedAt: new Date().toISOString(),
+    };
+    this.chatThreads.set(threadId, updated);
+    return this.withLastPreview(updated);
+  }
+
+  async resetMasterChatThread(
+    threadId: string,
+    patch?: Partial<{
+      title: string;
+      provider: AIProvider;
+      model: string;
+      systemPrompt: string | null;
+    }>,
+  ): Promise<ChatThread | null> {
+    const existing = this.chatThreads.get(threadId);
+    if (!existing || existing.scope !== 'master') return null;
+    for (let i = this.chatMessages.length - 1; i >= 0; i -= 1) {
+      if (this.chatMessages[i]?.threadId === threadId) {
+        this.chatMessages.splice(i, 1);
+      }
+    }
+    const updated: ChatThread = {
+      ...existing,
+      title: patch?.title ?? existing.title,
+      provider: patch?.provider ?? existing.provider,
+      model: patch?.model ?? existing.model,
+      systemPrompt:
+        patch?.systemPrompt !== undefined
+          ? patch.systemPrompt
+          : existing.systemPrompt,
+      lastMessagePreview: null,
+      updatedAt: new Date().toISOString(),
+    };
+    this.chatThreads.set(threadId, updated);
+    return updated;
+  }
+
+  async deleteChatThread(threadId: string): Promise<boolean> {
+    const existed = this.chatThreads.delete(threadId);
+    if (!existed) return false;
+    for (let i = this.chatMessages.length - 1; i >= 0; i -= 1) {
+      if (this.chatMessages[i]?.threadId === threadId) {
+        this.chatMessages.splice(i, 1);
+      }
+    }
+    return true;
+  }
+
+  async listChatMessages(
+    threadId: string,
+    options?: { limit?: number; before?: string },
+  ): Promise<{
+    messages: ChatMessageRecord[];
+    hasMore: boolean;
+    nextCursor: string | null;
+  }> {
+    const safeLimit = Math.min(100, Math.max(1, Math.trunc(options?.limit ?? 50)));
+    const beforeMs = options?.before ? Date.parse(options.before) : null;
+    const filtered = this.chatMessages
+      .filter((m) => {
+        if (m.threadId !== threadId) return false;
+        if (beforeMs !== null && Number.isFinite(beforeMs)) {
+          return Date.parse(m.createdAt) < beforeMs;
+        }
+        return true;
+      })
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+
+    const hasMore = filtered.length > safeLimit;
+    const pageDesc = filtered.slice(0, safeLimit);
+    const messages = pageDesc.reverse();
+    const nextCursor = hasMore ? (messages[0]?.createdAt ?? null) : null;
+    return { messages, hasMore, nextCursor };
+  }
+
+  async createChatMessage(
+    input: CreateChatMessageInput,
+  ): Promise<ChatMessageRecord> {
+    const nowIso = new Date().toISOString();
+    const authorName = input.authorUserId
+      ? (this.users.get(input.authorUserId)?.displayName ?? null)
+      : null;
+    const msg: ChatMessageRecord = {
+      id: randomUUID(),
+      threadId: input.threadId,
+      authorUserId: input.authorUserId,
+      authorName,
+      role: input.role,
+      content: input.content,
+      provider: input.provider,
+      model: input.model,
+      tokensIn: input.tokensIn,
+      tokensOut: input.tokensOut,
+      createdAt: nowIso,
+    };
+    this.chatMessages.push(msg);
+    const thread = this.chatThreads.get(input.threadId);
+    if (thread) {
+      this.chatThreads.set(input.threadId, {
+        ...thread,
+        updatedAt: nowIso,
+      });
+    }
+    return msg;
   }
 
   async close(): Promise<void> {
