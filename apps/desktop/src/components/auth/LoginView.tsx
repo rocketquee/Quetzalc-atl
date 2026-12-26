@@ -1,42 +1,31 @@
-import { useCallback, useEffect, useState } from 'react';
 import {
-  AlertCircle,
-  BookOpen,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  ExternalLink,
-  Github,
-  KeyRound,
-  Loader2,
-  Mail,
-  RefreshCw,
-  Server,
-  X,
-} from 'lucide-react';
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import type { AuthProvider, AuthSessionResponse } from '@quetzalcoatl/contracts';
 import {
   ApiConnectionError,
-  DEFAULT_API_TARGET,
   api,
   generateBrowserPkcePair,
-  getApiBaseUrl,
-  getDisplayApiTarget,
   getServerWakeState,
   onServerWakeState,
-  setApiBaseUrl,
   type HealthResponse,
   type ServerWakeState,
 } from '../../lib/api.ts';
-import { QuetzalcoatlLogo } from '../brand/BrandMarks.tsx';
 import { isTauriRuntime } from '../../lib/keychain.ts';
 import {
   cancelDesktopOAuth,
   openBrowserAndWaitCallback,
   reserveDesktopLoopback,
 } from '../../lib/oauth-native.ts';
+import './LoginView.css';
 
-const WEB_PKCE_STORAGE_KEY = 'quetzalcoatl.pendingOAuth';
+const PENDING_AUTH_SLOT = 'qtz_pending_auth';
 
 interface PendingWebOAuth {
   provider: AuthProvider;
@@ -46,6 +35,14 @@ interface PendingWebOAuth {
   pendingInviteCode?: string;
 }
 
+interface PendingEmailAuth {
+  state: string;
+  codeVerifier: string;
+  redirectUri: string;
+  email: string;
+  displayName?: string;
+}
+
 interface LoginViewProps {
   onAuthenticated: (
     session: AuthSessionResponse,
@@ -53,48 +50,108 @@ interface LoginViewProps {
   ) => void;
 }
 
+function formatInviteCode(raw: string): string {
+  let clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.startsWith('QTZ')) clean = clean.slice(3);
+  const parts = clean.slice(0, 8).match(/.{1,4}/g);
+  return parts ? `QTZ-${parts.join('-')}` : '';
+}
+
+function GoogleGlyph() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+      />
+    </svg>
+  );
+}
+
+function GitHubGlyph() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z" />
+    </svg>
+  );
+}
+
 export function LoginView({ onAuthenticated }: LoginViewProps) {
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [connError, setConnError] = useState<ApiConnectionError | null>(null);
-  const [checkingHealth, setCheckingHealth] = useState(true);
+  const [connUnavailable, setConnUnavailable] = useState(false);
   const [wakeState, setWakeState] = useState<ServerWakeState>(() =>
     getServerWakeState(),
   );
-  const [showGuide, setShowGuide] = useState(false);
-  const [showServerConfig, setShowServerConfig] = useState(false);
-  const [serverUrlInput, setServerUrlInput] = useState(() => getApiBaseUrl());
 
-  const [showMagicInput, setShowMagicInput] = useState(false);
-  const [magicEmail, setMagicEmail] = useState('');
-  const [showInviteInput, setShowInviteInput] = useState(false);
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteCode, setInviteCode] = useState('');
+
+  const [step, setStep] = useState<'auth' | 'check'>('auth');
+  const [otp, setOtp] = useState<string[]>(['', '', '', '', '', '']);
+  const [cooldownSec, setCooldownSec] = useState(0);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [statusIsError, setStatusIsError] = useState(false);
+  const [emailSubmitting, setEmailSubmitting] = useState(false);
+  const [pendingEmailAuth, setPendingEmailAuth] =
+    useState<PendingEmailAuth | null>(null);
 
   const [waitingProvider, setWaitingProvider] = useState<AuthProvider | null>(
     null,
   );
-  const [loadingDev, setLoadingDev] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [socialBusy, setSocialBusy] = useState<AuthProvider | null>(null);
+  const [authError, setAuthError] = useState('');
+
+  const emailRef = useRef<HTMLInputElement | null>(null);
+  const inviteRef = useRef<HTMLInputElement | null>(null);
+  const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const cooldownRef = useRef<number | null>(null);
+
+  const clearCooldown = useCallback(() => {
+    if (cooldownRef.current !== null) {
+      window.clearInterval(cooldownRef.current);
+      cooldownRef.current = null;
+    }
+  }, []);
+
+  const startCooldown = useCallback(() => {
+    clearCooldown();
+    setCooldownSec(30);
+    cooldownRef.current = window.setInterval(() => {
+      setCooldownSec((prev) => {
+        if (prev <= 1) {
+          clearCooldown();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  }, [clearCooldown]);
+
+  useEffect(() => clearCooldown, [clearCooldown]);
 
   const checkHealth = useCallback(async () => {
-    setCheckingHealth(true);
-    setConnError(null);
+    setConnUnavailable(false);
     try {
-      const h = await api.health();
-      setHealth(h);
-    } catch (err) {
+      const next = await api.health();
+      setHealth(next);
+    } catch {
       setHealth(null);
-      if (err instanceof ApiConnectionError) {
-        setConnError(err);
-      } else {
-        setConnError(
-          new ApiConnectionError(
-            getDisplayApiTarget(),
-            err instanceof Error ? err.message : 'Error de red',
-          ),
-        );
-      }
-    } finally {
-      setCheckingHealth(false);
+      setConnUnavailable(true);
     }
   }, []);
 
@@ -106,7 +163,7 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
     return onServerWakeState(setWakeState);
   }, []);
 
-  // Handle OAuth callback redirect when running in Vite web preview (not Tauri native)
+  // Handle redirect callback when previewed in a browser tab
   useEffect(() => {
     if (isTauriRuntime()) return;
     const params = new URLSearchParams(window.location.search);
@@ -115,22 +172,22 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
     const oauthErr = params.get('error');
     if (!code && !oauthErr) return;
 
-    const rawPending = window.sessionStorage.getItem(WEB_PKCE_STORAGE_KEY);
-    window.sessionStorage.removeItem(WEB_PKCE_STORAGE_KEY);
+    const rawPending = window.sessionStorage.getItem(PENDING_AUTH_SLOT);
+    window.sessionStorage.removeItem(PENDING_AUTH_SLOT);
     window.history.replaceState({}, document.title, '/');
 
     if (oauthErr) {
-      setError(`El proveedor canceló o rechazó el acceso (${oauthErr}).`);
+      setAuthError('Se canceló el inicio de sesión.');
       return;
     }
     if (!rawPending || !code || !returnedState) {
-      setError('No se encontró una sesión OAuth pendiente válida.');
+      setAuthError('No pudimos completar tu acceso. Intenta de nuevo.');
       return;
     }
 
     const pending = JSON.parse(rawPending) as PendingWebOAuth;
     if (pending.state !== returnedState) {
-      setError('El parámetro state de OAuth no coincide (protección CSRF).');
+      setAuthError('No pudimos validar tu sesión. Intenta de nuevo.');
       return;
     }
 
@@ -146,16 +203,8 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
       .then((session) => {
         onAuthenticated(session, pending.pendingInviteCode);
       })
-      .catch((err) => {
-        if (err instanceof ApiConnectionError) {
-          setConnError(err);
-        } else {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'No se pudo intercambiar el código OAuth.',
-          );
-        }
+      .catch(() => {
+        setAuthError('No pudimos iniciar tu sesión. Intenta de nuevo.');
       })
       .finally(() => setWaitingProvider(null));
   }, [onAuthenticated]);
@@ -164,41 +213,74 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
   const githubConfigured = Boolean(health?.oauthProviders?.github);
   const devAuthEnabled = Boolean(health?.allowDevAuth);
 
-  async function handleCancelOAuth() {
+  const cleanedInvite = inviteCode.trim()
+    ? inviteCode.trim().toUpperCase()
+    : undefined;
+
+  async function handleCancelWaiting() {
     if (isTauriRuntime()) {
       await cancelDesktopOAuth().catch(() => {});
     }
     setWaitingProvider(null);
-    setError('Inicio de sesión cancelado por el usuario.');
+    setSocialBusy(null);
+    setAuthError('Inicio de sesión cancelado.');
   }
 
-  async function handleRealOAuth(provider: 'google' | 'github') {
-    setError(null);
-    setConnError(null);
+  async function handleSocial(provider: 'google' | 'github') {
+    setAuthError('');
+    setConnUnavailable(false);
 
     const isConfigured =
       provider === 'google' ? googleConfigured : githubConfigured;
+
     if (!isConfigured) {
-      const vars =
-        provider === 'google'
-          ? 'GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET'
-          : 'GITHUB_CLIENT_ID y GITHUB_CLIENT_SECRET';
-      setError(
-        `${provider === 'google' ? 'Google' : 'GitHub'} OAuth aún no está configurado en el backend (${vars} en apps/api/.env). Consulta docs/DEPLOY_ONLINE.md.${devAuthEnabled ? ' También puedes usar "Entrar en modo dev local" abajo.' : ''}`,
+      if (devAuthEnabled) {
+        setSocialBusy(provider);
+        try {
+          const { codeVerifier, codeChallenge } = await generateBrowserPkcePair();
+          const redirectUri = 'http://127.0.0.1:41234/callback';
+          const targetEmail = email.trim() || 'owner@quetzalcoatl.dev';
+          const start = await api.pkceStart({
+            provider,
+            redirectUri,
+            codeChallenge,
+            email: targetEmail,
+          });
+          const session = await api.pkceExchange({
+            provider,
+            code: `dev-${Date.now()}`,
+            codeVerifier,
+            state: start.state,
+            redirectUri,
+            email: targetEmail,
+            displayName: fullName.trim() || targetEmail.split('@')[0] || 'Usuario',
+          });
+          onAuthenticated(session, cleanedInvite);
+        } catch (err) {
+          if (err instanceof ApiConnectionError) {
+            setConnUnavailable(true);
+          } else {
+            setAuthError('No pudimos iniciar sesión en este momento.');
+          }
+        } finally {
+          setSocialBusy(null);
+        }
+        return;
+      }
+
+      setAuthError(
+        `El acceso con ${provider === 'google' ? 'Google' : 'GitHub'} no está disponible por el momento.`,
       );
       return;
     }
 
+    setSocialBusy(provider);
     setWaitingProvider(provider);
-    const cleanedInvite = inviteCode.trim()
-      ? inviteCode.trim().toUpperCase()
-      : undefined;
 
     try {
       const { codeVerifier, codeChallenge } = await generateBrowserPkcePair();
 
       if (isTauriRuntime()) {
-        // Desktop native flow: reserve loopback socket, open OS default browser, wait asynchronously
         const { redirectUri } = await reserveDesktopLoopback();
         const start = await api.pkceStart({
           provider,
@@ -210,17 +292,10 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
         );
 
         if (callback.error) {
-          throw new Error(
-            `El proveedor canceló o rechazó el acceso (${callback.error}).`,
-          );
+          throw new Error('cancelled');
         }
-        if (!callback.code || !callback.state) {
-          throw new Error('No se recibió el código de autorización del navegador.');
-        }
-        if (callback.state !== start.state) {
-          throw new Error(
-            'El parámetro state recibido no coincide (protección CSRF).',
-          );
+        if (!callback.code || !callback.state || callback.state !== start.state) {
+          throw new Error('invalid_callback');
         }
 
         const session = await api.pkceExchange({
@@ -232,7 +307,6 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
         });
         onAuthenticated(session, cleanedInvite);
       } else {
-        // Web preview flow: redirect browser to authorizationUrl and complete on /auth/callback
         const redirectUri = `${window.location.origin}/auth/callback`;
         const start = await api.pkceStart({
           provider,
@@ -247,422 +321,517 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
           pendingInviteCode: cleanedInvite,
         };
         window.sessionStorage.setItem(
-          WEB_PKCE_STORAGE_KEY,
+          PENDING_AUTH_SLOT,
           JSON.stringify(pending),
         );
         window.location.assign(start.authorizationUrl);
       }
     } catch (err) {
       if (err instanceof ApiConnectionError) {
-        setConnError(err);
-      } else if (err === 'oauth_cancelled' || (err instanceof Error && err.message === 'oauth_cancelled')) {
-        setError('Inicio de sesión cancelado.');
-      } else if (err === 'oauth_timeout' || (err instanceof Error && err.message === 'oauth_timeout')) {
-        setError('Se agotó el tiempo esperando confirmación en el navegador.');
+        setConnUnavailable(true);
+      } else if (
+        err === 'oauth_cancelled' ||
+        (err instanceof Error &&
+          (err.message === 'oauth_cancelled' || err.message === 'cancelled'))
+      ) {
+        setAuthError('Inicio de sesión cancelado.');
+      } else if (
+        err === 'oauth_timeout' ||
+        (err instanceof Error && err.message === 'oauth_timeout')
+      ) {
+        setAuthError('Se agotó el tiempo de espera. Intenta de nuevo.');
       } else {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'No fue posible completar el inicio de sesión.',
-        );
+        setAuthError('No pudimos completar el acceso. Intenta de nuevo.');
       }
     } finally {
+      setSocialBusy(null);
       if (isTauriRuntime()) {
         setWaitingProvider(null);
       }
     }
   }
 
-  async function handleDevSignIn(provider: AuthProvider = 'google', emailOverride?: string) {
-    setError(null);
-    setConnError(null);
-    setLoadingDev(true);
+  async function requestEmailAccess(isResend: boolean): Promise<boolean> {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) return false;
+
+    setEmailSubmitting(true);
+    setAuthError('');
+    setStatusIsError(false);
+
     try {
-      const { codeVerifier, codeChallenge } = await generateBrowserPkcePair();
-      const redirectUri = 'http://127.0.0.1:41234/callback';
-      const email =
-        emailOverride?.trim() ||
-        (provider === 'magic_link'
-          ? magicEmail.trim()
-          : 'owner@quetzalcoatl.dev');
-      if (!email) {
-        setError('Ingresa un correo electrónico.');
-        return;
-      }
+      const { codeVerifier } = await generateBrowserPkcePair();
+      const redirectUri = isTauriRuntime()
+        ? 'http://127.0.0.1:41234/callback'
+        : `${window.location.origin}/auth/callback`;
 
       const start = await api.pkceStart({
-        provider,
+        provider: 'magic_link',
         redirectUri,
-        codeChallenge: provider === 'magic_link' ? undefined : codeChallenge,
-        email,
+        email: trimmedEmail,
       });
 
-      const session = await api.pkceExchange({
-        provider,
-        code: `dev-code-${Date.now()}`,
-        codeVerifier,
+      setPendingEmailAuth({
         state: start.state,
+        codeVerifier,
         redirectUri,
-        email,
-        displayName: email.split('@')[0] ?? 'Dev User',
+        email: trimmedEmail,
+        displayName: fullName.trim() || undefined,
       });
-      onAuthenticated(
-        session,
-        inviteCode.trim() ? inviteCode.trim().toUpperCase() : undefined,
-      );
+      setStatusMsg(isResend ? 'Te enviamos un correo nuevo.' : '');
+      return true;
     } catch (err) {
+      setPendingEmailAuth(null);
       if (err instanceof ApiConnectionError) {
-        setConnError(err);
+        setConnUnavailable(true);
+        if (isResend) {
+          setStatusIsError(true);
+          setStatusMsg('No pudimos contactar el servidor. Intenta en un momento.');
+        } else {
+          setAuthError('No pudimos contactar tu espacio. Intenta de nuevo.');
+        }
       } else {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'No se pudo iniciar sesión en modo dev.',
-        );
+        const message =
+          'El acceso por correo aún no está habilitado. Usa Google o GitHub mientras tanto.';
+        if (isResend) {
+          setStatusIsError(true);
+          setStatusMsg(message);
+        } else {
+          setStatusMsg(message);
+          setStatusIsError(false);
+        }
       }
+      return true;
     } finally {
-      setLoadingDev(false);
+      setEmailSubmitting(false);
     }
   }
 
-  return (
-    <div className="qtz-atmosphere flex min-h-screen flex-col items-center justify-center p-6">
-      <div className="w-full max-w-[420px] space-y-5">
-        <div className="flex flex-col items-center text-center">
-          <QuetzalcoatlLogo className="mb-3 h-16 w-16 shadow-[0_14px_32px_-12px_rgba(13,148,136,0.4)]" variant="light" />
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Quetzalcóatl
-          </h1>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            AI Control Plane colaborativo de escritorio (Tauri v2)
-          </p>
-        </div>
+  async function handleEmailSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setOtp(['', '', '', '', '', '']);
+    const proceed = await requestEmailAccess(false);
+    if (!proceed) return;
+    setStep('check');
+    startCooldown();
+    window.setTimeout(() => otpRefs.current[0]?.focus(), 30);
+  }
 
-        <div className="qtz-glass-card space-y-4 rounded-2xl p-6">
-          {waitingProvider ? (
-            <div className="space-y-4 py-3 text-center">
-              <Loader2 className="mx-auto h-7 w-7 animate-spin text-[var(--accent-primary)]" />
-              <div className="space-y-1">
-                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  Esperando confirmación en tu navegador…
-                </h2>
-                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+  async function handleResend() {
+    if (cooldownSec > 0) return;
+    startCooldown();
+    await requestEmailAccess(true);
+  }
+
+  function handleUseOtherEmail() {
+    clearCooldown();
+    setCooldownSec(0);
+    setStep('auth');
+    setStatusMsg('');
+    setStatusIsError(false);
+    window.setTimeout(() => emailRef.current?.focus(), 30);
+  }
+
+  async function completeOtp(digits: string) {
+    if (!pendingEmailAuth) {
+      setStatusIsError(false);
+      setStatusMsg(
+        'Abre el enlace enviado a tu correo o entra con Google o GitHub.',
+      );
+      return;
+    }
+    setStatusIsError(false);
+    setStatusMsg('Código completo. Ya puedes volver a tu espacio.');
+    try {
+      const session = await api.pkceExchange({
+        provider: 'magic_link',
+        code: digits,
+        codeVerifier: pendingEmailAuth.codeVerifier,
+        state: pendingEmailAuth.state,
+        redirectUri: pendingEmailAuth.redirectUri,
+        email: pendingEmailAuth.email,
+        displayName:
+          pendingEmailAuth.displayName ||
+          pendingEmailAuth.email.split('@')[0] ||
+          'Usuario',
+      });
+      onAuthenticated(session, cleanedInvite);
+    } catch {
+      setStatusIsError(true);
+      setStatusMsg('El código no es válido o expiró. Solicita un correo nuevo.');
+    }
+  }
+
+  function fillOtp(rawText: string, startIndex: number) {
+    const digits = rawText.replace(/\D/g, '').slice(0, 6 - startIndex);
+    setOtp((prev) => {
+      const next = [...prev];
+      next[startIndex] = '';
+      digits.split('').forEach((d, offset) => {
+        next[startIndex + offset] = d;
+      });
+      if (next.every((v) => v.length === 1)) {
+        void completeOtp(next.join(''));
+      } else {
+        setStatusMsg('');
+        setStatusIsError(false);
+      }
+      return next;
+    });
+    if (digits.length > 0) {
+      const target = Math.min(startIndex + digits.length, 5);
+      otpRefs.current[target]?.focus();
+    }
+  }
+
+  function handleOtpKeyDown(e: KeyboardEvent<HTMLInputElement>, idx: number) {
+    if (e.key === 'Backspace' && !otp[idx] && idx > 0) {
+      setOtp((prev) => {
+        const next = [...prev];
+        next[idx - 1] = '';
+        return next;
+      });
+      otpRefs.current[idx - 1]?.focus();
+    }
+  }
+
+  function handleOtpPaste(e: ClipboardEvent<HTMLInputElement>, idx: number) {
+    e.preventDefault();
+    fillOtp(e.clipboardData.getData('text'), idx);
+  }
+
+  function toggleInvite() {
+    setInviteOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        window.setTimeout(() => inviteRef.current?.focus(), 20);
+      }
+      return next;
+    });
+  }
+
+  const wakeProgressPct = Math.min(
+    100,
+    Math.round((wakeState.attempt / Math.max(1, wakeState.maxAttempts)) * 100),
+  );
+
+  return (
+    <div className="qtz-login-root">
+      <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
+        <symbol id="qtz-iso" viewBox="0 0 64 64">
+          <path
+            d="M32 34a4 4 0 0 1 4-4 7 7 0 0 1 0 14 11 11 0 0 1-11-11 15 15 0 0 1 15-15 19 19 0 0 1 0 38 23 23 0 0 1-30-22A23 23 0 0 1 26 9"
+            fill="none"
+            stroke="#14B8A6"
+            strokeWidth="4"
+            strokeLinecap="round"
+          />
+          <path d="M25 9 37 2l-3 8 12-3-9 9-12-1z" fill="#06B6D4" />
+          <circle cx="30" cy="11" r="2.2" fill="#F59E0B" />
+        </symbol>
+      </svg>
+
+      <main className="qtz-login-app">
+        <section className="brand">
+          <svg className="fret" aria-hidden="true">
+            <defs>
+              <pattern
+                id="qtz-greca"
+                width="64"
+                height="64"
+                patternUnits="userSpaceOnUse"
+              >
+                <path
+                  d="M0 56h8V8h48v40H24V24h16v8h-8v8h16V16H16v48M56 56h8"
+                  fill="none"
+                  stroke="#2DD4BF"
+                  strokeWidth="1.5"
+                />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#qtz-greca)" />
+          </svg>
+
+          <div className="name">
+            <svg width="34" height="34" aria-hidden="true">
+              <use href="#qtz-iso" />
+            </svg>
+            Quetzalcóatl
+          </div>
+
+          <svg className="hero" viewBox="0 0 64 64" aria-hidden="true">
+            <use href="#qtz-iso" />
+          </svg>
+
+          <div>
+            <h1>Tu trabajo, con espacio para volar.</h1>
+            <p>Un escritorio sereno para concentrarte en lo que de verdad importa.</p>
+          </div>
+        </section>
+
+        <section className="side">
+          <div className="box">
+            {wakeState.status === 'waking' && (
+              <div className="qtz-wake-pill" role="status">
+                Conectando con tu espacio… reintento en {wakeState.nextRetryInSec} s
+                <div className="qtz-wake-bar">
+                  <span style={{ width: `${wakeProgressPct}%` }} />
+                </div>
+              </div>
+            )}
+
+            {waitingProvider ? (
+              <div className="qtz-check-enter">
+                <svg
+                  className="mail"
+                  width="64"
+                  height="56"
+                  viewBox="0 0 64 56"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="6" y="14" width="52" height="36" rx="6" />
+                  <path className="flap" d="m8 18 24 18 24-18" />
+                  <circle cx="56" cy="12" r="6" fill="#F59E0B" stroke="none" />
+                </svg>
+                <h2>Confirma en tu navegador</h2>
+                <p className="sub">
                   Elige tu cuenta de{' '}
                   <strong>
                     {waitingProvider === 'google' ? 'Google' : 'GitHub'}
                   </strong>{' '}
-                  en el navegador del sistema. Nunca pedimos tu contraseña dentro de la app.
+                  en la pestaña que acabamos de abrir para volver aquí.
                 </p>
-              </div>
-              <div className="flex items-center justify-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void handleCancelOAuth()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleRealOAuth(
-                      waitingProvider === 'github' ? 'github' : 'google',
-                    )
-                  }
-                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--button-primary-bg)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--button-primary-hover)]"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Reintentar
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                disabled={loadingDev}
-                onClick={() => void handleRealOAuth('google')}
-                className="flex w-full items-center justify-center gap-2.5 rounded-lg bg-[var(--button-primary-bg)] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[var(--button-primary-hover)] disabled:opacity-60"
-              >
-                <span className="flex h-5 w-5 items-center justify-center rounded bg-white text-[11px] font-bold text-[var(--accent-primary)]">
-                  G
-                </span>
-                Continuar con Google
-                <ExternalLink className="ml-auto h-3.5 w-3.5 opacity-80" />
-              </button>
-
-              <button
-                type="button"
-                disabled={loadingDev}
-                onClick={() => void handleRealOAuth('github')}
-                className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-subtle)] disabled:opacity-60"
-              >
-                <Github className="h-4 w-4" />
-                Continuar con GitHub
-                <ExternalLink className="ml-auto h-3 w-3 opacity-60" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowMagicInput((prev) => !prev)}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]"
-              >
-                <Mail className="h-3.5 w-3.5" />
-                Continuar con correo (Magic Link)
-              </button>
-
-              {showMagicInput && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (devAuthEnabled) {
-                      void handleDevSignIn('magic_link', magicEmail);
-                    } else {
-                      setError(
-                        'Magic Link requiere configurar un proveedor SMTP en producción.',
-                      );
+                <div className="row">
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => void handleCancelWaiting()}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() =>
+                      void handleSocial(
+                        waitingProvider === 'github' ? 'github' : 'google',
+                      )
                     }
-                  }}
-                  className="flex gap-2 pt-1"
+                  >
+                    Volver a abrir
+                  </button>
+                </div>
+              </div>
+            ) : step === 'auth' ? (
+              <div id="auth">
+                <div className="tabs" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="t-in"
+                    aria-selected={!isSignUp}
+                    onClick={() => {
+                      setIsSignUp(false);
+                      setAuthError('');
+                    }}
+                  >
+                    Iniciar sesión
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="t-up"
+                    aria-selected={isSignUp}
+                    onClick={() => {
+                      setIsSignUp(true);
+                      setAuthError('');
+                    }}
+                  >
+                    Crear cuenta
+                  </button>
+                </div>
+
+                <h2>{isSignUp ? 'Crea tu cuenta' : 'Qué gusto verte'}</h2>
+                <p className="sub">
+                  {isSignUp
+                    ? 'Solo toma un momento.'
+                    : 'Entra para continuar donde lo dejaste.'}
+                </p>
+
+                <button
+                  type="button"
+                  className="btn social"
+                  disabled={socialBusy !== null}
+                  onClick={() => void handleSocial('google')}
                 >
+                  <span className="logo" aria-hidden="true">
+                    <GoogleGlyph />
+                  </span>
+                  Continuar con Google
+                </button>
+                <button
+                  type="button"
+                  className="btn social"
+                  disabled={socialBusy !== null}
+                  onClick={() => void handleSocial('github')}
+                >
+                  <span className="logo" aria-hidden="true">
+                    <GitHubGlyph />
+                  </span>
+                  Continuar con GitHub
+                </button>
+
+                <div className="sep">o continúa con tu correo</div>
+
+                <form onSubmit={(e) => void handleEmailSubmit(e)}>
+                  <div hidden={!isSignUp}>
+                    <label htmlFor="nombre">Nombre completo</label>
+                    <input
+                      className="field"
+                      id="nombre"
+                      autoComplete="name"
+                      placeholder="Ana López"
+                      required={isSignUp}
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                    />
+                  </div>
+                  <label htmlFor="correo">Correo electrónico</label>
                   <input
+                    ref={emailRef}
+                    className="field"
+                    id="correo"
                     type="email"
-                    required
-                    value={magicEmail}
-                    onChange={(e) => setMagicEmail(e.target.value)}
+                    autoComplete="email"
                     placeholder="tu@correo.com"
-                    className="flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                   />
                   <button
                     type="submit"
-                    disabled={loadingDev}
-                    className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--accent-primary-hover)]"
+                    className="btn main"
+                    disabled={emailSubmitting || socialBusy !== null}
                   >
-                    Enviar
+                    {isSignUp ? 'Crear cuenta' : 'Continuar'}
                   </button>
                 </form>
-              )}
-            </div>
-          )}
 
-          {devAuthEnabled && !googleConfigured && !waitingProvider && (
-            <div className="space-y-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] p-3">
-              <div className="text-[11px] font-medium text-[var(--text-primary)]">
-                Modo desarrollo local (OAuth no configurado)
-              </div>
-              <p className="text-[10px] leading-relaxed text-[var(--text-secondary)]">
-                Configura <code>GOOGLE_CLIENT_ID</code> y{' '}
-                <code>GOOGLE_CLIENT_SECRET</code> en <code>apps/api/.env</code> para abrir el selector real de Google en tu navegador.
-              </p>
-              <button
-                type="button"
-                disabled={loadingDev}
-                onClick={() => void handleDevSignIn('google')}
-                className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:opacity-60"
-              >
-                {loadingDev ? 'Entrando…' : 'Entrar en modo dev local (ALLOW_DEV_AUTH)'}
-              </button>
-            </div>
-          )}
-
-          <div className="border-t border-[var(--border-default)] pt-3">
-            <button
-              type="button"
-              onClick={() => setShowInviteInput((prev) => !prev)}
-              className="flex w-full items-center justify-between text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)]"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <KeyRound className="h-3.5 w-3.5" />
-                Tengo un código de invitación (QTZ-XXXX-XXXX)
-              </span>
-              {showInviteInput ? (
-                <ChevronDown className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5" />
-              )}
-            </button>
-            {showInviteInput && (
-              <div className="mt-2 space-y-1">
-                <input
-                  type="text"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                  placeholder="QTZ-XXXX-XXXX"
-                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                />
-                <p className="text-[10px] text-[var(--text-secondary)]">
-                  Se canjeará automáticamente tras completar tu sesión en el navegador.
-                </p>
-              </div>
-            )}
-          </div>
-
-          {error && (
-            <div className="flex items-start gap-2 rounded-lg border border-[var(--status-fail-border)] bg-[var(--status-fail-bg)] p-2.5 text-xs text-[var(--status-fail)]">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {wakeState.status === 'waking' && (
-            <div className="space-y-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E]">
-              <div className="flex items-start gap-2">
-                <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-[#D97706]" />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="font-semibold text-[#78350F]">
-                    Despertando servidor en Render...
-                  </div>
-                  <p className="text-[11px] leading-relaxed">
-                    Intento {wakeState.attempt}/{wakeState.maxAttempts} · reintento automático en{' '}
-                    <span className="font-mono font-semibold tabular-nums">
-                      {wakeState.nextRetryInSec}s
-                    </span>
-                    . El primer arranque puede tardar unos segundos.
-                  </p>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#FDE68A]/70">
-                    <div
-                      className="h-full rounded-full bg-[#F59E0B] transition-all duration-500"
-                      style={{
-                        width: `${Math.min(100, Math.round((wakeState.attempt / Math.max(1, wakeState.maxAttempts)) * 100))}%`,
-                      }}
-                    />
-                  </div>
+                <div className="invite">
+                  <button
+                    type="button"
+                    className="link"
+                    aria-expanded={inviteOpen}
+                    aria-controls="code"
+                    onClick={toggleInvite}
+                  >
+                    ¿Tienes un código de invitación?
+                  </button>
+                  <input
+                    ref={inviteRef}
+                    className="field"
+                    id="code"
+                    aria-label="Código de invitación"
+                    placeholder="QTZ-XXXX-XXXX"
+                    maxLength={13}
+                    hidden={!inviteOpen}
+                    value={inviteCode}
+                    onChange={(e) =>
+                      setInviteCode(formatInviteCode(e.target.value))
+                    }
+                  />
                 </div>
-              </div>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => void checkHealth()}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-white px-2.5 py-1 text-[11px] font-medium text-[#78350F] hover:bg-[#FEF3C7]"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  Reintentar ahora
-                </button>
-              </div>
-            </div>
-          )}
 
-          {connError && wakeState.status !== 'waking' && (
-            <div className="space-y-2 rounded-lg border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] p-3 text-xs text-[var(--status-warn-text)]">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warn)]" />
-                <div className="space-y-1">
-                  <div className="font-semibold">Control Plane no disponible</div>
-                  <p className="text-[11px] leading-relaxed">
-                    No hubo respuesta de{' '}
-                    <code className="rounded bg-white/80 px-1 py-0.5 font-mono text-[10px]">
-                      {connError.targetUrl}
-                    </code>
-                    . Verifica el estado del servidor o cambia la URL en «Servidor API».
+                {(authError || (connUnavailable && wakeState.status !== 'waking')) && (
+                  <p className="msg err" role="status">
+                    {authError || 'No pudimos conectar con tu espacio.'}{' '}
+                    {connUnavailable && wakeState.status !== 'waking' && (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => void checkHealth()}
+                      >
+                        Reintentar
+                      </button>
+                    )}
                   </p>
-                </div>
+                )}
               </div>
-              <div className="flex items-center gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => void checkHealth()}
-                  className="inline-flex items-center gap-1 rounded-md border border-[var(--status-warn-border)] bg-white px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  Reintentar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowGuide((prev) => !prev)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
-                >
-                  <BookOpen className="h-3 w-3" />
-                  Guía de arranque local
-                </button>
-              </div>
-              {showGuide && (
-                <pre className="overflow-x-auto rounded border border-[var(--border-default)] bg-white p-2 font-mono text-[10px] text-[var(--text-primary)]">
-{`# Terminal 1 (API local)
-pnpm dev:api
-
-# Terminal 2 (App nativa Tauri v2)
-pnpm dev:desktop`}
-                </pre>
-              )}
-            </div>
-          )}
-
-          <p className="text-center text-[11px] leading-relaxed text-[var(--text-secondary)]">
-            OAuth 2.0 + PKCE (RFC 8252) con <code>prompt=select_account</code> en el navegador del sistema. Tu <code>refresh_token</code> se guarda en el OS Keychain y tu login es independiente de las API keys BYOK.
-          </p>
-        </div>
-
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-[var(--text-secondary)]">
-            {checkingHealth ? (
-              <span>Verificando Control Plane…</span>
-            ) : health ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--status-pass-border)] bg-[var(--status-pass-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--status-pass)]">
-                <CheckCircle2 className="h-3 w-3" />
-                API conectada · {getDisplayApiTarget()} ({health.storeMode})
-                {googleConfigured ? ' · Google OAuth OK' : ''}
-              </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--status-warn-text)]">
-                API desconectada · Esperando backend
-              </span>
+              <div id="check" className="qtz-check-enter">
+                <svg
+                  className="mail"
+                  width="64"
+                  height="56"
+                  viewBox="0 0 64 56"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="6" y="14" width="52" height="36" rx="6" />
+                  <path className="flap" d="m8 18 24 18 24-18" />
+                  <circle cx="56" cy="12" r="6" fill="#F59E0B" stroke="none" />
+                </svg>
+                <h2>Revisa tu correo</h2>
+                <p className="sub">
+                  Escribe el código de 6 dígitos que enviamos a{' '}
+                  <strong>{email}</strong> o abre el enlace del mensaje.
+                </p>
+                <div className="otp">
+                  {otp.map((digit, idx) => (
+                    <input
+                      key={idx}
+                      ref={(el) => {
+                        otpRefs.current[idx] = el;
+                      }}
+                      inputMode="numeric"
+                      autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                      aria-label={`Dígito ${idx + 1}`}
+                      value={digit}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => fillOtp(e.target.value, idx)}
+                      onKeyDown={(e) => handleOtpKeyDown(e, idx)}
+                      onPaste={(e) => handleOtpPaste(e, idx)}
+                    />
+                  ))}
+                </div>
+                <p
+                  className={`msg${statusIsError ? ' err' : ''}`}
+                  role="status"
+                >
+                  {statusMsg}
+                </p>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={cooldownSec > 0 || emailSubmitting}
+                    onClick={() => void handleResend()}
+                  >
+                    {cooldownSec > 0
+                      ? `Reenviar en ${cooldownSec} s`
+                      : 'Reenviar correo'}
+                  </button>
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={handleUseOtherEmail}
+                  >
+                    Usar otro correo
+                  </button>
+                </div>
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() => setShowServerConfig((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-0.5 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
-            >
-              <Server className="h-3 w-3" />
-              Servidor API
-            </button>
           </div>
-
-          {showServerConfig && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setApiBaseUrl(serverUrlInput);
-                void checkHealth();
-              }}
-              className="space-y-2 rounded-xl border border-[var(--border-default)] bg-[var(--surface-canvas)] p-3"
-            >
-              <div className="text-[11px] font-medium text-[var(--text-primary)]">
-                URL del Control Plane (vacío = predeterminado: {DEFAULT_API_TARGET})
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={serverUrlInput}
-                  onChange={(e) => setServerUrlInput(e.target.value)}
-                  placeholder="https://quetzalc-atl.onrender.com"
-                  className="flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="rounded-lg bg-[var(--button-primary-bg)] px-3 py-1.5 text-[11px] font-medium text-white"
-                >
-                  Conectar
-                </button>
-              </div>
-              <div className="flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
-                <span>Permite apuntar al backend en línea sin recompilar.</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setServerUrlInput('');
-                    setApiBaseUrl('');
-                    void checkHealth();
-                  }}
-                  className="font-medium text-[var(--accent-primary)] hover:underline"
-                >
-                  Usar predeterminado
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }

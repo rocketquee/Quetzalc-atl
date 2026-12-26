@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quetzalcóatl · Acceso cancelado</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--obs:#0B1215;--jade:#0D9488;--jade-d:#0F766E;--turq:#06B6D4;--oro:#F59E0B}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%}
+body{font:15px/1.5 "DM Sans",system-ui,sans-serif;background:var(--obs);color:#EDF8F7}
+h2{font-family:"Plus Jakarta Sans",system-ui,sans-serif;letter-spacing:-.025em;line-height:1.15;font-size:28px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--turq);outline-offset:2px}
+#done{min-height:100vh;display:grid;place-items:center;padding:24px;position:relative;overflow:hidden;background:var(--obs);color:#EDF8F7;text-align:center}
+#done:before{content:"";position:absolute;width:720px;height:720px;border-radius:50%;background:radial-gradient(circle,#f59e0b38,#06b6d41c 42%,transparent 68%)}
+.glass{position:relative;width:100%;max-width:420px;padding:40px 36px 30px;border-radius:22px;background:#ffffff0b;border:1px solid #ffffff1c;backdrop-filter:blur(22px);box-shadow:0 30px 80px #0007,inset 0 1px #ffffff14}
+.name{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:30px;font:700 18px "Plus Jakarta Sans",system-ui,sans-serif}
+.glass p{color:#A3BCBF;margin:8px auto 26px;max-width:28ch}
+.btn{width:100%;height:44px;display:flex;align-items:center;justify-content:center;gap:10px;border-radius:10px;border:1px solid #2DD4BF55;background:var(--jade-d);color:#fff;font-weight:600;transition:background .15s}
+.btn:hover{background:#115E59}
+.glass small{display:block;margin-top:14px;color:#87A0A4}
+.warn{margin-bottom:18px}
+.warn circle,.warn path{fill:none;stroke:#F59E0B;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:200;stroke-dashoffset:200;animation:draw .8s ease forwards}
+.warn path{animation-delay:.45s}
+@keyframes draw{to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="iso" viewBox="0 0 64 64">
+    <path d="M32 34a4 4 0 0 1 4-4 7 7 0 0 1 0 14 11 11 0 0 1-11-11 15 15 0 0 1 15-15 19 19 0 0 1 0 38 23 23 0 0 1-30-22A23 23 0 0 1 26 9" fill="none" stroke="#14B8A6" stroke-width="4" stroke-linecap="round"/>
+    <path d="M25 9 37 2l-3 8 12-3-9 9-12-1z" fill="#06B6D4"/>
+    <circle cx="30" cy="11" r="2.2" fill="#F59E0B"/>
+  </symbol>
+</svg>
+<main id="done">
+  <div class="glass">
+    <div class="name"><svg width="34" height="34" aria-hidden="true"><use href="#iso"/></svg>Quetzalcóatl</div>
+    <svg class="warn" width="76" height="76" viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="31"/><path d="M38 25v17M38 51h.01"/></svg>
+    <h2>Acceso cancelado</h2>
+    <p>Puedes cerrar esta pestaña y volver a Quetzalcóatl.</p>
+    <button class="btn" id="back">Volver a la aplicación</button>
+    <small id="note" role="status">También puedes cerrar esta ventana.</small>
+  </div>
+</main>
+<script>
+document.getElementById('back').onclick=function(){window.close();document.getElementById('note').textContent='Abre Quetzalcóatl desde tu escritorio y cierra esta pestaña.';};
+</script>
+</body>
+</html>
