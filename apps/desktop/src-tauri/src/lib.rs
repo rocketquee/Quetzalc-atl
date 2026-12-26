@@ -194,9 +194,9 @@ async fn oauth_open_and_wait_callback(
                     let params = parse_query_params(first_line);
                     let has_error = params.contains_key("error");
                     let body = if has_error {
-                        "<html><body style='font-family:Inter,system-ui,sans-serif;text-align:center;padding:56px;background:#F8FAFC;color:#0F172A'><div style='max-width:420px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;padding:32px'><h2 style='margin:0 0 8px;color:#DC2626'>Inicio de sesión cancelado</h2><p style='margin:0;font-size:14px;color:#475569'>Puedes cerrar esta pestaña y volver a Quetzalcóatl.</p></div></body></html>"
+                        include_str!("oauth_callback_cancelled.html")
                     } else {
-                        "<html><body style='font-family:Inter,system-ui,sans-serif;text-align:center;padding:56px;background:#F8FAFC;color:#0F172A'><div style='max-width:420px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;padding:32px'><h2 style='margin:0 0 8px;color:#2563EB'>Sesión recibida en Quetzalcóatl</h2><p style='margin:0;font-size:14px;color:#475569'>Ya puedes cerrar esta pestaña y volver a la aplicación de escritorio.</p></div></body></html>"
+                        include_str!("oauth_callback_success.html")
                     };
                     let response = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
