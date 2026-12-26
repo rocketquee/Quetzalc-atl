@@ -21,9 +21,10 @@ import {
 import type {
   ChangeSetRecord,
   MaskedProviderKey,
+  MetricsTimeseriesResponse,
   WorkspaceMetrics,
 } from '@quetzalcoatl/contracts';
-import type { HealthResponse } from '../lib/api.ts';
+import type { HealthResponse, ServerWakeState } from '../lib/api.ts';
 import type { ExecutionRun } from '../lib/executions.ts';
 import {
   EXTENDED_PROVIDERS_CATALOG,
@@ -35,12 +36,14 @@ export type BackendHealthState = 'checking' | 'live' | 'sleeping' | 'error';
 
 interface OverviewModuleProps {
   metrics: WorkspaceMetrics | null;
+  timeseries?: MetricsTimeseriesResponse | null;
   keys: MaskedProviderKey[];
   changesets: ChangeSetRecord[];
   executions: ExecutionRun[];
   health: HealthResponse | null;
   healthState: BackendHealthState;
   healthLatencyMs: number | null;
+  wakeState?: ServerWakeState;
   providerPrefs: ProviderWorkspacePrefs;
   onToggleProvider: (id: string) => void;
   onRefreshHealth: () => Promise<void>;
@@ -101,12 +104,14 @@ const STATUS_BADGE: Record<
 
 export function OverviewModule({
   metrics,
+  timeseries,
   keys,
   changesets,
   executions,
   health,
   healthState,
   healthLatencyMs,
+  wakeState,
   providerPrefs,
   onToggleProvider,
   onRefreshHealth,
@@ -119,6 +124,24 @@ export function OverviewModule({
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const realUsageData = useMemo(() => {
+    if (timeseries && timeseries.points.length > 0) {
+      const buckets = timeseries.points.map((p) => ({
+        key: p.date,
+        label: p.label,
+        apiCalls: p.apiCalls,
+        localRuns: p.localRuns,
+      }));
+      const bucketMap = new Map(buckets.map((b) => [b.key, b]));
+      for (const run of executions) {
+        if (run.synced) continue;
+        const bucket = bucketMap.get(run.startedAt.slice(0, 10));
+        if (!bucket) continue;
+        if (run.kind === 'api') bucket.apiCalls += 1;
+        else bucket.localRuns += 1;
+      }
+      return buckets;
+    }
+
     const dayLabels = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
     const now = new Date();
     const buckets: Array<{
@@ -162,7 +185,7 @@ export function OverviewModule({
     }
 
     return buckets;
-  }, [executions, changesets, metrics]);
+  }, [timeseries, executions, changesets, metrics]);
 
   const hasRealTelemetry = useMemo(
     () => realUsageData.some((d) => d.apiCalls > 0 || d.localRuns > 0),
@@ -219,11 +242,13 @@ export function OverviewModule({
               ? 'Pending'
               : 'Offline';
       subtitle =
-        healthState === 'live'
-          ? `Live · ${healthLatencyMs ?? 0} ms`
-          : healthState === 'sleeping'
-            ? 'Iniciando o en reposo'
-            : 'Sin respuesta de /health';
+        wakeState?.status === 'waking'
+          ? `Despertando en Render (${wakeState.nextRetryInSec}s)`
+          : healthState === 'live'
+            ? `Live · ${healthLatencyMs ?? 0} ms`
+            : healthState === 'sleeping'
+              ? 'Iniciando o en reposo'
+              : 'Sin respuesta de /health';
     } else if (item.id === 'aiven') {
       status =
         health?.storeMode === 'postgres'

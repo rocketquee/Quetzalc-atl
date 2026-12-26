@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Cloud,
   Copy,
   Loader2,
   RotateCcw,
@@ -228,7 +229,22 @@ export function ExecutionDrawer({
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[11px] text-[#647980]">
-                      <span className="capitalize">{run.kind}</span>
+                      <span className="inline-flex items-center gap-1.5 capitalize">
+                        <span>{run.kind}</span>
+                        {run.synced ? (
+                          <span
+                            title="Sincronizado en la nube"
+                            className="inline-flex items-center gap-0.5 rounded bg-[#F0FDFA] px-1.5 py-0.5 text-[9.5px] font-medium normal-case text-[#0F766E]"
+                          >
+                            <Cloud className="h-2.5 w-2.5" aria-hidden="true" />
+                            Cloud
+                          </span>
+                        ) : (
+                          <span className="rounded bg-[#EBF1EF] px-1.5 py-0.5 text-[9.5px] font-medium normal-case text-[#647980]">
+                            Local
+                          </span>
+                        )}
+                      </span>
                       <span className="inline-flex items-center gap-2 font-mono tabular-nums">
                         <span className="inline-flex items-center gap-0.5">
                           <Clock className="h-3 w-3" aria-hidden="true" />

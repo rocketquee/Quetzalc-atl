@@ -489,3 +489,36 @@ export const promptHistory = pgTable(
     ),
   ],
 );
+
+export const executionRuns = pgTable(
+  'execution_runs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    clientRunId: text('client_run_id').notNull(),
+    kind: text('kind').notNull().default('terminal'),
+    title: text('title').notNull(),
+    commandOrTarget: text('command_or_target').notNull(),
+    status: text('status').notNull().default('success'),
+    durationMs: integer('duration_ms').notNull().default(0),
+    exitCode: integer('exit_code'),
+    outputSummary: text('output_summary').notNull().default(''),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('execution_runs_ws_client_run_idx').on(
+      table.workspaceId,
+      table.clientRunId,
+    ),
+    index('execution_runs_ws_started_idx').on(
+      table.workspaceId,
+      table.startedAt,
+    ),
+  ],
+);

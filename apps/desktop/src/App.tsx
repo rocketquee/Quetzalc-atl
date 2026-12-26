@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -31,6 +31,7 @@ import {
   type InvitationSummary,
   type KanbanTask,
   type MaskedProviderKey,
+  type MetricsTimeseriesResponse,
   type PromptHistoryEntry,
   type ResearchEntry,
   type WorkspaceMember,
@@ -56,10 +57,13 @@ import {
 import { TerminalPanel } from './components/workspace/TerminalPanel.tsx';
 import {
   api,
+  getServerWakeState,
   onApiLog,
+  onServerWakeState,
   type ApiLogEntry,
   type HealthResponse,
   type ProviderInfo,
+  type ServerWakeState,
 } from './lib/api.ts';
 import {
   getDefaultCwd,
@@ -67,7 +71,10 @@ import {
   type InstalledSkillInfo,
 } from './lib/desktop-runtime.ts';
 import {
+  buildRedactedOutputSummary,
   loadSavedExecutions,
+  mergeSyncedExecutions,
+  redactExecutionText,
   saveExecutions,
   type ExecutionLogLine,
   type ExecutionRun,
@@ -202,6 +209,9 @@ export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [healthState, setHealthState] = useState<BackendHealthState>('checking');
   const [healthLatencyMs, setHealthLatencyMs] = useState<number | null>(null);
+  const [wakeState, setWakeState] = useState<ServerWakeState>(() =>
+    getServerWakeState(),
+  );
 
   const [cwd, setCwd] = useState('');
   const [pendingTerminalCmd, setPendingTerminalCmd] = useState<string | null>(null);
@@ -210,6 +220,8 @@ export function App() {
   const [executions, setExecutions] = useState<ExecutionRun[]>(() =>
     loadSavedExecutions(),
   );
+  const executionsRef = useRef<ExecutionRun[]>(executions);
+  executionsRef.current = executions;
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
@@ -226,6 +238,8 @@ export function App() {
   const [invitations, setInvitations] = useState<InvitationSummary[]>([]);
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [metrics, setMetrics] = useState<WorkspaceMetrics | null>(null);
+  const [timeseries, setTimeseries] =
+    useState<MetricsTimeseriesResponse | null>(null);
   const [warnings, setWarnings] = useState<WorkspaceWarning[]>([]);
   const [decisions, setDecisions] = useState<DecisionRecord[]>([]);
   const [promptHistory, setPromptHistory] = useState<PromptHistoryEntry[]>([]);
@@ -354,6 +368,17 @@ export function App() {
     });
   }, []);
 
+  useEffect(() => {
+    return onServerWakeState((next) => {
+      setWakeState(next);
+      if (next.status === 'waking') {
+        setHealthState('sleeping');
+      } else if (next.status === 'live') {
+        setHealthState((prev) => (prev === 'error' || prev === 'sleeping' ? 'live' : prev));
+      }
+    });
+  }, []);
+
   const refreshHealth = useCallback(async () => {
     setHealthState('checking');
     const started = performance.now();
@@ -460,6 +485,8 @@ export function App() {
       csRes,
       resRes,
       modelsRes,
+      tsRes,
+      execsRes,
     ] = await Promise.all([
       api.getActiveContext(workspaceId, session.accessToken),
       api.listKeys(workspaceId, session.accessToken),
@@ -471,12 +498,22 @@ export function App() {
       api.listChangeSets(workspaceId, session.accessToken),
       api.listResearch(workspaceId, session.accessToken),
       api.listWorkspaceModels(workspaceId, session.accessToken, localProviders),
+      api
+        .getMetricsTimeseries(session.accessToken, { workspaceId, days: 7 })
+        .catch(() => null),
+      api
+        .listExecutions(session.accessToken, { workspaceId, limit: 40 })
+        .catch(() => null),
     ]);
     setContext(ctxRes.context);
     setKeys(keysRes.keys);
     setTasks(tasksRes.tasks);
     setMembers(membersRes.members);
     setMetrics(metricsRes.metrics);
+    setTimeseries(tsRes);
+    if (execsRes) {
+      setExecutions((prev) => mergeSyncedExecutions(prev, execsRes.executions));
+    }
     setWarnings(govRes.warnings);
     setDecisions(govRes.decisions);
     setPromptHistory(promptsRes.prompts);
@@ -526,11 +563,43 @@ export function App() {
         >
       >,
     ) => {
+      const existing = executionsRef.current.find((run) => run.id === runId);
+      const snapshot = existing ? { ...existing, ...patch } : null;
+
       setExecutions((prev) =>
         prev.map((run) => (run.id === runId ? { ...run, ...patch } : run)),
       );
+
+      if (session && workspaceId && snapshot) {
+        api
+          .syncExecution(session.accessToken, {
+            workspaceId,
+            clientRunId: snapshot.id,
+            kind: snapshot.kind,
+            title: redactExecutionText(snapshot.title, 160),
+            commandOrTarget: redactExecutionText(snapshot.commandOrTarget, 500),
+            status: snapshot.status,
+            durationMs: Math.max(0, Math.round(snapshot.durationMs)),
+            exitCode: snapshot.exitCode ?? null,
+            outputSummary: buildRedactedOutputSummary(
+              snapshot.logs,
+              snapshot.summary,
+            ),
+            startedAt: snapshot.startedAt,
+          })
+          .then(() => {
+            setExecutions((prev) =>
+              prev.map((run) =>
+                run.id === runId ? { ...run, synced: true } : run,
+              ),
+            );
+          })
+          .catch(() => {
+            // Keep local cache intact if cloud sync fails silently
+          });
+      }
     },
-    [],
+    [session, workspaceId],
   );
 
   async function handleAuthenticated(
@@ -572,6 +641,7 @@ export function App() {
     setTasks([]);
     setInvitations([]);
     setMembers([]);
+    setTimeseries(null);
   }
 
   const selectedChangeSet =
@@ -711,12 +781,18 @@ export function App() {
           classes: 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]',
           dot: 'bg-[#0D9488]',
         }
-      : healthState === 'sleeping'
+      : wakeState.status === 'waking'
         ? {
-            label: 'Render Sleeping',
+            label: `Despertando Render · ${wakeState.nextRetryInSec}s`,
             classes: 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]',
-            dot: 'bg-[#F59E0B]',
+            dot: 'bg-[#F59E0B] animate-pulse',
           }
+        : healthState === 'sleeping'
+          ? {
+              label: 'Render Sleeping',
+              classes: 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]',
+              dot: 'bg-[#F59E0B]',
+            }
         : healthState === 'checking'
           ? {
               label: 'Verificando API',
@@ -1035,16 +1111,46 @@ export function App() {
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            {wakeState.status === 'waking' && (
+              <div className="flex items-center justify-between gap-3 border-b border-[#FDE68A] bg-[#FFFBEB] px-5 py-2 text-[12px] text-[#78350F]">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <span className="shrink-0 font-medium">
+                    Despertando servidor en Render... ({wakeState.attempt}/
+                    {wakeState.maxAttempts})
+                  </span>
+                  <div className="hidden h-1.5 w-32 overflow-hidden rounded-full bg-[#FDE68A]/70 sm:block">
+                    <div
+                      className="h-full rounded-full bg-[#F59E0B] transition-all duration-500"
+                      style={{
+                        width: `${Math.min(100, Math.round((wakeState.attempt / Math.max(1, wakeState.maxAttempts)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  <span className="font-mono text-[11px] tabular-nums">
+                    reintento en {wakeState.nextRetryInSec}s
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void refreshHealth()}
+                  className="shrink-0 rounded-lg border border-[#FDE68A] bg-white px-2.5 py-1 text-[11px] font-medium text-[#78350F] hover:bg-[#FEF3C7]"
+                >
+                  Reintentar ahora
+                </button>
+              </div>
+            )}
             <main className="min-h-0 flex-1 overflow-hidden">
               {activeNav === 'overview' && (
                 <OverviewModule
                   metrics={metrics}
+                  timeseries={timeseries}
                   keys={keys}
                   changesets={changesets}
                   executions={executions}
                   health={health}
                   healthState={healthState}
                   healthLatencyMs={healthLatencyMs}
+                  wakeState={wakeState}
                   providerPrefs={providerPrefs}
                   onToggleProvider={handleToggleProvider}
                   onRefreshHealth={refreshHealth}
@@ -1052,7 +1158,9 @@ export function App() {
                   onOpenTerminalDock={() => setTerminalDockOpen(true)}
                 />
               )}
-              {activeNav === 'analytics' && <MetricsModule metrics={metrics} />}
+              {activeNav === 'analytics' && (
+                <MetricsModule metrics={metrics} timeseries={timeseries} />
+              )}
               {activeNav === 'skills' && (
                 <SkillsModule
                   workspaceId={workspaceId}

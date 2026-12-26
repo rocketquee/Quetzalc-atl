@@ -45,7 +45,7 @@ ORDER BY extname;
 
 ---
 
-## 2. Ejecutar migraciones (`0000`–`0004`)
+## 2. Ejecutar migraciones (`0000`–`0005`)
 
 El runner `packages/db/src/migrate.ts` es idempotente: registra cada migración aplicada en `schema_migrations` dentro de su propia transacción (`BEGIN` / `COMMIT` con `ROLLBACK` ante fallos).
 
@@ -69,6 +69,7 @@ Migraciones actuales en `packages/db/drizzle/`:
 3. `0002_governance_and_prompts.sql`
 4. `0003_phase2_changesets_webhooks.sql`
 5. `0004_phase3_knowledge_calendar.sql`
+6. `0005_v2_executions_timeseries.sql` (tabla `execution_runs` + índice `usage_ledger_ws_created_idx`)
 
 ### Verificación SQL
 
@@ -193,6 +194,15 @@ No necesitas instalar Rust ni Windows SDK en tu máquina local; el workflow `.gi
 5. Descarga el artifact **`quetzalcoatl-windows-installers`** (retención de 30 días), que contiene el `.exe` (NSIS) y el `.msi` (WiX).
 6. En producción, `apps/desktop` usa `https://quetzalc-atl.onrender.com` como fallback automático si `VITE_API_URL` no se sobreescribe, y además permite cambiar la URL desde **Servidor API** en la pantalla de login.
 
+### Auto-Updater en Tauri v2 (Releases en GitHub)
+
+El workflow `.github/workflows/build-desktop.yml` ya está preparado para publicar **GitHub Releases** automáticamente al empujar un tag `v*` (ej. `git tag v0.2.1 && git push origin v0.2.1`), adjuntando los instaladores `.exe` / `.msi` y cualquier firma `.sig` o `latest.json` cuando la firma esté activa.
+
+Para activar actualizaciones automáticas sin reinstalación manual en la siguiente iteración:
+1. Genera un par de llaves **Ed25519** con `pnpm --filter @quetzalcoatl/desktop tauri signer generate -w ~/.tauri/quetzalcoatl.key`.
+2. Registra el contenido privado en GitHub Secrets como `TAURI_SIGNING_PRIVATE_KEY` (y opcionalmente `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
+3. Instala `@tauri-apps/plugin-updater` y `tauri-plugin-updater`, agrega `bundle.createUpdaterArtifacts: true` y `plugins.updater` en `apps/desktop/src-tauri/tauri.conf.json` con la llave pública (`<TU_UPDATER_PUBLIC_KEY>`) y `endpoints: ["https://github.com/<OWNER>/<REPO>/releases/latest/download/latest.json"]`.
+
 ---
 
 ## 8. Onboarding y checklist de limpieza de seguridad
@@ -204,7 +214,7 @@ No necesitas instalar Rust ni Windows SDK en tu máquina local; el workflow `.gi
 
 ### Checklist de producción y rotación de secretos
 - [ ] Extensiones `pgcrypto` y `vector` verificadas en Aiven.
-- [ ] Migraciones `0000`–`0004` registradas en `schema_migrations`.
+- [ ] Migraciones `0000`–`0005` registradas en `schema_migrations`.
 - [ ] `GET https://quetzalc-atl.onrender.com/health` responde `200 OK` con `storeMode: "postgres"` y `queueEngine: "pg-boss"`.
 - [ ] `CORS_ALLOWED_ORIGINS` incluye `http://tauri.localhost,https://tauri.localhost,tauri://localhost`.
 - [ ] `ALLOW_DEV_AUTH=false`, `NODE_ENV=production`, `TRUST_PROXY=true`.

@@ -15,6 +15,7 @@ import type {
   ContextSnapshot,
   ContextSourceType,
   CreateInvitationResponse,
+  CreateSyncedExecutionRequest,
   DecisionImpact,
   DecisionRecord,
   GenerateImageResponse,
@@ -24,7 +25,9 @@ import type {
   KanbanPriority,
   KanbanTask,
   KeyValidationResult,
+  ListExecutionsResponse,
   MaskedProviderKey,
+  MetricsTimeseriesResponse,
   PkceStartResponse,
   PreflightSecurityReport,
   PromptAttachment,
@@ -33,6 +36,7 @@ import type {
   PromptTaskType,
   ResearchEntry,
   ResearchKind,
+  SyncedExecution,
   WorkspaceMember,
   WorkspaceMetrics,
   WorkspaceModelsResponse,
@@ -131,6 +135,66 @@ function emitLog(entry: Omit<ApiLogEntry, 'id' | 'timestamp'>) {
   }
 }
 
+export interface ServerWakeState {
+  status: 'idle' | 'waking' | 'live' | 'offline';
+  attempt: number;
+  maxAttempts: number;
+  nextRetryInSec: number;
+  targetUrl: string;
+  message: string;
+}
+
+const COLD_START_DELAYS_MS = [3000, 5000, 8000];
+const COLD_START_STATUSES = new Set([502, 503, 504]);
+const HEALTH_TIMEOUT_MS = 12_000;
+const REQUEST_TIMEOUT_MS = 20_000;
+
+let currentWakeState: ServerWakeState = {
+  status: 'idle',
+  attempt: 0,
+  maxAttempts: COLD_START_DELAYS_MS.length + 1,
+  nextRetryInSec: 0,
+  targetUrl: DEFAULT_API_TARGET,
+  message: '',
+};
+
+type WakeListener = (state: ServerWakeState) => void;
+const wakeListeners = new Set<WakeListener>();
+
+export function getServerWakeState(): ServerWakeState {
+  return currentWakeState;
+}
+
+export function onServerWakeState(listener: WakeListener): () => void {
+  wakeListeners.add(listener);
+  listener(currentWakeState);
+  return () => {
+    wakeListeners.delete(listener);
+  };
+}
+
+function emitWakeState(next: ServerWakeState) {
+  currentWakeState = next;
+  for (const listener of wakeListeners) {
+    listener(next);
+  }
+}
+
+function isRemoteHost(url: string): boolean {
+  return /^https:\/\//i.test(url) && !/localhost|127\.0\.0\.1/i.test(url);
+}
+
+async function waitWithCountdown(
+  delayMs: number,
+  meta: Omit<ServerWakeState, 'nextRetryInSec'>,
+): Promise<void> {
+  const totalSec = Math.max(1, Math.ceil(delayMs / 1000));
+  for (let remaining = totalSec; remaining > 0; remaining -= 1) {
+    emitWakeState({ ...meta, nextRetryInSec: remaining });
+    await new Promise((resolve) => window.setTimeout(resolve, 1000));
+  }
+}
+
 export interface HealthResponse {
   status: string;
   service: string;
@@ -169,13 +233,18 @@ export async function generateBrowserPkcePair(): Promise<{
   return { codeVerifier, codeChallenge: base64Url(digest) };
 }
 
+interface ApiFetchConfig {
+  timeoutMs?: number;
+  retryOnColdStart?: boolean;
+}
+
 async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
   token?: string | null,
+  fetchConfig: ApiFetchConfig = {},
 ): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase();
-  const startedAt = performance.now();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((options.headers as Record<string, string> | undefined) ?? {}),
@@ -186,45 +255,121 @@ async function apiFetch<T>(
 
   const targetBase = getApiBaseUrl();
   const displayTarget = getDisplayApiTarget();
+  const shouldRetry =
+    fetchConfig.retryOnColdStart ??
+    (method === 'GET' && isRemoteHost(displayTarget));
+  const maxAttempts = shouldRetry ? COLD_START_DELAYS_MS.length + 1 : 1;
+  const timeoutMs = fetchConfig.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
-  let res: Response;
-  try {
-    res = await fetch(`${targetBase}${path}`, {
-      ...options,
-      headers,
-    });
-  } catch (err) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const startedAt = performance.now();
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+    let res: Response;
+    try {
+      res = await fetch(`${targetBase}${path}`, {
+        ...options,
+        headers,
+        signal: options.signal ?? controller.signal,
+      });
+    } catch (err) {
+      window.clearTimeout(timer);
+      const durationMs = Math.round(performance.now() - startedAt);
+      const isTimeout = err instanceof Error && err.name === 'AbortError';
+      const rawMsg = isTimeout
+        ? `Tiempo de espera agotado (${Math.round(timeoutMs / 1000)}s)`
+        : err instanceof Error
+          ? err.message
+          : 'Network error';
+
+      emitLog({
+        method,
+        path,
+        status: 'ERR',
+        durationMs,
+        note: isTimeout
+          ? `Timeout intento ${attempt}/${maxAttempts}`
+          : 'API no alcanzable',
+      });
+
+      const retryDelay = COLD_START_DELAYS_MS[attempt - 1];
+      if (shouldRetry && retryDelay !== undefined && (isTimeout || isRemoteHost(displayTarget))) {
+        await waitWithCountdown(retryDelay, {
+          status: 'waking',
+          attempt,
+          maxAttempts,
+          targetUrl: displayTarget,
+          message: 'Despertando servidor en Render...',
+        });
+        continue;
+      }
+
+      emitWakeState({
+        status: 'offline',
+        attempt,
+        maxAttempts,
+        nextRetryInSec: 0,
+        targetUrl: displayTarget,
+        message: 'Sin respuesta del servidor',
+      });
+      throw new ApiConnectionError(displayTarget, rawMsg);
+    }
+
+    window.clearTimeout(timer);
     const durationMs = Math.round(performance.now() - startedAt);
-    const rawMsg = err instanceof Error ? err.message : 'Network error';
     emitLog({
       method,
       path,
-      status: 'ERR',
+      status: res.status,
       durationMs,
-      note: 'API no alcanzable',
     });
-    throw new ApiConnectionError(displayTarget, rawMsg);
-  }
 
-  const durationMs = Math.round(performance.now() - startedAt);
-  emitLog({
-    method,
-    path,
-    status: res.status,
-    durationMs,
-  });
-
-  if (!res.ok) {
-    let message = `Error HTTP ${res.status}`;
-    try {
-      const err = (await res.json()) as { error?: string };
-      if (err.error) message = err.error;
-    } catch {
-      // ignore json error
+    const retryDelay = COLD_START_DELAYS_MS[attempt - 1];
+    if (shouldRetry && COLD_START_STATUSES.has(res.status) && retryDelay !== undefined) {
+      await waitWithCountdown(retryDelay, {
+        status: 'waking',
+        attempt,
+        maxAttempts,
+        targetUrl: displayTarget,
+        message: `Despertando servidor en Render (HTTP ${res.status})...`,
+      });
+      continue;
     }
-    throw new Error(message);
+
+    if (res.ok && currentWakeState.status !== 'live') {
+      emitWakeState({
+        status: 'live',
+        attempt: 0,
+        maxAttempts,
+        nextRetryInSec: 0,
+        targetUrl: displayTarget,
+        message: 'Servidor activo',
+      });
+    }
+
+    if (!res.ok) {
+      let message = `Error HTTP ${res.status}`;
+      try {
+        const err = (await res.json()) as { error?: string };
+        if (err.error) message = err.error;
+      } catch {
+        // ignore json error
+      }
+      throw new Error(message);
+    }
+    return (await res.json()) as T;
   }
-  return (await res.json()) as T;
+
+  emitWakeState({
+    status: 'offline',
+    attempt: maxAttempts,
+    maxAttempts,
+    nextRetryInSec: 0,
+    targetUrl: displayTarget,
+    message: 'Sin respuesta del servidor',
+  });
+  throw new ApiConnectionError(displayTarget, 'No se pudo despertar el servidor.');
 }
 
 export interface UserModelPreference {
@@ -261,8 +406,55 @@ export function saveUserModelPref(
 }
 
 export const api = {
-  health() {
-    return apiFetch<HealthResponse>('/health');
+  health(options: { retryOnColdStart?: boolean } = {}) {
+    return apiFetch<HealthResponse>(
+      '/health',
+      {},
+      null,
+      {
+        timeoutMs: HEALTH_TIMEOUT_MS,
+        retryOnColdStart:
+          options.retryOnColdStart ?? isRemoteHost(getDisplayApiTarget()),
+      },
+    );
+  },
+
+  getMetricsTimeseries(
+    token: string,
+    options: { workspaceId?: string; days?: number } = {},
+  ) {
+    const params = new URLSearchParams();
+    params.set('days', String(options.days ?? 7));
+    if (options.workspaceId) params.set('workspaceId', options.workspaceId);
+    return apiFetch<MetricsTimeseriesResponse>(
+      `/api/metrics/timeseries?${params.toString()}`,
+      {},
+      token,
+    );
+  },
+
+  listExecutions(
+    token: string,
+    options: { workspaceId?: string; limit?: number } = {},
+  ) {
+    const params = new URLSearchParams();
+    if (options.workspaceId) params.set('workspaceId', options.workspaceId);
+    if (options.limit) params.set('limit', String(options.limit));
+    const qs = params.toString();
+    return apiFetch<ListExecutionsResponse>(
+      `/api/executions${qs ? `?${qs}` : ''}`,
+      {},
+      token,
+    );
+  },
+
+  syncExecution(token: string, payload: CreateSyncedExecutionRequest) {
+    return apiFetch<{ execution: SyncedExecution }>(
+      '/api/executions',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+      { retryOnColdStart: false },
+    );
   },
 
   pkceStart(payload: {

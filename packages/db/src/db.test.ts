@@ -36,6 +36,7 @@ describe('@quetzalcoatl/db schema & migrations', () => {
       promptHistory: dbModule.promptHistory,
       webhookDeliveries: dbModule.webhookDeliveries,
       calendarIntegrations: dbModule.calendarIntegrations,
+      executionRuns: dbModule.executionRuns,
     };
 
     for (const [exportName, table] of Object.entries(tables)) {
@@ -152,9 +153,26 @@ describe('@quetzalcoatl/db schema & migrations', () => {
       'userId',
       'workspaceId',
     ]);
+
+    expect(getTableName(dbModule.executionRuns)).toBe('execution_runs');
+    expect(Object.keys(getTableColumns(dbModule.executionRuns)).sort()).toEqual([
+      'clientRunId',
+      'commandOrTarget',
+      'createdAt',
+      'durationMs',
+      'exitCode',
+      'id',
+      'kind',
+      'outputSummary',
+      'startedAt',
+      'status',
+      'title',
+      'userId',
+      'workspaceId',
+    ]);
   });
 
-  it('includes valid 0000..0004 SQL migrations', async () => {
+  it('includes valid 0000..0005 SQL migrations', async () => {
     const initialSql = await readFile(
       resolve(drizzleDir, '0000_initial.sql'),
       'utf8',
@@ -173,6 +191,10 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     );
     const phase3Sql = await readFile(
       resolve(drizzleDir, '0004_phase3_knowledge_calendar.sql'),
+      'utf8',
+    );
+    const execSql = await readFile(
+      resolve(drizzleDir, '0005_v2_executions_timeseries.sql'),
       'utf8',
     );
 
@@ -213,5 +235,10 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     expect(phase3Sql).toContain('context_chunks_workspace_idx');
     expect(phase3Sql).toContain('CREATE TABLE IF NOT EXISTS calendar_integrations');
     expect(phase3Sql).toContain('calendar_integrations_ws_user_idx');
+
+    expect(execSql).toContain('CREATE TABLE IF NOT EXISTS execution_runs');
+    expect(execSql).toContain('execution_runs_ws_client_run_idx');
+    expect(execSql).toContain('execution_runs_ws_started_idx');
+    expect(execSql).toContain('usage_ledger_ws_created_idx');
   });
 });
