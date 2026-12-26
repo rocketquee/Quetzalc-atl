@@ -24,6 +24,7 @@ import { registerCalendarRoutes } from './routes/calendar.js';
 import { registerChangeSetRoutes } from './routes/changesets.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerContextRoutes } from './routes/context.js';
+import { registerDocumentRoutes } from './routes/documents.js';
 import { registerExecutionRoutes } from './routes/executions.js';
 import { registerGovernanceRoutes } from './routes/governance.js';
 import { registerHealthRoutes } from './routes/health.js';
@@ -152,6 +153,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
   await registerSecurityRoutes(app, { store, config });
   await registerMetricsRoutes(app, { store, config });
   await registerExecutionRoutes(app, { store, config });
+  await registerDocumentRoutes(app, { store, config });
   await registerGovernanceRoutes(app, { store, config });
   await registerPromptRoutes(app, { store, config, cipher, router });
   await registerChangeSetRoutes(app, {

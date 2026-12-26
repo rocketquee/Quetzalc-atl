@@ -20,6 +20,10 @@ import type {
   CreateSyncedExecutionRequest,
   DecisionImpact,
   DecisionRecord,
+  DocumentSection,
+  ExtractDocumentRequest,
+  ExtractDocumentResponse,
+  GenerateDocumentRequest,
   GenerateImageResponse,
   ImageProvider,
   InvitationSummary,
@@ -561,6 +565,73 @@ export const api = {
       token,
       { timeoutMs: 90_000, retryOnColdStart: false },
     );
+  },
+
+  extractDocument(token: string, payload: ExtractDocumentRequest) {
+    return apiFetch<ExtractDocumentResponse>(
+      '/api/documents/extract',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+      { timeoutMs: 45_000, retryOnColdStart: false },
+    );
+  },
+
+  async generateDocument(
+    token: string,
+    payload: GenerateDocumentRequest & { sections?: DocumentSection[] },
+  ): Promise<{ blob: Blob; fileName: string; mimeType: string }> {
+    const startedAt = performance.now();
+    const targetBase = getApiBaseUrl();
+    const displayTarget = getDisplayApiTarget();
+
+    let res: Response;
+    try {
+      res = await fetch(`${targetBase}/api/documents/generate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      emitLog({
+        method: 'POST',
+        path: '/api/documents/generate',
+        status: 'ERR',
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+      throw new ApiConnectionError(
+        displayTarget,
+        err instanceof Error ? err.message : 'Network error',
+      );
+    }
+
+    emitLog({
+      method: 'POST',
+      path: '/api/documents/generate',
+      status: res.status,
+      durationMs: Math.round(performance.now() - startedAt),
+    });
+
+    if (!res.ok) {
+      let message = `Error HTTP ${res.status}`;
+      try {
+        const err = (await res.json()) as { error?: string };
+        if (err.error) message = err.error;
+      } catch {
+        // ignore json error
+      }
+      throw new ApiHttpError(message, res.status);
+    }
+
+    const disposition = res.headers.get('Content-Disposition') ?? '';
+    const match = /filename="?([^";]+)"?/i.exec(disposition);
+    const fileName = match?.[1] ?? `quetzalcoatl-document.${payload.format}`;
+    const mimeType =
+      res.headers.get('Content-Type') ?? 'application/octet-stream';
+    const blob = await res.blob();
+    return { blob, fileName, mimeType };
   },
 
   pkceStart(payload: {
