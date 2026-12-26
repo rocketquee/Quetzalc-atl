@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type KeyboardEvent,
 } from 'react';
 import {
@@ -11,14 +12,19 @@ import {
   Check,
   Copy,
   Download,
+  FilePlus2,
+  FileSpreadsheet,
+  FileText,
   Globe2,
   Image as ImageIcon,
   KeyRound,
   Loader2,
   Lock,
   MessageSquare,
+  Paperclip,
   Pencil,
   Plus,
+  Presentation,
   RotateCcw,
   Search,
   Send,
@@ -31,8 +37,10 @@ import type {
   ChatMessageRecord,
   ChatThread,
   ContextChunkMatch,
+  ExtractDocumentResponse,
   GenerateImageResponse,
   ImageProvider,
+  OfficeGenerateFormat,
   WorkspaceModelsResponse,
   WorkspaceRole,
 } from '@quetzalcoatl/contracts';
@@ -44,6 +52,13 @@ import {
   saveUserModelPref,
   type ProviderInfo,
 } from '../lib/api.ts';
+import {
+  ACCEPTED_OFFICE_EXTENSIONS,
+  MAX_CLIENT_DOCUMENT_BYTES,
+  fileToBase64,
+  formatBytes,
+  saveGeneratedBlob,
+} from '../lib/documents.ts';
 import { keychainGet } from '../lib/keychain.ts';
 
 interface Props {
@@ -137,6 +152,19 @@ export function ChatModule({
   const [citeQuery, setCiteQuery] = useState('');
   const [citeMatches, setCiteMatches] = useState<ContextChunkMatch[]>([]);
   const [citing, setCiting] = useState(false);
+
+  const [attachedDocs, setAttachedDocs] = useState<ExtractDocumentResponse[]>(
+    [],
+  );
+  const [extractingDoc, setExtractingDoc] = useState(false);
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
+  const [docModalOpen, setDocModalOpen] = useState(false);
+  const [docFormat, setDocFormat] = useState<OfficeGenerateFormat>('docx');
+  const [docTitle, setDocTitle] = useState('Reporte Quetzalcóatl');
+  const [docSubtitle, setDocSubtitle] = useState('');
+  const [docMarkdown, setDocMarkdown] = useState('');
+  const [docNotice, setDocNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const isAdmin = role === 'owner' || role === 'admin';
@@ -455,9 +483,89 @@ export function ChatModule({
     }
   }
 
+  async function handleFileSelected(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > MAX_CLIENT_DOCUMENT_BYTES) {
+      setError('El archivo supera el límite de 10 MB.');
+      return;
+    }
+
+    setError(null);
+    setExtractingDoc(true);
+    try {
+      const contentBase64 = await fileToBase64(file);
+      const extracted = await api.extractDocument(token, {
+        workspaceId,
+        fileName: file.name,
+        mimeType: file.type || undefined,
+        contentBase64,
+      });
+      setAttachedDocs((prev) => [...prev, extracted]);
+      setDocNotice(`Adjuntado: ${extracted.fileName} (${extracted.format.toUpperCase()})`);
+      window.setTimeout(() => setDocNotice(null), 2600);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo extraer contenido del documento.',
+      );
+    } finally {
+      setExtractingDoc(false);
+    }
+  }
+
+  async function handleExportDocument(
+    format: OfficeGenerateFormat,
+    title: string,
+    markdown: string,
+    keyId: string,
+    subtitle?: string,
+  ) {
+    setError(null);
+    setExportingKey(keyId);
+    try {
+      const result = await api.generateDocument(token, {
+        workspaceId,
+        format,
+        title: title.trim() || 'Documento Quetzalcóatl',
+        subtitle: subtitle?.trim() || undefined,
+        markdown,
+      });
+      saveGeneratedBlob(result.blob, result.fileName);
+      setDocNotice(`Descargado: ${result.fileName}`);
+      window.setTimeout(() => setDocNotice(null), 3000);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `No se pudo generar el archivo .${format}.`,
+      );
+    } finally {
+      setExportingKey(null);
+    }
+  }
+
+  function openCreateDocModal() {
+    const lastAssistant = [...messages]
+      .reverse()
+      .find((m) => m.role === 'assistant');
+    setDocTitle(
+      activeThread?.title && activeThread.title !== 'Nuevo chat'
+        ? activeThread.title
+        : 'Reporte Quetzalcóatl',
+    );
+    setDocSubtitle(`Generado desde ${activeThread?.scope === 'master' ? 'Chat Maestro' : 'Multi-AI Chat'}`);
+    setDocMarkdown(lastAssistant?.content ?? '');
+    setDocModalOpen(true);
+  }
+
   async function handleSend() {
     const trimmed = input.trim();
-    if (!trimmed || sending || !activeThread) return;
+    if ((!trimmed && attachedDocs.length === 0) || sending || !activeThread) {
+      return;
+    }
 
     if (trimmed.startsWith('/imagen ')) {
       await handleGenerateImage(trimmed.slice('/imagen '.length).trim());
@@ -468,10 +576,23 @@ export function ChatModule({
       return;
     }
 
+    const docsBlock =
+      attachedDocs.length > 0
+        ? attachedDocs
+            .map(
+              (doc) =>
+                `\n\n--- DOCUMENTO ADJUNTO: ${doc.fileName} (${doc.format.toUpperCase()}) ---\n${doc.text}\n--- FIN ${doc.fileName} ---`,
+            )
+            .join('')
+        : '';
+    const composedContent = `${trimmed || 'Analiza el documento adjunto y resume los hallazgos clave.'}${docsBlock}`;
+
+    const previousDocs = attachedDocs;
     setError(null);
     setMissingByokProvider(null);
     setSending(true);
     setInput('');
+    setAttachedDocs([]);
 
     try {
       const localKey = await keychainGet(`byok:${provider}`);
@@ -479,7 +600,7 @@ export function ChatModule({
         activeThread.id,
         token,
         {
-          content: trimmed,
+          content: composedContent,
           provider,
           model: modelId,
           includeContext: activeThread.scope === 'master',
@@ -497,6 +618,7 @@ export function ChatModule({
       }
     } catch (err) {
       setInput(trimmed);
+      setAttachedDocs(previousDocs);
       if (
         err instanceof ApiHttpError &&
         (err.code === 'MISSING_BYOK_KEY' || err.status === 422)
@@ -739,6 +861,15 @@ export function ChatModule({
                 ))}
               </select>
 
+              <button
+                type="button"
+                onClick={openCreateDocModal}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#99F6E4] bg-[#F0FDFA] px-2.5 text-[11.5px] font-medium text-[#0F766E] transition-colors hover:bg-[#CCFBF1]/70"
+              >
+                <FilePlus2 className="h-3.5 w-3.5" />
+                Crear documento
+              </button>
+
               {activeThread?.scope === 'master' && isAdmin && (
                 <button
                   type="button"
@@ -861,7 +992,48 @@ export function ChatModule({
                             {msg.content}
                           </p>
                         ) : (
-                          <MarkdownMessage content={msg.content} />
+                          <>
+                            <MarkdownMessage content={msg.content} />
+                            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#DCE4E2]/70 pt-2">
+                              <span className="mr-1 text-[10.5px] font-medium text-[#647980]">
+                                Exportar:
+                              </span>
+                              {(
+                                [
+                                  { fmt: 'docx', label: 'Word', Icon: FileText },
+                                  { fmt: 'xlsx', label: 'Excel', Icon: FileSpreadsheet },
+                                  { fmt: 'pdf', label: 'PDF', Icon: Download },
+                                  { fmt: 'pptx', label: 'PowerPoint', Icon: Presentation },
+                                ] as const
+                              ).map(({ fmt, label, Icon }) => {
+                                const keyId = `${msg.id}-${fmt}`;
+                                const busy = exportingKey === keyId;
+                                return (
+                                  <button
+                                    key={fmt}
+                                    type="button"
+                                    disabled={exportingKey !== null}
+                                    onClick={() =>
+                                      void handleExportDocument(
+                                        fmt,
+                                        activeThread?.title || 'Respuesta Quetzalcóatl',
+                                        msg.content,
+                                        keyId,
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-[#DCE4E2] bg-[#F4F7F6]/80 px-2 py-0.5 text-[10.5px] font-medium text-[#43565C] transition-colors hover:border-[#0D9488] hover:bg-[#F0FDFA] hover:text-[#0F766E] disabled:opacity-50"
+                                  >
+                                    {busy ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Icon className="h-3 w-3" />
+                                    )}
+                                    {label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </>
                         )}
                       </div>
                       {isUser && activeThread?.scope === 'master' && (
@@ -1021,6 +1193,55 @@ export function ChatModule({
             )}
 
             <div className="mx-auto max-w-3xl rounded-2xl border border-[#DCE4E2] bg-white p-2.5 shadow-[0_8px_24px_-18px_rgba(11,18,21,0.2)] focus-within:border-[#0D9488]">
+              {docNotice && (
+                <div className="mb-2 inline-flex items-center gap-1.5 rounded-lg border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-1 text-[11px] font-medium text-[#0F766E]">
+                  <Check className="h-3 w-3" />
+                  {docNotice}
+                </div>
+              )}
+
+              {attachedDocs.length > 0 && (
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {attachedDocs.map((doc, idx) => (
+                    <span
+                      key={`${doc.fileName}-${idx}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#A5F3FC] bg-[#ECFEFF] px-2.5 py-1 text-[11px] text-[#0E7490]"
+                    >
+                      <FileText className="h-3.5 w-3.5 shrink-0" />
+                      <span className="max-w-[180px] truncate font-medium">
+                        {doc.fileName}
+                      </span>
+                      <span className="font-mono text-[10px] uppercase opacity-80">
+                        {doc.format} · {formatBytes(doc.sizeBytes)}
+                        {doc.pageCount ? ` · ${doc.pageCount} págs` : ''}
+                        {doc.sheets ? ` · ${doc.sheets.length} hojas` : ''}
+                        {doc.slides ? ` · ${doc.slides.length} slides` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Quitar ${doc.fileName}`}
+                        onClick={() =>
+                          setAttachedDocs((prev) =>
+                            prev.filter((_, i) => i !== idx),
+                          )
+                        }
+                        className="rounded p-0.5 hover:bg-white/80"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={ACCEPTED_OFFICE_EXTENSIONS}
+                onChange={(e) => void handleFileSelected(e)}
+                className="hidden"
+              />
+
               <textarea
                 rows={2}
                 value={input}
@@ -1036,7 +1257,21 @@ export function ChatModule({
                 className="w-full resize-none bg-transparent px-1.5 text-[13px] text-[#0F1C20] placeholder:text-[#647980] focus:outline-none"
               />
               <div className="mt-1.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={extractingDoc}
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Adjuntar Word, Excel, CSV, PowerPoint o PDF (máx. 10 MB)"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4E2] px-2 py-1 text-[11px] font-medium text-[#43565C] transition-colors hover:border-[#0D9488] hover:text-[#0F766E] disabled:opacity-50"
+                  >
+                    {extractingDoc ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Paperclip className="h-3 w-3" />
+                    )}
+                    {extractingDoc ? 'Extrayendo...' : 'Adjuntar'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setCiteOpen((v) => !v)}
@@ -1064,7 +1299,11 @@ export function ChatModule({
 
                 <button
                   type="button"
-                  disabled={sending || input.trim().length === 0 || !activeThread}
+                  disabled={
+                    sending ||
+                    (input.trim().length === 0 && attachedDocs.length === 0) ||
+                    !activeThread
+                  }
                   onClick={() => void handleSend()}
                   className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 text-[12px] font-medium text-white transition-colors hover:bg-[#0F766E] disabled:opacity-50"
                 >
@@ -1080,6 +1319,146 @@ export function ChatModule({
           </div>
         </section>
       </div>
+
+      {docModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/45 p-5 backdrop-blur-[2px]"
+          onClick={() => setDocModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Crear documento Office o PDF"
+            className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#DCE4E2] bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="flex items-center justify-between border-b border-[#DCE4E2] bg-[#F4F7F6]/80 px-5 py-3.5">
+              <div>
+                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                  Crear documento
+                </h2>
+                <p className="text-[11.5px] text-[#647980]">
+                  Genera un archivo binario real (.docx, .xlsx, .pdf o .pptx)
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar"
+                onClick={() => setDocModalOpen(false)}
+                className="rounded-lg p-1 text-[#647980] hover:bg-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </header>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleExportDocument(
+                  docFormat,
+                  docTitle,
+                  docMarkdown,
+                  'modal-generate',
+                  docSubtitle,
+                ).then(() => setDocModalOpen(false));
+              }}
+              className="space-y-4 p-5"
+            >
+              <div>
+                <label className="mb-1.5 block text-[12px] font-medium text-[#0F1C20]">
+                  Formato
+                </label>
+                <div className="grid grid-cols-4 gap-2">
+                  {(
+                    [
+                      { id: 'docx', label: 'Word', ext: '.docx' },
+                      { id: 'xlsx', label: 'Excel', ext: '.xlsx' },
+                      { id: 'pdf', label: 'PDF', ext: '.pdf' },
+                      { id: 'pptx', label: 'PowerPoint', ext: '.pptx' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setDocFormat(item.id)}
+                      className={`rounded-xl border px-2.5 py-2 text-center transition-colors ${
+                        docFormat === item.id
+                          ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
+                          : 'border-[#DCE4E2] bg-white text-[#43565C] hover:border-[#99F6E4]'
+                      }`}
+                    >
+                      <div className="text-[12px] font-semibold">{item.label}</div>
+                      <div className="font-mono text-[10px] opacity-80">
+                        {item.ext}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[12px] font-medium text-[#0F1C20]">
+                    Título
+                  </label>
+                  <input
+                    required
+                    value={docTitle}
+                    onChange={(e) => setDocTitle(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-[#DCE4E2] bg-[#F4F7F6]/60 px-3 text-[12.5px] text-[#0F1C20] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[12px] font-medium text-[#0F1C20]">
+                    Subtítulo (opcional)
+                  </label>
+                  <input
+                    value={docSubtitle}
+                    onChange={(e) => setDocSubtitle(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-[#DCE4E2] bg-[#F4F7F6]/60 px-3 text-[12.5px] text-[#0F1C20] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[12px] font-medium text-[#0F1C20]">
+                  Contenido (Markdown, tablas o listas)
+                </label>
+                <textarea
+                  rows={7}
+                  required
+                  value={docMarkdown}
+                  onChange={(e) => setDocMarkdown(e.target.value)}
+                  placeholder={'# Resumen\n\n- Hallazgo 1\n- Hallazgo 2'}
+                  className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6]/60 p-3 font-mono text-[12px] text-[#0F1C20] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDocModalOpen(false)}
+                  className="h-9 rounded-xl border border-[#DCE4E2] bg-white px-4 text-[12px] font-medium text-[#43565C] hover:text-[#0F1C20]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={exportingKey === 'modal-generate'}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 text-[12px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+                >
+                  {exportingKey === 'modal-generate' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  Generar y descargar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
