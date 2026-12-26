@@ -19,6 +19,7 @@ import {
   type DecisionRecord,
   type DeterministicAuditSummary,
   type KanbanTask,
+  type MetricsTimeseriesPoint,
   type PromptAttachment,
   type PromptHistoryEntry,
   type PromptTargetAi,
@@ -26,6 +27,7 @@ import {
   type ResearchEntry,
   type ResearchKind,
   type SemanticAuditOutput,
+  type SyncedExecution,
   type WarningCategory,
   type WarningSeverity,
   type WorkspaceMember,
@@ -35,6 +37,7 @@ import {
 } from '@quetzalcoatl/contracts';
 import type { EncryptedEnvelope } from '@quetzalcoatl/crypto';
 import { cosineSimilarity } from '../modules/context/embeddings.js';
+import { buildTimeseriesBuckets } from '../utils/redact.js';
 import { loadLocalContextSnapshot } from './context-loader.js';
 import type {
   DataStore,
@@ -45,6 +48,7 @@ import type {
   StoredProviderKey,
   StoredSession,
   StoredWorkspace,
+  UpsertExecutionRunInput,
   UsageByProviderEntry,
 } from './types.js';
 
@@ -88,7 +92,9 @@ export class InMemoryDataStore implements DataStore {
     provider: AIProvider;
     tokens: number;
     estimatedCostUsd: number;
+    createdAt: string;
   }> = [];
+  private readonly executionRuns = new Map<string, SyncedExecution>();
   private readonly contextSnapshot: ContextSnapshot;
 
   constructor() {
@@ -1417,6 +1423,7 @@ export class InMemoryDataStore implements DataStore {
       provider: input.provider,
       tokens: input.promptTokens + input.completionTokens,
       estimatedCostUsd: input.estimatedCostUsd,
+      createdAt: new Date().toISOString(),
     });
   }
 
@@ -1440,6 +1447,87 @@ export class InMemoryDataStore implements DataStore {
       );
     }
     return out;
+  }
+
+  async getMetricsTimeseries(
+    workspaceId: string,
+    days: number,
+  ): Promise<MetricsTimeseriesPoint[]> {
+    const { buckets, since } = buildTimeseriesBuckets(days);
+    const byDate = new Map(buckets.map((b) => [b.date, b]));
+    const sinceMs = since.getTime();
+
+    for (const rec of this.usageRecords) {
+      if (rec.workspaceId !== workspaceId) continue;
+      if (Date.parse(rec.createdAt) < sinceMs) continue;
+      const bucket = byDate.get(rec.createdAt.slice(0, 10));
+      if (!bucket) continue;
+      bucket.usageRequests += 1;
+      bucket.tokens += rec.tokens;
+    }
+
+    for (const cs of this.changesets.values()) {
+      if (cs.workspaceId !== workspaceId) continue;
+      if (Date.parse(cs.createdAt) >= sinceMs) {
+        const bucket = byDate.get(cs.createdAt.slice(0, 10));
+        if (bucket) bucket.auditEvents += 1;
+      }
+      if (cs.latestAudit && Date.parse(cs.latestAudit.createdAt) >= sinceMs) {
+        const bucket = byDate.get(cs.latestAudit.createdAt.slice(0, 10));
+        if (bucket) bucket.auditEvents += 1;
+      }
+    }
+
+    for (const run of this.executionRuns.values()) {
+      if (run.workspaceId !== workspaceId) continue;
+      if (Date.parse(run.startedAt) < sinceMs) continue;
+      const bucket = byDate.get(run.startedAt.slice(0, 10));
+      if (!bucket) continue;
+      if (run.kind === 'api') bucket.apiCalls += 1;
+      else bucket.localRuns += 1;
+    }
+
+    for (const bucket of buckets) {
+      bucket.apiCalls += bucket.usageRequests + bucket.auditEvents;
+    }
+
+    return buckets;
+  }
+
+  async listExecutionRuns(
+    workspaceId: string,
+    limit = 40,
+  ): Promise<SyncedExecution[]> {
+    const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit)));
+    return Array.from(this.executionRuns.values())
+      .filter((r) => r.workspaceId === workspaceId)
+      .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+      .slice(0, safeLimit);
+  }
+
+  async upsertExecutionRun(
+    input: UpsertExecutionRunInput,
+  ): Promise<SyncedExecution> {
+    const compositeKey = `${input.workspaceId}:${input.clientRunId}`;
+    const existing = this.executionRuns.get(compositeKey);
+    const nowIso = new Date().toISOString();
+    const record: SyncedExecution = {
+      id: existing?.id ?? randomUUID(),
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      clientRunId: input.clientRunId,
+      kind: input.kind,
+      title: input.title,
+      commandOrTarget: input.commandOrTarget,
+      status: input.status,
+      durationMs: input.durationMs,
+      exitCode: input.exitCode,
+      outputSummary: input.outputSummary,
+      startedAt: input.startedAt,
+      createdAt: existing?.createdAt ?? nowIso,
+    };
+    this.executionRuns.set(compositeKey, record);
+    return record;
   }
 
   async close(): Promise<void> {

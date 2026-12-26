@@ -1,5 +1,9 @@
-import type { FastifyInstance } from 'fastify';
-import type { AIProvider, WorkspaceMetrics } from '@quetzalcoatl/contracts';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import type {
+  AIProvider,
+  MetricsTimeseriesResponse,
+  WorkspaceMetrics,
+} from '@quetzalcoatl/contracts';
 import type { AppConfig } from '../config.js';
 import { authenticateRequest, requireWorkspaceRole } from '../auth/rbac.js';
 import type { DataStore } from '../store/types.js';
@@ -140,4 +144,90 @@ export async function registerMetricsRoutes(
 
     return reply.send({ metrics });
   });
+
+  async function handleTimeseries(
+    workspaceId: string,
+    daysRaw: string | undefined,
+    userId: string,
+    reply: FastifyReply,
+  ) {
+    const role = await requireWorkspaceRole(reply, store, workspaceId, userId, [
+      'owner',
+      'admin',
+      'member',
+    ]);
+    if (!role) return;
+
+    const parsedDays = Number.parseInt(daysRaw ?? '7', 10);
+    const days = Number.isFinite(parsedDays)
+      ? Math.min(90, Math.max(1, parsedDays))
+      : 7;
+
+    const points = await store.getMetricsTimeseries(workspaceId, days);
+    const totals = points.reduce(
+      (acc, p) => ({
+        apiCalls: acc.apiCalls + p.apiCalls,
+        usageRequests: acc.usageRequests + p.usageRequests,
+        auditEvents: acc.auditEvents + p.auditEvents,
+        localRuns: acc.localRuns + p.localRuns,
+        tokens: acc.tokens + p.tokens,
+      }),
+      {
+        apiCalls: 0,
+        usageRequests: 0,
+        auditEvents: 0,
+        localRuns: 0,
+        tokens: 0,
+      },
+    );
+
+    const payload: MetricsTimeseriesResponse = {
+      workspaceId,
+      days,
+      points,
+      totals,
+    };
+    return reply.send(payload);
+  }
+
+  app.get('/api/metrics/timeseries', async (request, reply) => {
+    const auth = await authenticateRequest(
+      request,
+      reply,
+      store,
+      config.jwtSecret,
+    );
+    if (!auth) return;
+    const query = (request.query ?? {}) as {
+      days?: string;
+      workspaceId?: string;
+    };
+    let workspaceId = query.workspaceId?.trim();
+    if (!workspaceId) {
+      const memberships = await store.listUserMemberships(auth.userId);
+      workspaceId = memberships[0]?.workspaceId;
+    }
+    if (!workspaceId) {
+      return reply
+        .status(400)
+        .send({ error: 'No tienes un workspace activo para consultar métricas.' });
+    }
+    return handleTimeseries(workspaceId, query.days, auth.userId, reply);
+  });
+
+  app.get(
+    '/api/workspaces/:workspaceId/metrics/timeseries',
+    async (request, reply) => {
+      const auth = await authenticateRequest(
+        request,
+        reply,
+        store,
+        config.jwtSecret,
+      );
+      if (!auth) return;
+      const { workspaceId } = request.params as { workspaceId: string };
+      const query = (request.query ?? {}) as { days?: string };
+      return handleTimeseries(workspaceId, query.days, auth.userId, reply);
+    },
+  );
 }

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import {
   GOOGLE_CALENDAR_MIN_SCOPE,
   PROTECTED_PATH_PATTERNS,
@@ -19,7 +19,10 @@ import {
   type DecisionImpact,
   type DecisionRecord,
   type DeterministicAuditSummary,
+  type ExecutionKind,
+  type ExecutionStatus,
   type KanbanTask,
+  type MetricsTimeseriesPoint,
   type PromptAttachment,
   type PromptHistoryEntry,
   type PromptTargetAi,
@@ -27,6 +30,7 @@ import {
   type ResearchEntry,
   type ResearchKind,
   type SemanticAuditOutput,
+  type SyncedExecution,
   type WarningCategory,
   type WarningSeverity,
   type WorkspaceMember,
@@ -46,6 +50,7 @@ import {
   conversations,
   createDb,
   decisions,
+  executionRuns,
   invitationCodes,
   kanbanTasks,
   oauthPkceStates,
@@ -61,6 +66,7 @@ import {
   workspaces,
   type QuetzalcoatlDb,
 } from '@quetzalcoatl/db';
+import { buildTimeseriesBuckets } from '../utils/redact.js';
 import { loadLocalContextSnapshot } from './context-loader.js';
 import type {
   DataStore,
@@ -71,6 +77,7 @@ import type {
   StoredProviderKey,
   StoredSession,
   StoredWorkspace,
+  UpsertExecutionRunInput,
   UsageByProviderEntry,
 } from './types.js';
 
@@ -1886,5 +1893,165 @@ export class PostgresDataStore implements DataStore {
       );
     }
     return out;
+  }
+
+  private mapExecutionRun(
+    row: typeof executionRuns.$inferSelect,
+  ): SyncedExecution {
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      userId: row.userId,
+      clientRunId: row.clientRunId,
+      kind: row.kind as ExecutionKind,
+      title: row.title,
+      commandOrTarget: row.commandOrTarget,
+      status: row.status as ExecutionStatus,
+      durationMs: row.durationMs,
+      exitCode: row.exitCode ?? null,
+      outputSummary: row.outputSummary,
+      startedAt: row.startedAt.toISOString(),
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async getMetricsTimeseries(
+    workspaceId: string,
+    days: number,
+  ): Promise<MetricsTimeseriesPoint[]> {
+    const { buckets, since } = buildTimeseriesBuckets(days);
+    const byDate = new Map(buckets.map((b) => [b.date, b]));
+
+    const [usageRows, csRows, execRows] = await Promise.all([
+      this.db
+        .select({
+          promptTokens: usageLedger.promptTokens,
+          completionTokens: usageLedger.completionTokens,
+          createdAt: usageLedger.createdAt,
+        })
+        .from(usageLedger)
+        .where(
+          and(
+            eq(usageLedger.workspaceId, workspaceId),
+            gte(usageLedger.createdAt, since),
+          ),
+        ),
+      this.db
+        .select({
+          id: changesets.id,
+          createdAt: changesets.createdAt,
+        })
+        .from(changesets)
+        .where(eq(changesets.workspaceId, workspaceId)),
+      this.db
+        .select({
+          kind: executionRuns.kind,
+          startedAt: executionRuns.startedAt,
+        })
+        .from(executionRuns)
+        .where(
+          and(
+            eq(executionRuns.workspaceId, workspaceId),
+            gte(executionRuns.startedAt, since),
+          ),
+        ),
+    ]);
+
+    for (const row of usageRows) {
+      const bucket = byDate.get(row.createdAt.toISOString().slice(0, 10));
+      if (!bucket) continue;
+      bucket.usageRequests += 1;
+      bucket.tokens += row.promptTokens + row.completionTokens;
+    }
+
+    const sinceMs = since.getTime();
+    for (const cs of csRows) {
+      if (cs.createdAt.getTime() < sinceMs) continue;
+      const bucket = byDate.get(cs.createdAt.toISOString().slice(0, 10));
+      if (bucket) bucket.auditEvents += 1;
+    }
+
+    if (csRows.length > 0) {
+      const auditRows = await this.db
+        .select({ createdAt: auditReports.createdAt })
+        .from(auditReports)
+        .where(
+          and(
+            inArray(
+              auditReports.changesetId,
+              csRows.map((c) => c.id),
+            ),
+            gte(auditReports.createdAt, since),
+          ),
+        );
+      for (const audit of auditRows) {
+        const bucket = byDate.get(audit.createdAt.toISOString().slice(0, 10));
+        if (bucket) bucket.auditEvents += 1;
+      }
+    }
+
+    for (const run of execRows) {
+      const bucket = byDate.get(run.startedAt.toISOString().slice(0, 10));
+      if (!bucket) continue;
+      if (run.kind === 'api') bucket.apiCalls += 1;
+      else bucket.localRuns += 1;
+    }
+
+    for (const bucket of buckets) {
+      bucket.apiCalls += bucket.usageRequests + bucket.auditEvents;
+    }
+
+    return buckets;
+  }
+
+  async listExecutionRuns(
+    workspaceId: string,
+    limit = 40,
+  ): Promise<SyncedExecution[]> {
+    const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit)));
+    const rows = await this.db
+      .select()
+      .from(executionRuns)
+      .where(eq(executionRuns.workspaceId, workspaceId))
+      .orderBy(desc(executionRuns.startedAt))
+      .limit(safeLimit);
+    return rows.map((row) => this.mapExecutionRun(row));
+  }
+
+  async upsertExecutionRun(
+    input: UpsertExecutionRunInput,
+  ): Promise<SyncedExecution> {
+    const startedDate = new Date(input.startedAt);
+    const [row] = await this.db
+      .insert(executionRuns)
+      .values({
+        workspaceId: input.workspaceId,
+        userId: input.userId,
+        clientRunId: input.clientRunId,
+        kind: input.kind,
+        title: input.title,
+        commandOrTarget: input.commandOrTarget,
+        status: input.status,
+        durationMs: input.durationMs,
+        exitCode: input.exitCode,
+        outputSummary: input.outputSummary,
+        startedAt: startedDate,
+      })
+      .onConflictDoUpdate({
+        target: [executionRuns.workspaceId, executionRuns.clientRunId],
+        set: {
+          kind: input.kind,
+          title: input.title,
+          commandOrTarget: input.commandOrTarget,
+          status: input.status,
+          durationMs: input.durationMs,
+          exitCode: input.exitCode,
+          outputSummary: input.outputSummary,
+          startedAt: startedDate,
+        },
+      })
+      .returning();
+    if (!row) throw new Error('Failed to upsert execution run');
+    return this.mapExecutionRun(row);
   }
 }

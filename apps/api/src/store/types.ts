@@ -18,9 +18,12 @@ import type {
   DecisionImpact,
   DecisionRecord,
   DeterministicAuditSummary,
+  ExecutionKind,
+  ExecutionStatus,
   InvitationSummary,
   KanbanTask,
   MaskedProviderKey,
+  MetricsTimeseriesPoint,
   PromptAttachment,
   PromptHistoryEntry,
   PromptTargetAi,
@@ -28,6 +31,7 @@ import type {
   ResearchEntry,
   ResearchKind,
   SemanticAuditOutput,
+  SyncedExecution,
   WarningCategory,
   WarningSeverity,
   WorkspaceMember,
@@ -99,6 +103,20 @@ export interface UsageByProviderEntry {
   requests: number;
   tokens: number;
   estimatedCostUsd: number;
+}
+
+export interface UpsertExecutionRunInput {
+  workspaceId: string;
+  userId: string;
+  clientRunId: string;
+  kind: ExecutionKind;
+  title: string;
+  commandOrTarget: string;
+  status: ExecutionStatus;
+  durationMs: number;
+  exitCode: number | null;
+  outputSummary: string;
+  startedAt: string;
 }
 
 export interface DataStore {
@@ -418,6 +436,16 @@ export interface DataStore {
   listUsageByProvider(
     workspaceId: string,
   ): Promise<Record<AIProvider, UsageByProviderEntry>>;
+  getMetricsTimeseries(
+    workspaceId: string,
+    days: number,
+  ): Promise<MetricsTimeseriesPoint[]>;
+
+  listExecutionRuns(
+    workspaceId: string,
+    limit?: number,
+  ): Promise<SyncedExecution[]>;
+  upsertExecutionRun(input: UpsertExecutionRunInput): Promise<SyncedExecution>;
 
   close?(): Promise<void>;
 }

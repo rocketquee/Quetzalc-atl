@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -16,11 +17,25 @@ import {
   KeyRound,
   ShieldCheck,
 } from 'lucide-react';
-import type { WorkspaceMetrics } from '@quetzalcoatl/contracts';
+import type {
+  MetricsTimeseriesResponse,
+  WorkspaceMetrics,
+} from '@quetzalcoatl/contracts';
 
 interface Props {
   metrics: WorkspaceMetrics | null;
+  timeseries?: MetricsTimeseriesResponse | null;
 }
+
+const DEMO_SERIES = [
+  { label: 'Lun', apiCalls: 42, localRuns: 14 },
+  { label: 'Mar', apiCalls: 58, localRuns: 19 },
+  { label: 'Mié', apiCalls: 51, localRuns: 23 },
+  { label: 'Jue', apiCalls: 74, localRuns: 28 },
+  { label: 'Vie', apiCalls: 66, localRuns: 31 },
+  { label: 'Sáb', apiCalls: 29, localRuns: 12 },
+  { label: 'Dom', apiCalls: 36, localRuns: 16 },
+];
 
 const AUDIT_COLORS: Record<'approved' | 'in_review' | 'blocked', string> = {
   approved: '#0D9488',
@@ -28,7 +43,9 @@ const AUDIT_COLORS: Record<'approved' | 'in_review' | 'blocked', string> = {
   blocked: '#E11D48',
 };
 
-export function MetricsModule({ metrics }: Props) {
+export function MetricsModule({ metrics, timeseries }: Props) {
+  const [seriesMode, setSeriesMode] = useState<'real' | 'demo'>('real');
+
   if (!metrics) {
     return (
       <div className="flex h-full items-center justify-center p-6 text-[13px] text-[#647980]">
@@ -79,6 +96,9 @@ export function MetricsModule({ metrics }: Props) {
   const nonZeroAudit = metrics.auditBreakdown.filter((item) => item.count > 0);
   const totalKanbanCount = metrics.kanbanByColumn.reduce((s, c) => s + c.count, 0);
   const hasProviderKeys = metrics.providerUsage.some((p) => p.configuredKeys > 0);
+  const realSeries = timeseries?.points ?? [];
+  const hasRealSeries = realSeries.some((p) => p.apiCalls > 0 || p.localRuns > 0);
+  const activeSeries = seriesMode === 'demo' ? DEMO_SERIES : realSeries;
 
   return (
     <div className="qtz-enter h-full overflow-y-auto px-6 py-6">
@@ -118,6 +138,115 @@ export function MetricsModule({ metrics }: Props) {
             );
           })}
         </div>
+
+        <section className="qtz-glass-card rounded-2xl p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                  App usage y ejecuciones (últimos 7 días)
+                </h2>
+                {seriesMode === 'demo' && (
+                  <span className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[11px] font-medium text-[#92400E]">
+                    Demo
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-[12px] text-[#647980] tabular-nums">
+                {timeseries
+                  ? `${timeseries.totals.usageRequests} peticiones IA · ${timeseries.totals.tokens.toLocaleString('es-MX')} tokens · ${timeseries.totals.auditEvents} auditorías · ${timeseries.totals.localRuns} runs`
+                  : 'Telemetría histórica desde usage_ledger, auditorías y ejecuciones sincronizadas'}
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-0.5 text-[12px]">
+              <button
+                type="button"
+                onClick={() => setSeriesMode('real')}
+                className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                  seriesMode === 'real'
+                    ? 'bg-white text-[#0F1C20] shadow-sm'
+                    : 'text-[#647980] hover:text-[#0F1C20]'
+                }`}
+              >
+                Datos reales
+              </button>
+              <button
+                type="button"
+                onClick={() => setSeriesMode('demo')}
+                className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                  seriesMode === 'demo'
+                    ? 'bg-white text-[#0F1C20] shadow-sm'
+                    : 'text-[#647980] hover:text-[#0F1C20]'
+                }`}
+              >
+                Demo
+              </button>
+            </div>
+          </div>
+
+          {seriesMode === 'real' && !hasRealSeries ? (
+            <div className="flex h-[220px] flex-col items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F4F7F6]/70 px-6 text-center">
+              <p className="font-display text-[14px] font-semibold text-[#0F1C20]">
+                Sin telemetría histórica aún
+              </p>
+              <p className="mt-1 text-[12px] text-[#647980]">
+                Cuando uses el Chat Multi-IA, audites ChangeSets o ejecutes Terminal/Skills, la serie real aparecerá aquí.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSeriesMode('demo')}
+                className="mt-3 rounded-xl border border-[#DCE4E2] bg-white px-3 py-1.5 text-[12px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+              >
+                Previsualizar serie Demo
+              </button>
+            </div>
+          ) : (
+            <div className="h-[230px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={activeSeries} barSize={28}>
+                  <CartesianGrid stroke="#C2CECB" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 12, fill: '#33484E' }}
+                    axisLine={{ stroke: '#C2CECB' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 12, fill: '#43565C' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(13,148,136,0.06)' }}
+                    contentStyle={{
+                      backgroundColor: 'rgba(255,255,255,0.96)',
+                      borderColor: '#DCE4E2',
+                      borderRadius: '12px',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar
+                    dataKey="apiCalls"
+                    name="API y auditorías"
+                    stackId="ts"
+                    fill="#0D9488"
+                    radius={[0, 0, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="localRuns"
+                    name="Skills y terminal"
+                    stackId="ts"
+                    fill="#06B6D4"
+                    radius={[6, 6, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </section>
 
         <div className="grid gap-5 lg:grid-cols-12">
           <section className="qtz-glass-card rounded-2xl p-5 lg:col-span-8">

@@ -22,8 +22,11 @@ import {
   generateBrowserPkcePair,
   getApiBaseUrl,
   getDisplayApiTarget,
+  getServerWakeState,
+  onServerWakeState,
   setApiBaseUrl,
   type HealthResponse,
+  type ServerWakeState,
 } from '../../lib/api.ts';
 import { QuetzalcoatlLogo } from '../brand/BrandMarks.tsx';
 import { isTauriRuntime } from '../../lib/keychain.ts';
@@ -54,6 +57,9 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [connError, setConnError] = useState<ApiConnectionError | null>(null);
   const [checkingHealth, setCheckingHealth] = useState(true);
+  const [wakeState, setWakeState] = useState<ServerWakeState>(() =>
+    getServerWakeState(),
+  );
   const [showGuide, setShowGuide] = useState(false);
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [serverUrlInput, setServerUrlInput] = useState(() => getApiBaseUrl());
@@ -95,6 +101,10 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
   useEffect(() => {
     void checkHealth();
   }, [checkHealth]);
+
+  useEffect(() => {
+    return onServerWakeState(setWakeState);
+  }, []);
 
   // Handle OAuth callback redirect when running in Vite web preview (not Tauri native)
   useEffect(() => {
@@ -495,7 +505,45 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
             </div>
           )}
 
-          {connError && (
+          {wakeState.status === 'waking' && (
+            <div className="space-y-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E]">
+              <div className="flex items-start gap-2">
+                <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-[#D97706]" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="font-semibold text-[#78350F]">
+                    Despertando servidor en Render...
+                  </div>
+                  <p className="text-[11px] leading-relaxed">
+                    Intento {wakeState.attempt}/{wakeState.maxAttempts} · reintento automático en{' '}
+                    <span className="font-mono font-semibold tabular-nums">
+                      {wakeState.nextRetryInSec}s
+                    </span>
+                    . El primer arranque puede tardar unos segundos.
+                  </p>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#FDE68A]/70">
+                    <div
+                      className="h-full rounded-full bg-[#F59E0B] transition-all duration-500"
+                      style={{
+                        width: `${Math.min(100, Math.round((wakeState.attempt / Math.max(1, wakeState.maxAttempts)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => void checkHealth()}
+                  className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-white px-2.5 py-1 text-[11px] font-medium text-[#78350F] hover:bg-[#FEF3C7]"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Reintentar ahora
+                </button>
+              </div>
+            </div>
+          )}
+
+          {connError && wakeState.status !== 'waking' && (
             <div className="space-y-2 rounded-lg border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] p-3 text-xs text-[var(--status-warn-text)]">
               <div className="flex items-start gap-2">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--status-warn)]" />
