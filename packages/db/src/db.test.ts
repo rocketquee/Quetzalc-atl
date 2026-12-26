@@ -39,6 +39,7 @@ describe('@quetzalcoatl/db schema & migrations', () => {
       executionRuns: dbModule.executionRuns,
       chatThreads: dbModule.chatThreads,
       chatMessages: dbModule.chatMessages,
+      userIntegrations: dbModule.userIntegrations,
     };
 
     for (const [exportName, table] of Object.entries(tables)) {
@@ -200,9 +201,26 @@ describe('@quetzalcoatl/db schema & migrations', () => {
       'tokensIn',
       'tokensOut',
     ]);
+
+    expect(getTableName(dbModule.userIntegrations)).toBe('user_integrations');
+    expect(Object.keys(getTableColumns(dbModule.userIntegrations)).sort()).toEqual([
+      'accountLabel',
+      'createdAt',
+      'encryptedAccessToken',
+      'encryptedRefreshToken',
+      'id',
+      'metadataJson',
+      'provider',
+      'scopes',
+      'status',
+      'tokenExpiresAt',
+      'updatedAt',
+      'userId',
+      'workspaceId',
+    ]);
   });
 
-  it('includes valid 0000..0006 SQL migrations', async () => {
+  it('includes valid 0000..0007 SQL migrations', async () => {
     const initialSql = await readFile(
       resolve(drizzleDir, '0000_initial.sql'),
       'utf8',
@@ -229,6 +247,10 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     );
     const chatsSql = await readFile(
       resolve(drizzleDir, '0006_chat_threads_and_messages.sql'),
+      'utf8',
+    );
+    const integrationsSql = await readFile(
+      resolve(drizzleDir, '0007_user_integrations.sql'),
       'utf8',
     );
 
@@ -279,5 +301,8 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     expect(chatsSql).toContain('CREATE TABLE IF NOT EXISTS chat_messages');
     expect(chatsSql).toContain('chat_threads_ws_scope_owner_idx');
     expect(chatsSql).toContain('chat_messages_thread_created_idx');
+
+    expect(integrationsSql).toContain('CREATE TABLE IF NOT EXISTS user_integrations');
+    expect(integrationsSql).toContain('user_integrations_ws_user_provider_idx');
   });
 });

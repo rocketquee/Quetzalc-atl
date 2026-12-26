@@ -12,6 +12,7 @@ import {
   LogOut,
   MessageSquare,
   PanelRightOpen,
+  Plug,
   Search,
   Settings,
   ShieldCheck,
@@ -34,6 +35,7 @@ import {
   type MetricsTimeseriesResponse,
   type PromptHistoryEntry,
   type ResearchEntry,
+  type UserIntegrationSummary,
   type WorkspaceMember,
   type WorkspaceMetrics,
   type WorkspaceModelsResponse,
@@ -99,6 +101,7 @@ import { AuditModule } from './modules/AuditModule.tsx';
 import { ByokModule } from './modules/ByokModule.tsx';
 import { CalendarModule } from './modules/CalendarModule.tsx';
 import { ChatModule } from './modules/ChatModule.tsx';
+import { ExtensionsModule } from './modules/ExtensionsModule.tsx';
 import { GovernanceModule } from './modules/GovernanceModule.tsx';
 import { KanbanModule } from './modules/KanbanModule.tsx';
 import { MetricsModule } from './modules/MetricsModule.tsx';
@@ -129,6 +132,7 @@ type NavId =
   | 'skills'
   | 'terminal'
   | 'byok'
+  | 'extensions'
   | 'executions'
   | 'settings'
   | 'audit'
@@ -158,6 +162,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'General',
     items: [
       { id: 'byok', label: 'Providers & Keys', icon: KeyRound },
+      { id: 'extensions', label: 'Extensiones', icon: Plug },
       { id: 'executions', label: 'Executions', icon: History },
       { id: 'settings', label: 'Settings', icon: Settings },
     ],
@@ -247,6 +252,10 @@ export function App() {
   const [changesets, setChangesets] = useState<ChangeSetRecord[]>([]);
   const [modelCatalog, setModelCatalog] =
     useState<WorkspaceModelsResponse | null>(null);
+  const [integrations, setIntegrations] = useState<UserIntegrationSummary[]>(
+    [],
+  );
+  const [googleExtConfigured, setGoogleExtConfigured] = useState(false);
   const [selectedChangeSetId, setSelectedChangeSetId] = useState<string | null>(
     null,
   );
@@ -487,6 +496,7 @@ export function App() {
       modelsRes,
       tsRes,
       execsRes,
+      intRes,
     ] = await Promise.all([
       api.getActiveContext(workspaceId, session.accessToken),
       api.listKeys(workspaceId, session.accessToken),
@@ -504,6 +514,7 @@ export function App() {
       api
         .listExecutions(session.accessToken, { workspaceId, limit: 40 })
         .catch(() => null),
+      api.listIntegrations(workspaceId, session.accessToken).catch(() => null),
     ]);
     setContext(ctxRes.context);
     setKeys(keysRes.keys);
@@ -511,6 +522,10 @@ export function App() {
     setMembers(membersRes.members);
     setMetrics(metricsRes.metrics);
     setTimeseries(tsRes);
+    if (intRes) {
+      setIntegrations(intRes.integrations);
+      setGoogleExtConfigured(intRes.googleOAuthConfigured);
+    }
     if (execsRes) {
       setExecutions((prev) => mergeSyncedExecutions(prev, execsRes.executions));
     }
@@ -1274,11 +1289,22 @@ export function App() {
                   contextVersionId={context?.contextVersionId ?? 'v0.2.0'}
                   providers={providers}
                   modelCatalog={modelCatalog}
+                  integrations={integrations}
                   onNavigateToByok={() => setActiveNav('byok')}
+                  onNavigateToExtensions={() => setActiveNav('extensions')}
                   draftPrompt={draftPrompt}
                   onDraftConsumed={() => setDraftPrompt(null)}
                   draftImagePrompt={draftImagePrompt}
                   onDraftImageConsumed={() => setDraftImagePrompt(null)}
+                />
+              )}
+              {activeNav === 'extensions' && (
+                <ExtensionsModule
+                  workspaceId={workspaceId}
+                  token={session.accessToken}
+                  integrations={integrations}
+                  googleOAuthConfigured={googleExtConfigured}
+                  onRefresh={loadWorkspaceData}
                 />
               )}
               {activeNav === 'research' && (

@@ -575,3 +575,36 @@ export const chatMessages = pgTable(
     ),
   ],
 );
+
+export const userIntegrations = pgTable(
+  'user_integrations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    status: text('status').notNull().default('connected'),
+    scopes: text('scopes').array().notNull().default([]),
+    encryptedAccessToken: jsonb('encrypted_access_token'),
+    encryptedRefreshToken: jsonb('encrypted_refresh_token'),
+    tokenExpiresAt: timestamp('token_expires_at', { withTimezone: true }),
+    accountLabel: text('account_label'),
+    metadataJson: jsonb('metadata_json')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('user_integrations_ws_user_provider_idx').on(
+      table.workspaceId,
+      table.userId,
+      table.provider,
+    ),
+  ],
+);

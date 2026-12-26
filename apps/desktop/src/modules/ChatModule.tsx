@@ -23,6 +23,7 @@ import {
   MessageSquare,
   Paperclip,
   Pencil,
+  Plug,
   Plus,
   Presentation,
   RotateCcw,
@@ -40,7 +41,9 @@ import type {
   ExtractDocumentResponse,
   GenerateImageResponse,
   ImageProvider,
+  IntegrationProvider,
   OfficeGenerateFormat,
+  UserIntegrationSummary,
   WorkspaceModelsResponse,
   WorkspaceRole,
 } from '@quetzalcoatl/contracts';
@@ -70,7 +73,9 @@ interface Props {
   contextVersionId: string;
   providers: ProviderInfo[];
   modelCatalog: WorkspaceModelsResponse | null;
+  integrations?: UserIntegrationSummary[];
   onNavigateToByok: () => void;
+  onNavigateToExtensions?: () => void;
   draftPrompt?: string | null;
   onDraftConsumed?: () => void;
   draftImagePrompt?: string | null;
@@ -111,7 +116,9 @@ export function ChatModule({
   contextVersionId,
   providers,
   modelCatalog,
+  integrations = [],
   onNavigateToByok,
+  onNavigateToExtensions,
   draftPrompt,
   onDraftConsumed,
   draftImagePrompt,
@@ -156,6 +163,10 @@ export function ChatModule({
   const [attachedDocs, setAttachedDocs] = useState<ExtractDocumentResponse[]>(
     [],
   );
+  const [attachedExtContexts, setAttachedExtContexts] = useState<
+    Array<{ id: string; label: string; summary: string }>
+  >([]);
+  const [runningExt, setRunningExt] = useState<string | null>(null);
   const [extractingDoc, setExtractingDoc] = useState(false);
   const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [docModalOpen, setDocModalOpen] = useState(false);
@@ -561,9 +572,125 @@ export function ChatModule({
     setDocModalOpen(true);
   }
 
+  const connectedProviders = useMemo(
+    () =>
+      new Set(
+        integrations
+          .filter((i) => i.status === 'connected')
+          .map((i) => i.provider),
+      ),
+    [integrations],
+  );
+
+  const extensionChips = useMemo(
+    () =>
+      (
+        [
+          {
+            id: 'gmail',
+            label: 'Gmail',
+            provider: 'google_workspace' as IntegrationProvider,
+            action: 'gmail_list',
+            cmd: '/gmail',
+          },
+          {
+            id: 'drive',
+            label: 'Drive',
+            provider: 'google_workspace' as IntegrationProvider,
+            action: 'drive_list',
+            cmd: '/drive',
+          },
+          {
+            id: 'calendar',
+            label: 'Calendar',
+            provider: 'google_workspace' as IntegrationProvider,
+            action: 'calendar_list',
+            cmd: '/calendar',
+          },
+          {
+            id: 'github',
+            label: 'GitHub',
+            provider: 'github' as IntegrationProvider,
+            action: 'list_repos',
+            cmd: '/github',
+          },
+          {
+            id: 'notion',
+            label: 'Notion',
+            provider: 'notion' as IntegrationProvider,
+            action: 'search',
+            cmd: '/notion',
+          },
+          {
+            id: 'slack',
+            label: 'Slack',
+            provider: 'slack' as IntegrationProvider,
+            action: 'list_channels',
+            cmd: '/slack',
+          },
+        ] as const
+      ).filter((chip) => connectedProviders.has(chip.provider)),
+    [connectedProviders],
+  );
+
+  async function runExtensionFetch(
+    chip: {
+      id: string;
+      label: string;
+      provider: IntegrationProvider;
+      action: string;
+    },
+    arg = '',
+  ): Promise<boolean> {
+    setError(null);
+    setRunningExt(chip.id);
+    try {
+      const params: Record<string, unknown> = {};
+      if (chip.id === 'gmail' && arg) params.query = arg;
+      if (chip.id === 'drive' && arg) params.query = arg;
+      if (chip.id === 'notion' && arg) params.query = arg;
+      let action = chip.action;
+      if (chip.id === 'github' && arg.includes('/')) {
+        action = 'list_issues';
+        params.repo = arg;
+      }
+      const res = await api.executeIntegrationAction(chip.provider, token, {
+        workspaceId,
+        action,
+        params,
+      });
+      setAttachedExtContexts((prev) => [
+        ...prev,
+        {
+          id: `${chip.id}-${Date.now()}`,
+          label: `${chip.label}${arg ? ` (${arg})` : ''}`,
+          summary: res.summary,
+        },
+      ]);
+      setDocNotice(`Datos reales cargados desde ${chip.label}`);
+      window.setTimeout(() => setDocNotice(null), 2600);
+      return true;
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `No se pudo consultar ${chip.label}.`,
+      );
+      return false;
+    } finally {
+      setRunningExt(null);
+    }
+  }
+
   async function handleSend() {
     const trimmed = input.trim();
-    if ((!trimmed && attachedDocs.length === 0) || sending || !activeThread) {
+    if (
+      (!trimmed &&
+        attachedDocs.length === 0 &&
+        attachedExtContexts.length === 0) ||
+      sending ||
+      !activeThread
+    ) {
       return;
     }
 
@@ -576,6 +703,25 @@ export function ChatModule({
       return;
     }
 
+    // Slash commands for connected extensions
+    const slashMatch = /^\/(gmail|drive|calendar|github|notion|slack)(?:\s+(.*))?$/i.exec(
+      trimmed,
+    );
+    if (slashMatch) {
+      const cmdId = (slashMatch[1] ?? '').toLowerCase();
+      const arg = (slashMatch[2] ?? '').trim();
+      const targetChip = extensionChips.find((c) => c.id === cmdId);
+      if (!targetChip) {
+        setError(
+          `La extensión /${cmdId} aún no está conectada. Conéctala en Extensiones.`,
+        );
+        return;
+      }
+      setInput('');
+      await runExtensionFetch(targetChip, arg);
+      return;
+    }
+
     const docsBlock =
       attachedDocs.length > 0
         ? attachedDocs
@@ -585,14 +731,25 @@ export function ChatModule({
             )
             .join('')
         : '';
-    const composedContent = `${trimmed || 'Analiza el documento adjunto y resume los hallazgos clave.'}${docsBlock}`;
+    const extBlock =
+      attachedExtContexts.length > 0
+        ? attachedExtContexts
+            .map(
+              (ext) =>
+                `\n\n--- EXTENSIÓN: ${ext.label} ---\n${ext.summary}\n--- FIN ${ext.label} ---`,
+            )
+            .join('')
+        : '';
+    const composedContent = `${trimmed || 'Analiza los datos adjuntos y resume los hallazgos clave.'}${docsBlock}${extBlock}`;
 
     const previousDocs = attachedDocs;
+    const previousExts = attachedExtContexts;
     setError(null);
     setMissingByokProvider(null);
     setSending(true);
     setInput('');
     setAttachedDocs([]);
+    setAttachedExtContexts([]);
 
     try {
       const localKey = await keychainGet(`byok:${provider}`);
@@ -619,6 +776,7 @@ export function ChatModule({
     } catch (err) {
       setInput(trimmed);
       setAttachedDocs(previousDocs);
+      setAttachedExtContexts(previousExts);
       if (
         err instanceof ApiHttpError &&
         (err.code === 'MISSING_BYOK_KEY' || err.status === 422)
@@ -1234,6 +1392,32 @@ export function ChatModule({
                 </div>
               )}
 
+              {attachedExtContexts.length > 0 && (
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {attachedExtContexts.map((ext) => (
+                    <span
+                      key={ext.id}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-1 text-[11px] font-medium text-[#0F766E]"
+                    >
+                      <Plug className="h-3 w-3 shrink-0" />
+                      <span>{ext.label}</span>
+                      <button
+                        type="button"
+                        aria-label={`Quitar ${ext.label}`}
+                        onClick={() =>
+                          setAttachedExtContexts((prev) =>
+                            prev.filter((item) => item.id !== ext.id),
+                          )
+                        }
+                        className="rounded p-0.5 hover:bg-white/80"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1295,13 +1479,42 @@ export function ChatModule({
                     <ImageIcon className="h-3 w-3" />
                     Imagen
                   </button>
+                  {extensionChips.map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      disabled={runningExt !== null}
+                      onClick={() => void runExtensionFetch(chip)}
+                      title={`Traer datos reales con ${chip.cmd}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#99F6E4] bg-[#F0FDFA] px-2 py-1 text-[11px] font-medium text-[#0F766E] transition-colors hover:bg-[#CCFBF1]/70 disabled:opacity-50"
+                    >
+                      {runningExt === chip.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Plug className="h-3 w-3" />
+                      )}
+                      {chip.label}
+                    </button>
+                  ))}
+                  {extensionChips.length === 0 && onNavigateToExtensions && (
+                    <button
+                      type="button"
+                      onClick={onNavigateToExtensions}
+                      className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#C2CECB] px-2 py-1 text-[11px] text-[#647980] hover:border-[#0D9488] hover:text-[#0F766E]"
+                    >
+                      <Plug className="h-3 w-3" />
+                      Extensiones
+                    </button>
+                  )}
                 </div>
 
                 <button
                   type="button"
                   disabled={
                     sending ||
-                    (input.trim().length === 0 && attachedDocs.length === 0) ||
+                    (input.trim().length === 0 &&
+                      attachedDocs.length === 0 &&
+                      attachedExtContexts.length === 0) ||
                     !activeThread
                   }
                   onClick={() => void handleSend()}

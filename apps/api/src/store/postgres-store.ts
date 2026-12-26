@@ -25,6 +25,8 @@ import {
   type DeterministicAuditSummary,
   type ExecutionKind,
   type ExecutionStatus,
+  type IntegrationProvider,
+  type IntegrationStoredStatus,
   type KanbanTask,
   type MetricsTimeseriesPoint,
   type PromptAttachment,
@@ -65,6 +67,7 @@ import {
   researchEntries,
   sessions,
   usageLedger,
+  userIntegrations,
   users,
   warnings,
   webhookDeliveries,
@@ -84,8 +87,10 @@ import type {
   StoredInvitation,
   StoredProviderKey,
   StoredSession,
+  StoredUserIntegration,
   StoredWorkspace,
   UpsertExecutionRunInput,
+  UpsertUserIntegrationInput,
   UsageByProviderEntry,
 } from './types.js';
 
@@ -2376,5 +2381,142 @@ export class PostgresDataStore implements DataStore {
       tokensOut: row.tokensOut,
       createdAt: row.createdAt.toISOString(),
     };
+  }
+
+  private mapUserIntegration(
+    row: typeof userIntegrations.$inferSelect,
+  ): StoredUserIntegration {
+    return {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      userId: row.userId,
+      provider: row.provider as IntegrationProvider,
+      status: row.status as IntegrationStoredStatus,
+      scopes: row.scopes ?? [],
+      encryptedAccessToken:
+        (row.encryptedAccessToken as EncryptedEnvelope | null) ?? null,
+      encryptedRefreshToken:
+        (row.encryptedRefreshToken as EncryptedEnvelope | null) ?? null,
+      tokenExpiresAt: row.tokenExpiresAt ? row.tokenExpiresAt.toISOString() : null,
+      accountLabel: row.accountLabel ?? null,
+      metadata: row.metadataJson ?? {},
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async listUserIntegrations(
+    workspaceId: string,
+    userId: string,
+  ): Promise<StoredUserIntegration[]> {
+    const rows = await this.db
+      .select()
+      .from(userIntegrations)
+      .where(
+        and(
+          eq(userIntegrations.workspaceId, workspaceId),
+          eq(userIntegrations.userId, userId),
+        ),
+      );
+    return rows.map((row) => this.mapUserIntegration(row));
+  }
+
+  async getUserIntegration(
+    workspaceId: string,
+    userId: string,
+    provider: IntegrationProvider,
+  ): Promise<StoredUserIntegration | null> {
+    const rows = await this.db
+      .select()
+      .from(userIntegrations)
+      .where(
+        and(
+          eq(userIntegrations.workspaceId, workspaceId),
+          eq(userIntegrations.userId, userId),
+          eq(userIntegrations.provider, provider),
+        ),
+      )
+      .limit(1);
+    return rows[0] ? this.mapUserIntegration(rows[0]) : null;
+  }
+
+  async upsertUserIntegration(
+    input: UpsertUserIntegrationInput,
+  ): Promise<StoredUserIntegration> {
+    const existing = await this.getUserIntegration(
+      input.workspaceId,
+      input.userId,
+      input.provider,
+    );
+    const nextRefresh =
+      input.encryptedRefreshToken !== undefined
+        ? input.encryptedRefreshToken
+        : (existing?.encryptedRefreshToken ?? null);
+    const nextExpires =
+      input.tokenExpiresAt !== undefined
+        ? input.tokenExpiresAt
+          ? new Date(input.tokenExpiresAt)
+          : null
+        : existing?.tokenExpiresAt
+          ? new Date(existing.tokenExpiresAt)
+          : null;
+    const nextLabel =
+      input.accountLabel !== undefined
+        ? input.accountLabel
+        : (existing?.accountLabel ?? null);
+    const nextMeta = input.metadata ?? existing?.metadata ?? {};
+
+    const [row] = await this.db
+      .insert(userIntegrations)
+      .values({
+        workspaceId: input.workspaceId,
+        userId: input.userId,
+        provider: input.provider,
+        status: input.status,
+        scopes: input.scopes,
+        encryptedAccessToken: input.encryptedAccessToken,
+        encryptedRefreshToken: nextRefresh,
+        tokenExpiresAt: nextExpires,
+        accountLabel: nextLabel,
+        metadataJson: nextMeta,
+      })
+      .onConflictDoUpdate({
+        target: [
+          userIntegrations.workspaceId,
+          userIntegrations.userId,
+          userIntegrations.provider,
+        ],
+        set: {
+          status: input.status,
+          scopes: input.scopes,
+          encryptedAccessToken: input.encryptedAccessToken,
+          encryptedRefreshToken: nextRefresh,
+          tokenExpiresAt: nextExpires,
+          accountLabel: nextLabel,
+          metadataJson: nextMeta,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    if (!row) throw new Error('Failed to upsert user integration');
+    return this.mapUserIntegration(row);
+  }
+
+  async deleteUserIntegration(
+    workspaceId: string,
+    userId: string,
+    provider: IntegrationProvider,
+  ): Promise<boolean> {
+    const deleted = await this.db
+      .delete(userIntegrations)
+      .where(
+        and(
+          eq(userIntegrations.workspaceId, workspaceId),
+          eq(userIntegrations.userId, userId),
+          eq(userIntegrations.provider, provider),
+        ),
+      )
+      .returning({ id: userIntegrations.id });
+    return deleted.length > 0;
   }
 }

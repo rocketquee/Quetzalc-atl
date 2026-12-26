@@ -28,6 +28,7 @@ import { registerDocumentRoutes } from './routes/documents.js';
 import { registerExecutionRoutes } from './routes/executions.js';
 import { registerGovernanceRoutes } from './routes/governance.js';
 import { registerHealthRoutes } from './routes/health.js';
+import { registerIntegrationRoutes } from './routes/integrations.js';
 import { registerInvitationRoutes } from './routes/invitations.js';
 import { registerKanbanRoutes } from './routes/kanban.js';
 import { registerKeyRoutes } from './routes/keys.js';
@@ -154,6 +155,12 @@ export async function buildApp(options: BuildAppOptions = {}) {
   await registerMetricsRoutes(app, { store, config });
   await registerExecutionRoutes(app, { store, config });
   await registerDocumentRoutes(app, { store, config });
+  await registerIntegrationRoutes(app, {
+    store,
+    config,
+    cipher,
+    integrationFetch: options.aiFetch,
+  });
   await registerGovernanceRoutes(app, { store, config });
   await registerPromptRoutes(app, { store, config, cipher, router });
   await registerChangeSetRoutes(app, {

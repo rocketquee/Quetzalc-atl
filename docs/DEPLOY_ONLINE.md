@@ -45,7 +45,7 @@ ORDER BY extname;
 
 ---
 
-## 2. Ejecutar migraciones (`0000`–`0005`)
+## 2. Ejecutar migraciones (`0000`–`0007`)
 
 El runner `packages/db/src/migrate.ts` es idempotente: registra cada migración aplicada en `schema_migrations` dentro de su propia transacción (`BEGIN` / `COMMIT` con `ROLLBACK` ante fallos).
 
@@ -70,6 +70,8 @@ Migraciones actuales en `packages/db/drizzle/`:
 4. `0003_phase2_changesets_webhooks.sql`
 5. `0004_phase3_knowledge_calendar.sql`
 6. `0005_v2_executions_timeseries.sql` (tabla `execution_runs` + índice `usage_ledger_ws_created_idx`)
+7. `0006_chat_threads_and_messages.sql` (tablas `chat_threads` y `chat_messages` para Chat Maestro y Chats Privados)
+8. `0007_user_integrations.sql` (tabla `user_integrations` con envelopes cifrados `AES-256-GCM`)
 
 ### Verificación SQL
 
@@ -181,6 +183,27 @@ Quetzalcóatl utiliza **OAuth 2.0 + PKCE (`S256`)** con `prompt=select_account` 
    - Para la app nativa **Tauri v2**, selecciona **`Desktop app`** (según **RFC 8252**, permite loopback dinámico `http://127.0.0.1:<puerto>/callback`).
    - Copia `Client ID` y `Client Secret` como `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` en Render.
 
+### Extensiones incrementales de Google Workspace (Bloque 3)
+
+El login básico sigue solicitando **únicamente** `openid`, `email`, `profile`. Cuando un usuario conecta la extensión **Google Workspace** desde **Extensiones**, Quetzalcóatl inicia un flujo OAuth incremental independiente (`access_type=offline`, `prompt=consent select_account`) con los permisos elegidos.
+
+1. **Habilita las APIs en Google Cloud Console → APIs & Services → Library:**
+   - `Gmail API`
+   - `Google Drive API`
+   - `Google Calendar API`
+   - `Google Docs API`
+   - `Google Sheets API`
+2. **URIs de redirección autorizadas:**
+   - App de escritorio nativa (**Desktop app**): loopback dinámico `http://127.0.0.1:<puerto>/callback` (sin registro fijo por puerto según RFC 8252).
+   - Preview web local (opcional): `http://localhost:1420/auth/callback`.
+3. **Scopes usados en modo incremental:**
+   - `https://www.googleapis.com/auth/gmail.readonly`
+   - `https://www.googleapis.com/auth/gmail.send`
+   - `https://www.googleapis.com/auth/drive.readonly`
+   - `https://www.googleapis.com/auth/calendar.events`
+   - `https://www.googleapis.com/auth/documents`
+   - `https://www.googleapis.com/auth/spreadsheets`
+
 ---
 
 ## 7. Compilar y descargar el instalador Windows (`.exe` / `.msi`)
@@ -201,7 +224,7 @@ El workflow `.github/workflows/build-desktop.yml` ya está preparado para public
 Para activar actualizaciones automáticas sin reinstalación manual en la siguiente iteración:
 1. Genera un par de llaves **Ed25519** con `pnpm --filter @quetzalcoatl/desktop tauri signer generate -w ~/.tauri/quetzalcoatl.key`.
 2. Registra el contenido privado en GitHub Secrets como `TAURI_SIGNING_PRIVATE_KEY` (y opcionalmente `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
-3. Instala `@tauri-apps/plugin-updater` y `tauri-plugin-updater`, agrega `bundle.createUpdaterArtifacts: true` y `plugins.updater` en `apps/desktop/src-tauri/tauri.conf.json` con la llave pública (`<TU_UPDATER_PUBLIC_KEY>`) y `endpoints: ["https://github.com/<OWNER>/<REPO>/releases/latest/download/latest.json"]`.
+3. Instala `@tauri-apps/plugin-updater` y `tauri-plugin-updater`, agrega `bundle.createUpdaterArtifacts: true` y `plugins.updater` en `apps/desktop/src-tauri/tauri.conf.json` con la llave pública (`<PUBKEY_ED25519>`) y `endpoints: ["https://github.com/<OWNER>/<REPO>/releases/latest/download/latest.json"]`.
 
 ---
 
@@ -214,7 +237,7 @@ Para activar actualizaciones automáticas sin reinstalación manual en la siguie
 
 ### Checklist de producción y rotación de secretos
 - [ ] Extensiones `pgcrypto` y `vector` verificadas en Aiven.
-- [ ] Migraciones `0000`–`0005` registradas en `schema_migrations`.
+- [ ] Migraciones `0000`–`0007` registradas en `schema_migrations`.
 - [ ] `GET https://quetzalc-atl.onrender.com/health` responde `200 OK` con `storeMode: "postgres"` y `queueEngine: "pg-boss"`.
 - [ ] `CORS_ALLOWED_ORIGINS` incluye `http://tauri.localhost,https://tauri.localhost,tauri://localhost`.
 - [ ] `ALLOW_DEV_AUTH=false`, `NODE_ENV=production`, `TRUST_PROXY=true`.

@@ -12,6 +12,8 @@ import type {
   ChangeSetRecord,
   ChatThread,
   CheckRunSummary,
+  CompleteGoogleIntegrationRequest,
+  ConnectTokenIntegrationRequest,
   ContextChunkMatch,
   ContextSnapshot,
   ContextSourceType,
@@ -21,11 +23,14 @@ import type {
   DecisionImpact,
   DecisionRecord,
   DocumentSection,
+  ExecuteIntegrationActionRequest,
+  ExecuteIntegrationActionResponse,
   ExtractDocumentRequest,
   ExtractDocumentResponse,
   GenerateDocumentRequest,
   GenerateImageResponse,
   ImageProvider,
+  IntegrationProvider,
   InvitationSummary,
   KanbanColumn,
   KanbanPriority,
@@ -34,6 +39,7 @@ import type {
   ListChatMessagesResponse,
   ListChatsResponse,
   ListExecutionsResponse,
+  ListIntegrationsResponse,
   MaskedProviderKey,
   MetricsTimeseriesResponse,
   PkceStartResponse,
@@ -46,8 +52,11 @@ import type {
   ResearchKind,
   SendChatMessageRequest,
   SendChatMessageResponse,
+  StartGoogleIntegrationRequest,
+  StartGoogleIntegrationResponse,
   SyncedExecution,
   UpdateChatThreadRequest,
+  UserIntegrationSummary,
   WorkspaceMember,
   WorkspaceMetrics,
   WorkspaceModelsResponse,
@@ -632,6 +641,77 @@ export const api = {
       res.headers.get('Content-Type') ?? 'application/octet-stream';
     const blob = await res.blob();
     return { blob, fileName, mimeType };
+  },
+
+  listIntegrations(workspaceId: string, token: string) {
+    return apiFetch<ListIntegrationsResponse>(
+      `/api/integrations?workspaceId=${encodeURIComponent(workspaceId)}`,
+      {},
+      token,
+    );
+  },
+
+  startGoogleIntegration(
+    token: string,
+    payload: StartGoogleIntegrationRequest,
+  ) {
+    return apiFetch<StartGoogleIntegrationResponse>(
+      '/api/integrations/google/start',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+      { retryOnColdStart: false },
+    );
+  },
+
+  completeGoogleIntegration(
+    token: string,
+    payload: CompleteGoogleIntegrationRequest,
+  ) {
+    return apiFetch<{ integration: UserIntegrationSummary }>(
+      '/api/integrations/google/callback',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+      { retryOnColdStart: false },
+    );
+  },
+
+  connectTokenIntegration(
+    provider: Exclude<IntegrationProvider, 'google_workspace'>,
+    token: string,
+    payload: ConnectTokenIntegrationRequest,
+  ) {
+    return apiFetch<{ integration: UserIntegrationSummary }>(
+      `/api/integrations/${provider}/connect-token`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+      { retryOnColdStart: false },
+    );
+  },
+
+  disconnectIntegration(
+    provider: IntegrationProvider,
+    workspaceId: string,
+    token: string,
+  ) {
+    return apiFetch<{ ok: boolean }>(
+      `/api/integrations/${provider}?workspaceId=${encodeURIComponent(workspaceId)}`,
+      { method: 'DELETE' },
+      token,
+      { retryOnColdStart: false },
+    );
+  },
+
+  executeIntegrationAction(
+    provider: IntegrationProvider,
+    token: string,
+    payload: ExecuteIntegrationActionRequest,
+  ) {
+    return apiFetch<ExecuteIntegrationActionResponse>(
+      `/api/integrations/${provider}/execute`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+      { timeoutMs: 45_000, retryOnColdStart: false },
+    );
   },
 
   pkceStart(payload: {

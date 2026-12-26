@@ -24,6 +24,8 @@ import type {
   DeterministicAuditSummary,
   ExecutionKind,
   ExecutionStatus,
+  IntegrationProvider,
+  IntegrationStoredStatus,
   InvitationSummary,
   KanbanTask,
   MaskedProviderKey,
@@ -142,6 +144,35 @@ export interface CreateChatMessageInput {
   model: string | null;
   tokensIn: number;
   tokensOut: number;
+}
+
+export interface StoredUserIntegration {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  provider: IntegrationProvider;
+  status: IntegrationStoredStatus;
+  scopes: string[];
+  encryptedAccessToken: EncryptedEnvelope | null;
+  encryptedRefreshToken: EncryptedEnvelope | null;
+  tokenExpiresAt: string | null;
+  accountLabel: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertUserIntegrationInput {
+  workspaceId: string;
+  userId: string;
+  provider: IntegrationProvider;
+  status: IntegrationStoredStatus;
+  scopes: string[];
+  encryptedAccessToken: EncryptedEnvelope | null;
+  encryptedRefreshToken?: EncryptedEnvelope | null;
+  tokenExpiresAt?: string | null;
+  accountLabel?: string | null;
+  metadata?: Record<string, unknown>;
 }
 
 export interface DataStore {
@@ -507,6 +538,24 @@ export interface DataStore {
     nextCursor: string | null;
   }>;
   createChatMessage(input: CreateChatMessageInput): Promise<ChatMessageRecord>;
+
+  listUserIntegrations(
+    workspaceId: string,
+    userId: string,
+  ): Promise<StoredUserIntegration[]>;
+  getUserIntegration(
+    workspaceId: string,
+    userId: string,
+    provider: IntegrationProvider,
+  ): Promise<StoredUserIntegration | null>;
+  upsertUserIntegration(
+    input: UpsertUserIntegrationInput,
+  ): Promise<StoredUserIntegration>;
+  deleteUserIntegration(
+    workspaceId: string,
+    userId: string,
+    provider: IntegrationProvider,
+  ): Promise<boolean>;
 
   close?(): Promise<void>;
 }
