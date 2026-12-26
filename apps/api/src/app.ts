@@ -141,7 +141,13 @@ export async function buildApp(options: BuildAppOptions = {}) {
     aiFetch: options.aiFetch,
   });
   await registerContextRoutes(app, { store, config, router, jobQueue });
-  await registerChatRoutes(app, { store, config, cipher, router });
+  await registerChatRoutes(app, {
+    store,
+    config,
+    cipher,
+    router,
+    aiFetch: options.aiFetch,
+  });
   await registerKanbanRoutes(app, { store, config });
   await registerSecurityRoutes(app, { store, config });
   await registerMetricsRoutes(app, { store, config });

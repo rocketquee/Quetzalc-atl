@@ -41,3 +41,101 @@ export const ConversationSummarySchema = z.object({
   updatedAt: z.string(),
 });
 export type ConversationSummary = z.infer<typeof ConversationSummarySchema>;
+
+// --- Master & Personal Persistent Chats ---
+export const ChatThreadScopeSchema = z.enum(['master', 'personal']);
+export type ChatThreadScope = z.infer<typeof ChatThreadScopeSchema>;
+
+export const ChatThreadSchema = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  scope: ChatThreadScopeSchema,
+  ownerUserId: z.string().nullable(),
+  title: z.string(),
+  provider: AIProviderSchema,
+  model: z.string(),
+  systemPrompt: z.string().nullable(),
+  lastMessagePreview: z.string().nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ChatThread = z.infer<typeof ChatThreadSchema>;
+
+export const ChatMessageRecordSchema = z.object({
+  id: z.string(),
+  threadId: z.string(),
+  authorUserId: z.string().nullable(),
+  authorName: z.string().nullable(),
+  role: ChatRoleSchema,
+  content: z.string(),
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  tokensIn: z.number().int().nonnegative(),
+  tokensOut: z.number().int().nonnegative(),
+  createdAt: z.string(),
+});
+export type ChatMessageRecord = z.infer<typeof ChatMessageRecordSchema>;
+
+export const CreateChatThreadRequestSchema = z.object({
+  workspaceId: z.string().min(1).optional(),
+  scope: ChatThreadScopeSchema.default('personal'),
+  title: z.string().min(1).max(120).optional(),
+  provider: AIProviderSchema.optional(),
+  model: z.string().min(1).max(160).optional(),
+  systemPrompt: z.string().max(8000).nullable().optional(),
+  resetMaster: z.boolean().optional(),
+});
+export type CreateChatThreadRequest = z.infer<
+  typeof CreateChatThreadRequestSchema
+>;
+
+export const UpdateChatThreadRequestSchema = z.object({
+  title: z.string().min(1).max(120).optional(),
+  provider: AIProviderSchema.optional(),
+  model: z.string().min(1).max(160).optional(),
+  systemPrompt: z.string().max(8000).nullable().optional(),
+});
+export type UpdateChatThreadRequest = z.infer<
+  typeof UpdateChatThreadRequestSchema
+>;
+
+export const SendChatMessageRequestSchema = z.object({
+  content: z.string().min(1).max(60000),
+  provider: AIProviderSchema.optional(),
+  model: z.string().min(1).max(160).optional(),
+  includeContext: z.boolean().optional(),
+});
+export type SendChatMessageRequest = z.infer<
+  typeof SendChatMessageRequestSchema
+>;
+
+export const ListChatsResponseSchema = z.object({
+  workspaceId: z.string(),
+  master: ChatThreadSchema,
+  personal: z.array(ChatThreadSchema),
+});
+export type ListChatsResponse = z.infer<typeof ListChatsResponseSchema>;
+
+export const ListChatMessagesResponseSchema = z.object({
+  thread: ChatThreadSchema,
+  messages: z.array(ChatMessageRecordSchema),
+  hasMore: z.boolean(),
+  nextCursor: z.string().nullable(),
+});
+export type ListChatMessagesResponse = z.infer<
+  typeof ListChatMessagesResponseSchema
+>;
+
+export const SendChatMessageResponseSchema = z.object({
+  thread: ChatThreadSchema,
+  userMessage: ChatMessageRecordSchema,
+  assistantMessage: ChatMessageRecordSchema,
+  usage: z.object({
+    tokensIn: z.number().int().nonnegative(),
+    tokensOut: z.number().int().nonnegative(),
+    estimatedCostUsd: z.number().nonnegative(),
+  }),
+});
+export type SendChatMessageResponse = z.infer<
+  typeof SendChatMessageResponseSchema
+>;

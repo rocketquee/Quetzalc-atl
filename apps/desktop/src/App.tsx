@@ -1268,11 +1268,13 @@ export function App() {
                 <ChatModule
                   workspaceId={workspaceId}
                   userId={session.user.id}
+                  currentUserName={session.user.displayName}
+                  role={role}
                   token={session.accessToken}
                   contextVersionId={context?.contextVersionId ?? 'v0.2.0'}
                   providers={providers}
                   modelCatalog={modelCatalog}
-                  onOpenReview={(path) => openDiffInspector(path)}
+                  onNavigateToByok={() => setActiveNav('byok')}
                   draftPrompt={draftPrompt}
                   onDraftConsumed={() => setDraftPrompt(null)}
                   draftImagePrompt={draftImagePrompt}

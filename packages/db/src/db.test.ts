@@ -37,6 +37,8 @@ describe('@quetzalcoatl/db schema & migrations', () => {
       webhookDeliveries: dbModule.webhookDeliveries,
       calendarIntegrations: dbModule.calendarIntegrations,
       executionRuns: dbModule.executionRuns,
+      chatThreads: dbModule.chatThreads,
+      chatMessages: dbModule.chatMessages,
     };
 
     for (const [exportName, table] of Object.entries(tables)) {
@@ -170,9 +172,37 @@ describe('@quetzalcoatl/db schema & migrations', () => {
       'userId',
       'workspaceId',
     ]);
+
+    expect(getTableName(dbModule.chatThreads)).toBe('chat_threads');
+    expect(Object.keys(getTableColumns(dbModule.chatThreads)).sort()).toEqual([
+      'createdAt',
+      'id',
+      'model',
+      'ownerUserId',
+      'provider',
+      'scope',
+      'systemPrompt',
+      'title',
+      'updatedAt',
+      'workspaceId',
+    ]);
+
+    expect(getTableName(dbModule.chatMessages)).toBe('chat_messages');
+    expect(Object.keys(getTableColumns(dbModule.chatMessages)).sort()).toEqual([
+      'authorUserId',
+      'content',
+      'createdAt',
+      'id',
+      'model',
+      'provider',
+      'role',
+      'threadId',
+      'tokensIn',
+      'tokensOut',
+    ]);
   });
 
-  it('includes valid 0000..0005 SQL migrations', async () => {
+  it('includes valid 0000..0006 SQL migrations', async () => {
     const initialSql = await readFile(
       resolve(drizzleDir, '0000_initial.sql'),
       'utf8',
@@ -195,6 +225,10 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     );
     const execSql = await readFile(
       resolve(drizzleDir, '0005_v2_executions_timeseries.sql'),
+      'utf8',
+    );
+    const chatsSql = await readFile(
+      resolve(drizzleDir, '0006_chat_threads_and_messages.sql'),
       'utf8',
     );
 
@@ -240,5 +274,10 @@ describe('@quetzalcoatl/db schema & migrations', () => {
     expect(execSql).toContain('execution_runs_ws_client_run_idx');
     expect(execSql).toContain('execution_runs_ws_started_idx');
     expect(execSql).toContain('usage_ledger_ws_created_idx');
+
+    expect(chatsSql).toContain('CREATE TABLE IF NOT EXISTS chat_threads');
+    expect(chatsSql).toContain('CREATE TABLE IF NOT EXISTS chat_messages');
+    expect(chatsSql).toContain('chat_threads_ws_scope_owner_idx');
+    expect(chatsSql).toContain('chat_messages_thread_created_idx');
   });
 });
