@@ -9,3 +9,4 @@ export * from './changesets.js';
 export * from './knowledge.js';
 export * from './telemetry.js';
 export * from './documents.js';
+export * from './integrations.js';

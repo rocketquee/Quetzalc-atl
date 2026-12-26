@@ -20,6 +20,7 @@ import {
   type DecisionImpact,
   type DecisionRecord,
   type DeterministicAuditSummary,
+  type IntegrationProvider,
   type KanbanTask,
   type MetricsTimeseriesPoint,
   type PromptAttachment,
@@ -51,8 +52,10 @@ import type {
   StoredInvitation,
   StoredProviderKey,
   StoredSession,
+  StoredUserIntegration,
   StoredWorkspace,
   UpsertExecutionRunInput,
+  UpsertUserIntegrationInput,
   UsageByProviderEntry,
 } from './types.js';
 
@@ -101,6 +104,7 @@ export class InMemoryDataStore implements DataStore {
   private readonly executionRuns = new Map<string, SyncedExecution>();
   private readonly chatThreads = new Map<string, ChatThread>();
   private readonly chatMessages: ChatMessageRecord[] = [];
+  private readonly userIntegrations = new Map<string, StoredUserIntegration>();
   private readonly contextSnapshot: ContextSnapshot;
 
   constructor() {
@@ -1738,6 +1742,67 @@ export class InMemoryDataStore implements DataStore {
       });
     }
     return msg;
+  }
+
+  async listUserIntegrations(
+    workspaceId: string,
+    userId: string,
+  ): Promise<StoredUserIntegration[]> {
+    return Array.from(this.userIntegrations.values()).filter(
+      (item) => item.workspaceId === workspaceId && item.userId === userId,
+    );
+  }
+
+  async getUserIntegration(
+    workspaceId: string,
+    userId: string,
+    provider: IntegrationProvider,
+  ): Promise<StoredUserIntegration | null> {
+    return (
+      this.userIntegrations.get(`${workspaceId}:${userId}:${provider}`) ?? null
+    );
+  }
+
+  async upsertUserIntegration(
+    input: UpsertUserIntegrationInput,
+  ): Promise<StoredUserIntegration> {
+    const key = `${input.workspaceId}:${input.userId}:${input.provider}`;
+    const existing = this.userIntegrations.get(key);
+    const nowIso = new Date().toISOString();
+    const record: StoredUserIntegration = {
+      id: existing?.id ?? randomUUID(),
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      provider: input.provider,
+      status: input.status,
+      scopes: input.scopes,
+      encryptedAccessToken: input.encryptedAccessToken,
+      encryptedRefreshToken:
+        input.encryptedRefreshToken !== undefined
+          ? input.encryptedRefreshToken
+          : (existing?.encryptedRefreshToken ?? null),
+      tokenExpiresAt:
+        input.tokenExpiresAt !== undefined
+          ? input.tokenExpiresAt
+          : (existing?.tokenExpiresAt ?? null),
+      accountLabel:
+        input.accountLabel !== undefined
+          ? input.accountLabel
+          : (existing?.accountLabel ?? null),
+      metadata: input.metadata ?? existing?.metadata ?? {},
+      createdAt: existing?.createdAt ?? nowIso,
+      updatedAt: nowIso,
+    };
+    this.userIntegrations.set(key, record);
+    return record;
+  }
+
+  async deleteUserIntegration(
+    workspaceId: string,
+    userId: string,
+    provider: IntegrationProvider,
+  ): Promise<boolean> {
+    return this.userIntegrations.delete(`${workspaceId}:${userId}:${provider}`);
   }
 
   async close(): Promise<void> {
