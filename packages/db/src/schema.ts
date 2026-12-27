@@ -1,6 +1,8 @@
 import type {
+  CatalogModel,
   ChangeSetFileEntry,
   PromptAttachment,
+  ProviderCapabilities,
 } from '@quetzalcoatl/contracts';
 import {
   boolean,
@@ -39,7 +41,20 @@ export const workspaces = pgTable('workspaces', {
   allowedProviders: jsonb('allowed_providers')
     .$type<string[]>()
     .notNull()
-    .default(['openai', 'gemini', 'anthropic', 'groq', 'openrouter']),
+    .default([
+      'openai',
+      'nvidia',
+      'gemini',
+      'anthropic',
+      'groq',
+      'openrouter',
+      'deepseek',
+      'xai',
+      'mistral',
+      'perplexity',
+      'ollama',
+      'lmstudio',
+    ]),
   monthlyBudgetUsd: numeric('monthly_budget_usd', { precision: 10, scale: 2 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
@@ -606,5 +621,54 @@ export const userIntegrations = pgTable(
       table.userId,
       table.provider,
     ),
+  ],
+);
+
+export const customProviders = pgTable(
+  'custom_providers',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    ownerUserId: uuid('owner_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    scope: text('scope').notNull().default('personal'),
+    providerId: text('provider_id').notNull(),
+    name: text('name').notNull(),
+    protocol: text('protocol').notNull().default('openai-compatible'),
+    baseUrl: text('base_url').notNull(),
+    defaultModel: text('default_model').notNull(),
+    requiresApiKey: boolean('requires_api_key').notNull().default(true),
+    maskedPreview: text('masked_preview'),
+    envelopeJson: jsonb('envelope_json'),
+    extraHeadersJson: jsonb('extra_headers_json')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    capabilitiesJson: jsonb('capabilities_json')
+      .$type<ProviderCapabilities>()
+      .notNull()
+      .default({
+        supportsStreaming: true,
+        supportsVision: false,
+        supportsTools: true,
+        supportsReasoning: false,
+      }),
+    priority: integer('priority').notNull().default(100),
+    cachedModelsJson: jsonb('cached_models_json')
+      .$type<CatalogModel[]>()
+      .notNull()
+      .default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('custom_providers_ws_provider_id_idx').on(
+      table.workspaceId,
+      table.providerId,
+    ),
+    index('custom_providers_ws_idx').on(table.workspaceId),
   ],
 );

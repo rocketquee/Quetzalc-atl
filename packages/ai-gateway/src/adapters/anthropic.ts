@@ -1,18 +1,27 @@
 import type { KeyValidationResult } from '@quetzalcoatl/contracts';
+import {
+  classifyNetworkError,
+  classifyProviderHttpStatus,
+  fetchWithTimeout,
+  PROVIDER_TIMEOUTS_MS,
+} from '../http-utils.js';
 import { estimateModelCost } from '../pricing.js';
 import { parseSseDataLines } from '../sse.js';
 import {
-  describeProviderHttpStatus,
   ProviderHttpError,
   type AIProviderAdapter,
+  type ListModelsOptions,
   type ModelDescriptor,
   type NormalizedChatRequest,
+  type ProviderAdapterDefinition,
   type StreamChunk,
+  type ValidateKeyOptions,
 } from '../types.js';
+import { normalizeBaseUrl, sanitizeCustomHeaders } from '../url-security.js';
 
-const ANTHROPIC_BASE = 'https://api.anthropic.com/v1';
+export const ANTHROPIC_DEFAULT_BASE = 'https://api.anthropic.com/v1';
 
-const DEFAULT_MODELS: ModelDescriptor[] = [
+export const ANTHROPIC_DEFAULT_MODELS: ModelDescriptor[] = [
   {
     id: 'claude-sonnet-4-20250514',
     label: 'Claude Sonnet 4',
@@ -31,165 +40,307 @@ const DEFAULT_MODELS: ModelDescriptor[] = [
   },
 ];
 
-export const anthropicAdapter: AIProviderAdapter = {
-  id: 'anthropic',
-  displayName: 'Anthropic (Claude)',
-  defaultModels: DEFAULT_MODELS,
+export function createAnthropicAdapter(
+  def: ProviderAdapterDefinition,
+): AIProviderAdapter {
+  const baseUrl = normalizeBaseUrl(def.baseUrl);
+  const safeExtraHeaders = sanitizeCustomHeaders(def.extraHeaders);
 
-  async validateKey(
-    apiKey: string,
-    fetchImpl: typeof fetch = fetch,
-  ): Promise<KeyValidationResult> {
-    const checkedAt = new Date().toISOString();
-    const startedAt = Date.now();
-    try {
-      const res = await fetchImpl(`${ANTHROPIC_BASE}/models`, {
-        method: 'GET',
-        headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-        },
-      });
-      const latencyMs = Math.max(0, Date.now() - startedAt);
-      if (!res.ok) {
-        const info = describeProviderHttpStatus(res.status, 'Anthropic (Claude)');
+  const authHeaders = (apiKey: string): Record<string, string> => ({
+    'Content-Type': 'application/json',
+    'anthropic-version': '2023-06-01',
+    ...safeExtraHeaders,
+    'x-api-key': apiKey.trim(),
+  });
+
+  return {
+    id: def.id,
+    displayName: def.displayName,
+    protocol: 'anthropic',
+    baseUrl,
+    requiresApiKey: def.requiresApiKey,
+    capabilities: def.capabilities,
+    priority: def.priority,
+    defaultModels: def.defaultModels,
+
+    async validateKey(
+      apiKey: string,
+      fetchImpl: typeof fetch = fetch,
+      options?: ValidateKeyOptions,
+    ): Promise<KeyValidationResult> {
+      const checkedAt = new Date().toISOString();
+      const startedAt = Date.now();
+      const testModelId = options?.modelId?.trim() || def.defaultModels[0]?.id;
+      let availableModelsCount: number | undefined;
+
+      // Level 1: Auth / Network
+      try {
+        const res = await fetchWithTimeout(
+          `${baseUrl}/models`,
+          {
+            method: 'GET',
+            headers: authHeaders(apiKey),
+          },
+          PROVIDER_TIMEOUTS_MS.test,
+          fetchImpl,
+          options?.signal,
+        );
+        if (!res.ok) {
+          const info = classifyProviderHttpStatus(res.status, def.displayName);
+          return {
+            valid: false,
+            provider: def.id,
+            checkedAt,
+            statusCode: info.statusCode,
+            statusLabel: info.statusLabel,
+            errorCode: info.code,
+            reason: info.reason,
+            latencyMs: Math.max(0, Date.now() - startedAt),
+            testedModelId: testModelId,
+            levels: { authNetwork: 'failed', inference: 'skipped' },
+          };
+        }
+        try {
+          const json = (await res.json()) as { data?: unknown[] };
+          availableModelsCount = Array.isArray(json.data)
+            ? json.data.length
+            : def.defaultModels.length;
+        } catch {
+          availableModelsCount = def.defaultModels.length;
+        }
+      } catch (err) {
+        const info = classifyNetworkError(
+          err,
+          def.displayName,
+          PROVIDER_TIMEOUTS_MS.test,
+        );
         return {
           valid: false,
-          provider: 'anthropic',
+          provider: def.id,
           checkedAt,
-          statusCode: res.status,
           statusLabel: info.statusLabel,
+          errorCode: info.code,
           reason: info.reason,
-          latencyMs,
+          latencyMs: Math.max(0, Date.now() - startedAt),
+          testedModelId: testModelId,
+          levels: { authNetwork: 'failed', inference: 'skipped' },
         };
       }
-      const json = (await res.json()) as { data?: unknown[] };
-      return {
-        valid: true,
-        provider: 'anthropic',
-        checkedAt,
-        statusCode: res.status,
-        statusLabel: 'OK',
-        latencyMs,
-        availableModelsCount: Array.isArray(json.data)
-          ? json.data.length
-          : DEFAULT_MODELS.length,
-      };
-    } catch (err) {
-      return {
-        valid: false,
-        provider: 'anthropic',
-        checkedAt,
-        statusLabel: 'Error de red',
-        latencyMs: Math.max(0, Date.now() - startedAt),
-        reason: err instanceof Error ? err.message : 'Error de red',
-      };
-    }
-  },
 
-  async listModels(
-    apiKey: string,
-    fetchImpl: typeof fetch = fetch,
-  ): Promise<ModelDescriptor[]> {
-    const res = await fetchImpl(`${ANTHROPIC_BASE}/models`, {
-      method: 'GET',
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-    });
-    if (!res.ok) return DEFAULT_MODELS;
-    const json = (await res.json()) as { data?: Array<{ id?: string; display_name?: string }> };
-    if (!Array.isArray(json.data) || json.data.length === 0) return DEFAULT_MODELS;
-    return json.data
-      .filter((m): m is { id: string; display_name?: string } => typeof m.id === 'string')
-      .map((m) => ({
-        id: m.id,
-        label: m.display_name ?? m.id,
-        provider: 'anthropic',
-        supportsPromptCaching: true,
-      }));
-  },
+      if (options?.skipInferenceCheck || !testModelId) {
+        return {
+          valid: true,
+          provider: def.id,
+          checkedAt,
+          statusCode: 200,
+          statusLabel: 'OK',
+          errorCode: 'OK',
+          latencyMs: Math.max(0, Date.now() - startedAt),
+          availableModelsCount,
+          testedModelId: testModelId,
+          levels: { authNetwork: 'ok', inference: 'skipped' },
+        };
+      }
 
-  async *streamCompletion(
-    request: NormalizedChatRequest,
-    apiKey: string,
-    fetchImpl: typeof fetch = fetch,
-  ): AsyncIterable<StreamChunk> {
-    const messages = request.messages
-      .filter((m) => m.role !== 'system')
-      .map((m) => ({ role: m.role, content: m.content }));
-
-    const body: Record<string, unknown> = {
-      model: request.modelId,
-      max_tokens: request.maxTokens ?? 2048,
-      stream: true,
-      messages,
-    };
-    if (request.temperature !== undefined) {
-      body.temperature = request.temperature;
-    }
-    if (request.systemPrompt) {
-      body.system = [
-        {
-          type: 'text',
-          text: request.systemPrompt,
-          cache_control: { type: 'ephemeral' },
-        },
-      ];
-    }
-
-    const res = await fetchImpl(`${ANTHROPIC_BASE}/messages`, {
-      method: 'POST',
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    });
-
-    if (!res.ok || !res.body) {
-      throw new ProviderHttpError('anthropic', res.status, 'Anthropic (Claude)');
-    }
-
-    for await (const data of parseSseDataLines(res.body)) {
-      if (!data) continue;
+      // Level 2: Minimal inference check
       try {
-        const parsed = JSON.parse(data) as {
-          type?: string;
-          delta?: { type?: string; text?: string };
-          usage?: {
-            input_tokens?: number;
-            output_tokens?: number;
-            cache_read_input_tokens?: number;
+        const inferRes = await fetchWithTimeout(
+          `${baseUrl}/messages`,
+          {
+            method: 'POST',
+            headers: authHeaders(apiKey),
+            body: JSON.stringify({
+              model: testModelId,
+              max_tokens: 5,
+              messages: [{ role: 'user', content: 'Responde solo: OK' }],
+            }),
+          },
+          PROVIDER_TIMEOUTS_MS.test,
+          fetchImpl,
+          options?.signal,
+        );
+        const latencyMs = Math.max(0, Date.now() - startedAt);
+        if (!inferRes.ok) {
+          const info = classifyProviderHttpStatus(
+            inferRes.status,
+            def.displayName,
+          );
+          return {
+            valid: false,
+            provider: def.id,
+            checkedAt,
+            statusCode: info.statusCode,
+            statusLabel: info.statusLabel,
+            errorCode: info.code,
+            reason: `${info.reason} (modelo: ${testModelId})`,
+            latencyMs,
+            availableModelsCount,
+            testedModelId: testModelId,
+            levels: { authNetwork: 'ok', inference: 'failed' },
           };
+        }
+        return {
+          valid: true,
+          provider: def.id,
+          checkedAt,
+          statusCode: inferRes.status,
+          statusLabel: 'OK',
+          errorCode: 'OK',
+          latencyMs,
+          availableModelsCount,
+          testedModelId: testModelId,
+          levels: { authNetwork: 'ok', inference: 'ok' },
+          reason: `Auth/red e inferencia verificadas (${testModelId}).`,
         };
-        if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
-          yield { type: 'delta', text: parsed.delta.text };
-        }
-        if (parsed.type === 'message_delta' && parsed.usage) {
-          const usage = {
-            promptTokens: parsed.usage.input_tokens ?? 0,
-            completionTokens: parsed.usage.output_tokens ?? 0,
-            cachedPromptTokens: parsed.usage.cache_read_input_tokens ?? 0,
-          };
-          yield {
-            type: 'usage',
-            usage,
-            cost: estimateModelCost(usage, request.modelId),
-          };
-        }
-        if (parsed.type === 'message_stop') {
-          yield { type: 'done' };
-          return;
-        }
-      } catch {
-        // Ignore non-JSON SSE lines
+      } catch (err) {
+        const info = classifyNetworkError(
+          err,
+          def.displayName,
+          PROVIDER_TIMEOUTS_MS.test,
+        );
+        return {
+          valid: false,
+          provider: def.id,
+          checkedAt,
+          statusLabel: info.statusLabel,
+          errorCode: info.code,
+          reason: info.reason,
+          latencyMs: Math.max(0, Date.now() - startedAt),
+          availableModelsCount,
+          testedModelId: testModelId,
+          levels: { authNetwork: 'ok', inference: 'failed' },
+        };
       }
-    }
-    yield { type: 'done' };
-  },
+    },
 
-  estimateCost: estimateModelCost,
-};
+    async listModels(
+      apiKey: string,
+      fetchImpl: typeof fetch = fetch,
+      options?: ListModelsOptions,
+    ): Promise<ModelDescriptor[]> {
+      const res = await fetchWithTimeout(
+        `${baseUrl}/models`,
+        {
+          method: 'GET',
+          headers: authHeaders(apiKey),
+        },
+        PROVIDER_TIMEOUTS_MS.models,
+        fetchImpl,
+        options?.signal,
+      );
+      if (!res.ok) {
+        if (options?.strict) {
+          throw new ProviderHttpError(def.id, res.status, def.displayName);
+        }
+        return def.defaultModels;
+      }
+      const json = (await res.json()) as {
+        data?: Array<{ id?: string; display_name?: string }>;
+      };
+      if (!Array.isArray(json.data) || json.data.length === 0) {
+        return def.defaultModels;
+      }
+      return json.data
+        .filter(
+          (m): m is { id: string; display_name?: string } =>
+            typeof m.id === 'string',
+        )
+        .map((m) => ({
+          id: m.id,
+          label: m.display_name ?? m.id,
+          provider: def.id,
+          brand: 'Anthropic',
+          modality: 'chat',
+          supportsPromptCaching: true,
+        }));
+    },
+
+    async *streamCompletion(
+      request: NormalizedChatRequest,
+      apiKey: string,
+      fetchImpl: typeof fetch = fetch,
+      signal?: AbortSignal,
+    ): AsyncIterable<StreamChunk> {
+      const messages = request.messages
+        .filter((m) => m.role !== 'system')
+        .map((m) => ({ role: m.role, content: m.content }));
+
+      const body: Record<string, unknown> = {
+        model: request.modelId,
+        max_tokens: request.maxTokens ?? 2048,
+        stream: true,
+        messages,
+      };
+      if (request.temperature !== undefined) {
+        body.temperature = request.temperature;
+      }
+      if (request.systemPrompt) {
+        body.system = [
+          {
+            type: 'text',
+            text: request.systemPrompt,
+            cache_control: { type: 'ephemeral' },
+          },
+        ];
+      }
+
+      const res = await fetchWithTimeout(
+        `${baseUrl}/messages`,
+        {
+          method: 'POST',
+          headers: authHeaders(apiKey),
+          body: JSON.stringify(body),
+        },
+        PROVIDER_TIMEOUTS_MS.inference,
+        fetchImpl,
+        signal,
+      );
+
+      if (!res.ok || !res.body) {
+        throw new ProviderHttpError(def.id, res.status, def.displayName);
+      }
+
+      for await (const data of parseSseDataLines(res.body)) {
+        if (!data) continue;
+        try {
+          const parsed = JSON.parse(data) as {
+            type?: string;
+            delta?: { type?: string; text?: string; thinking?: string };
+            usage?: {
+              input_tokens?: number;
+              output_tokens?: number;
+              cache_read_input_tokens?: number;
+            };
+          };
+          if (parsed.type === 'content_block_delta' && parsed.delta?.thinking) {
+            yield { type: 'reasoning', text: parsed.delta.thinking };
+          }
+          if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
+            yield { type: 'delta', text: parsed.delta.text };
+          }
+          if (parsed.type === 'message_delta' && parsed.usage) {
+            const usage = {
+              promptTokens: parsed.usage.input_tokens ?? 0,
+              completionTokens: parsed.usage.output_tokens ?? 0,
+              cachedPromptTokens: parsed.usage.cache_read_input_tokens ?? 0,
+            };
+            yield {
+              type: 'usage',
+              usage,
+              cost: estimateModelCost(usage, request.modelId),
+            };
+          }
+          if (parsed.type === 'message_stop') {
+            yield { type: 'done' };
+            return;
+          }
+        } catch {
+          // Ignore non-JSON SSE lines
+        }
+      }
+      yield { type: 'done' };
+    },
+
+    estimateCost: estimateModelCost,
+  };
+}

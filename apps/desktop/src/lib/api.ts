@@ -1,4 +1,5 @@
 import type {
+  AIProtocol,
   AIProvider,
   ApprovalEventRecord,
   AuditReportRecord,
@@ -18,8 +19,10 @@ import type {
   ContextSnapshot,
   ContextSourceType,
   CreateChatThreadRequest,
+  CreateCustomProviderRequest,
   CreateInvitationResponse,
   CreateSyncedExecutionRequest,
+  CustomProviderRecord,
   DecisionImpact,
   DecisionRecord,
   DocumentSection,
@@ -55,7 +58,9 @@ import type {
   StartGoogleIntegrationRequest,
   StartGoogleIntegrationResponse,
   SyncedExecution,
+  SyncProviderModelsResponse,
   UpdateChatThreadRequest,
+  UpdateCustomProviderRequest,
   UserIntegrationSummary,
   WorkspaceMember,
   WorkspaceMetrics,
@@ -1227,6 +1232,11 @@ export const api = {
       keyId?: string;
       scope?: ByokScope;
       apiKey?: string;
+      modelId?: string;
+      baseUrl?: string;
+      protocol?: AIProtocol;
+      extraHeaders?: Record<string, string>;
+      skipInferenceCheck?: boolean;
     },
     localProviderKey?: string | null,
   ) {
@@ -1237,6 +1247,75 @@ export const api = {
     return apiFetch<{ validation: KeyValidationResult }>(
       `/api/workspaces/${workspaceId}/ai/keys/test`,
       { method: 'POST', body: JSON.stringify(payload), headers },
+      token,
+    );
+  },
+
+  syncProviderModels(
+    workspaceId: string,
+    token: string,
+    payload: {
+      provider: AIProvider;
+      keyId?: string;
+      apiKey?: string;
+      baseUrl?: string;
+      protocol?: AIProtocol;
+      extraHeaders?: Record<string, string>;
+    },
+    localProviderKey?: string | null,
+  ) {
+    const headers: Record<string, string> = {};
+    if (localProviderKey) {
+      headers['x-local-provider-key'] = localProviderKey;
+    }
+    return apiFetch<SyncProviderModelsResponse>(
+      `/api/workspaces/${workspaceId}/ai/models/sync`,
+      { method: 'POST', body: JSON.stringify(payload), headers },
+      token,
+    );
+  },
+
+  listCustomProviders(workspaceId: string, token: string) {
+    return apiFetch<{ providers: CustomProviderRecord[] }>(
+      `/api/workspaces/${workspaceId}/ai/custom-providers`,
+      {},
+      token,
+    );
+  },
+
+  createCustomProvider(
+    workspaceId: string,
+    token: string,
+    payload: CreateCustomProviderRequest,
+  ) {
+    return apiFetch<{ provider: CustomProviderRecord }>(
+      `/api/workspaces/${workspaceId}/ai/custom-providers`,
+      { method: 'POST', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  updateCustomProvider(
+    workspaceId: string,
+    providerId: string,
+    token: string,
+    payload: UpdateCustomProviderRequest,
+  ) {
+    return apiFetch<{ provider: CustomProviderRecord }>(
+      `/api/workspaces/${workspaceId}/ai/custom-providers/${encodeURIComponent(providerId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  deleteCustomProvider(
+    workspaceId: string,
+    providerId: string,
+    token: string,
+  ) {
+    return apiFetch<{ ok: boolean }>(
+      `/api/workspaces/${workspaceId}/ai/custom-providers/${encodeURIComponent(providerId)}`,
+      { method: 'DELETE' },
       token,
     );
   },

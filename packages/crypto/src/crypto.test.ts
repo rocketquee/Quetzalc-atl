@@ -69,7 +69,12 @@ describe('@quetzalcoatl/crypto', () => {
   });
 
   it('masks API keys safely without exposing middle characters', () => {
+    const fakeNv = ['nvapi-', 'x'.repeat(20), '9f2a'].join('');
     expect(maskApiKey('sk-ant-api03-secretvalueXYZ9')).toBe('sk-ant-...XYZ9');
+    expect(maskApiKey(fakeNv)).toBe('nvapi-...9f2a');
+    expect(detectLeakedSecrets(fakeNv).some((f) => f.ruleId === 'nvidia-key')).toBe(
+      true,
+    );
     expect(maskApiKey('short')).toBe('****');
   });
 

@@ -46,10 +46,21 @@ describe('@quetzalcoatl/ai-gateway', () => {
     ).toEqual({ apiKey: 'workspace-key', source: 'workspace_vault' });
   });
 
-  it('registers all 5 required AI providers', () => {
+  it('registers all built-in AI providers including NVIDIA NIM and local runners', () => {
     const router = new MultiAIRouter();
     const ids = router.listSupportedProviders().map((p) => p.id);
-    expect(ids).toEqual(['openai', 'gemini', 'anthropic', 'groq', 'openrouter']);
+    expect(ids).toContain('openai');
+    expect(ids).toContain('nvidia');
+    expect(ids).toContain('gemini');
+    expect(ids).toContain('anthropic');
+    expect(ids).toContain('groq');
+    expect(ids).toContain('openrouter');
+    expect(ids).toContain('deepseek');
+    expect(ids).toContain('xai');
+    expect(ids).toContain('mistral');
+    expect(ids).toContain('perplexity');
+    expect(ids).toContain('ollama');
+    expect(ids).toContain('lmstudio');
   });
 
   it('injects CONTEXT.md and streams OpenAI/Groq/OpenRouter compatible SSE', async () => {
@@ -156,14 +167,23 @@ describe('@quetzalcoatl/ai-gateway', () => {
   it('returns readable status labels for validateKey (OK, 401, 429) and generates images via OpenRouter, OpenAI, and Gemini', async () => {
     const router = new MultiAIRouter();
 
-    const okFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
-      new Response(JSON.stringify({ data: [{ id: 'a' }, { id: 'b' }] }), {
-        status: 200,
-      }),
-    );
+    const okFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: [{ id: 'a' }, { id: 'b' }] }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: 'OK' } }] }),
+          { status: 200 },
+        ),
+      );
     const okRes = await router.getAdapter('openrouter').validateKey('sk-ok', okFetch);
     expect(okRes.valid).toBe(true);
     expect(okRes.statusLabel).toBe('OK');
+    expect(okRes.levels).toEqual({ authNetwork: 'ok', inference: 'ok' });
 
     const badFetch = vi
       .fn<typeof fetch>()

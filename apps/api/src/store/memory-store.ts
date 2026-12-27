@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  BUILTIN_AI_PROVIDERS,
   GOOGLE_CALENDAR_MIN_SCOPE,
   type AIProvider,
   type ApprovalAction,
@@ -45,15 +46,18 @@ import { loadLocalContextSnapshot } from './context-loader.js';
 import type {
   CreateChatMessageInput,
   CreateChatThreadInput,
+  CreateCustomProviderStoreInput,
   DataStore,
   PkcePendingState,
   StoredCalendarIntegration,
   StoredContextChunk,
+  StoredCustomProvider,
   StoredInvitation,
   StoredProviderKey,
   StoredSession,
   StoredUserIntegration,
   StoredWorkspace,
+  UpdateCustomProviderStoreInput,
   UpsertExecutionRunInput,
   UpsertUserIntegrationInput,
   UsageByProviderEntry,
@@ -105,6 +109,7 @@ export class InMemoryDataStore implements DataStore {
   private readonly chatThreads = new Map<string, ChatThread>();
   private readonly chatMessages: ChatMessageRecord[] = [];
   private readonly userIntegrations = new Map<string, StoredUserIntegration>();
+  private readonly customProviders = new Map<string, StoredCustomProvider>();
   private readonly contextSnapshot: ContextSnapshot;
 
   constructor() {
@@ -112,7 +117,7 @@ export class InMemoryDataStore implements DataStore {
       id: 'ws-quetzalcoatl-main',
       name: 'Quetzalcóatl Core',
       slug: 'quetzalcoatl-core',
-      allowedProviders: ['openai', 'gemini', 'anthropic', 'groq', 'openrouter'],
+      allowedProviders: [...BUILTIN_AI_PROVIDERS],
       createdAt: new Date().toISOString(),
     };
     this.workspaces.set(defaultWs.id, defaultWs);
@@ -495,7 +500,7 @@ export class InMemoryDataStore implements DataStore {
       id: `ws-${randomUUID()}`,
       name: input.name,
       slug: input.slug,
-      allowedProviders: ['openai', 'gemini', 'anthropic', 'groq', 'openrouter'],
+      allowedProviders: [...BUILTIN_AI_PROVIDERS],
       createdAt: new Date().toISOString(),
     };
     this.workspaces.set(ws.id, ws);
@@ -1439,17 +1444,16 @@ export class InMemoryDataStore implements DataStore {
 
   async listUsageByProvider(
     workspaceId: string,
-  ): Promise<Record<AIProvider, UsageByProviderEntry>> {
-    const out: Record<AIProvider, UsageByProviderEntry> = {
-      openai: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
-      gemini: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
-      anthropic: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
-      groq: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
-      openrouter: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
-    };
+  ): Promise<Record<string, UsageByProviderEntry>> {
+    const out: Record<string, UsageByProviderEntry> = {};
+    for (const p of BUILTIN_AI_PROVIDERS) {
+      out[p] = { requests: 0, tokens: 0, estimatedCostUsd: 0 };
+    }
     for (const rec of this.usageRecords) {
       if (rec.workspaceId !== workspaceId) continue;
-      const bucket = out[rec.provider];
+      const bucket =
+        out[rec.provider] ??
+        (out[rec.provider] = { requests: 0, tokens: 0, estimatedCostUsd: 0 });
       bucket.requests += 1;
       bucket.tokens += rec.tokens;
       bucket.estimatedCostUsd = Number(
@@ -1803,6 +1807,101 @@ export class InMemoryDataStore implements DataStore {
     provider: IntegrationProvider,
   ): Promise<boolean> {
     return this.userIntegrations.delete(`${workspaceId}:${userId}:${provider}`);
+  }
+
+  async listCustomProviders(
+    workspaceId: string,
+    userId: string,
+    _role: WorkspaceRole,
+  ): Promise<StoredCustomProvider[]> {
+    return Array.from(this.customProviders.values())
+      .filter(
+        (p) =>
+          p.workspaceId === workspaceId &&
+          (p.scope === 'workspace' || p.ownerUserId === userId),
+      )
+      .sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+  }
+
+  async getCustomProvider(
+    workspaceId: string,
+    providerId: string,
+  ): Promise<StoredCustomProvider | null> {
+    for (const item of this.customProviders.values()) {
+      if (item.workspaceId === workspaceId && item.providerId === providerId) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  async createCustomProvider(
+    input: CreateCustomProviderStoreInput,
+  ): Promise<StoredCustomProvider> {
+    const nowIso = new Date().toISOString();
+    const record: StoredCustomProvider = {
+      id: randomUUID(),
+      providerId: input.providerId,
+      workspaceId: input.workspaceId,
+      ownerUserId: input.ownerUserId,
+      scope: input.scope,
+      name: input.name,
+      protocol: input.protocol,
+      baseUrl: input.baseUrl,
+      defaultModel: input.defaultModel,
+      requiresApiKey: input.requiresApiKey,
+      maskedPreview: input.maskedPreview,
+      envelope: input.envelope,
+      extraHeaders: input.extraHeaders,
+      capabilities: input.capabilities,
+      priority: input.priority,
+      cachedModels: input.cachedModels ?? [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.customProviders.set(record.id, record);
+    return record;
+  }
+
+  async updateCustomProvider(
+    id: string,
+    patch: UpdateCustomProviderStoreInput,
+  ): Promise<StoredCustomProvider | null> {
+    const existing = this.customProviders.get(id);
+    if (!existing) return null;
+    const updated: StoredCustomProvider = {
+      ...existing,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.protocol !== undefined ? { protocol: patch.protocol } : {}),
+      ...(patch.baseUrl !== undefined ? { baseUrl: patch.baseUrl } : {}),
+      ...(patch.defaultModel !== undefined
+        ? { defaultModel: patch.defaultModel }
+        : {}),
+      ...(patch.requiresApiKey !== undefined
+        ? { requiresApiKey: patch.requiresApiKey }
+        : {}),
+      ...(patch.maskedPreview !== undefined
+        ? { maskedPreview: patch.maskedPreview }
+        : {}),
+      ...(patch.envelope !== undefined ? { envelope: patch.envelope } : {}),
+      ...(patch.extraHeaders !== undefined
+        ? { extraHeaders: patch.extraHeaders }
+        : {}),
+      ...(patch.capabilities !== undefined
+        ? { capabilities: patch.capabilities }
+        : {}),
+      ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+      ...(patch.cachedModels !== undefined
+        ? { cachedModels: patch.cachedModels }
+        : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    this.customProviders.set(id, updated);
+    return updated;
+  }
+
+  async deleteCustomProvider(id: string): Promise<boolean> {
+    return this.customProviders.delete(id);
   }
 
   async close(): Promise<void> {

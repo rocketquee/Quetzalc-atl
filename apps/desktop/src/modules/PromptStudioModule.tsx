@@ -206,7 +206,9 @@ export function PromptStudioModule({
                   <option value="">Auto (llave activa)</option>
                   {modelCatalog.availableModels.map((m) => (
                     <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
-                      {m.provider.toUpperCase()} · {m.label}
+                      {m.provider.startsWith('custom:')
+                        ? `${m.brand || 'CUSTOM'} · ${m.label}`
+                        : `${m.provider.toUpperCase()} · ${m.label}`}
                     </option>
                   ))}
                 </select>

@@ -1,8 +1,11 @@
 import { and, desc, eq, gt, gte, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
 import {
+  BUILTIN_AI_PROVIDERS,
   GOOGLE_CALENDAR_MIN_SCOPE,
   PROTECTED_PATH_PATTERNS,
+  type AIProtocol,
   type AIProvider,
+  type ByokScope,
   type ApprovalAction,
   type ApprovalEventRecord,
   type AuditReportRecord,
@@ -57,6 +60,7 @@ import {
   contextVersions,
   conversations,
   createDb,
+  customProviders,
   decisions,
   executionRuns,
   invitationCodes,
@@ -80,14 +84,17 @@ import { loadLocalContextSnapshot } from './context-loader.js';
 import type {
   CreateChatMessageInput,
   CreateChatThreadInput,
+  CreateCustomProviderStoreInput,
   DataStore,
   PkcePendingState,
   StoredCalendarIntegration,
   StoredContextChunk,
+  StoredCustomProvider,
   StoredInvitation,
   StoredProviderKey,
   StoredSession,
   StoredUserIntegration,
+  UpdateCustomProviderStoreInput,
   StoredWorkspace,
   UpsertExecutionRunInput,
   UpsertUserIntegrationInput,
@@ -126,11 +133,17 @@ export class PostgresDataStore implements DataStore {
       .limit(1);
 
     if (existing[0]) {
+      const mergedAllowed = Array.from(
+        new Set([
+          ...(existing[0].allowedProviders as AIProvider[]),
+          ...BUILTIN_AI_PROVIDERS,
+        ]),
+      );
       return {
         id: existing[0].id,
         name: existing[0].name,
         slug: existing[0].slug,
-        allowedProviders: existing[0].allowedProviders as AIProvider[],
+        allowedProviders: mergedAllowed,
         createdAt: existing[0].createdAt.toISOString(),
       };
     }
@@ -140,7 +153,7 @@ export class PostgresDataStore implements DataStore {
       .values({
         name: 'Quetzalcóatl Core',
         slug: 'quetzalcoatl-core',
-        allowedProviders: ['openai', 'gemini', 'anthropic', 'groq', 'openrouter'],
+        allowedProviders: [...BUILTIN_AI_PROVIDERS],
       })
       .returning();
 
@@ -161,11 +174,14 @@ export class PostgresDataStore implements DataStore {
       .where(eq(workspaces.id, workspaceId))
       .limit(1);
     if (!row) return null;
+    const mergedAllowed = Array.from(
+      new Set([...(row.allowedProviders as AIProvider[]), ...BUILTIN_AI_PROVIDERS]),
+    );
     return {
       id: row.id,
       name: row.name,
       slug: row.slug,
-      allowedProviders: row.allowedProviders as AIProvider[],
+      allowedProviders: mergedAllowed,
       createdAt: row.createdAt.toISOString(),
     };
   }
@@ -179,7 +195,7 @@ export class PostgresDataStore implements DataStore {
       .values({
         name: input.name,
         slug: input.slug,
-        allowedProviders: ['openai', 'gemini', 'anthropic', 'groq', 'openrouter'],
+        allowedProviders: [...BUILTIN_AI_PROVIDERS],
       })
       .returning();
     if (!row) throw new Error('Failed to create workspace');
@@ -1884,25 +1900,23 @@ export class PostgresDataStore implements DataStore {
 
   async listUsageByProvider(
     workspaceId: string,
-  ): Promise<Record<AIProvider, UsageByProviderEntry>> {
-    const out: Record<AIProvider, UsageByProviderEntry> = {
-      openai: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
-      gemini: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
-      anthropic: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
-      groq: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
-      openrouter: { requests: 0, tokens: 0, estimatedCostUsd: 0 },
-    };
+  ): Promise<Record<string, UsageByProviderEntry>> {
+    const out: Record<string, UsageByProviderEntry> = {};
+    for (const p of BUILTIN_AI_PROVIDERS) {
+      out[p] = { requests: 0, tokens: 0, estimatedCostUsd: 0 };
+    }
     const rows = await this.db
       .select()
       .from(usageLedger)
       .where(eq(usageLedger.workspaceId, workspaceId));
     for (const row of rows) {
-      const key = row.provider as AIProvider;
-      if (!(key in out)) continue;
-      out[key].requests += 1;
-      out[key].tokens += row.promptTokens + row.completionTokens;
-      out[key].estimatedCostUsd = Number(
-        (out[key].estimatedCostUsd + Number(row.estimatedCostUsd)).toFixed(6),
+      const key = row.provider;
+      const bucket =
+        out[key] ?? (out[key] = { requests: 0, tokens: 0, estimatedCostUsd: 0 });
+      bucket.requests += 1;
+      bucket.tokens += row.promptTokens + row.completionTokens;
+      bucket.estimatedCostUsd = Number(
+        (bucket.estimatedCostUsd + Number(row.estimatedCostUsd)).toFixed(6),
       );
     }
     return out;
@@ -2517,6 +2531,129 @@ export class PostgresDataStore implements DataStore {
         ),
       )
       .returning({ id: userIntegrations.id });
+    return deleted.length > 0;
+  }
+
+  private mapCustomProvider(
+    row: typeof customProviders.$inferSelect,
+  ): StoredCustomProvider {
+    return {
+      id: row.id,
+      providerId: row.providerId,
+      workspaceId: row.workspaceId,
+      ownerUserId: row.ownerUserId,
+      scope: row.scope as ByokScope,
+      name: row.name,
+      protocol: row.protocol as AIProtocol,
+      baseUrl: row.baseUrl,
+      defaultModel: row.defaultModel,
+      requiresApiKey: row.requiresApiKey,
+      maskedPreview: row.maskedPreview,
+      envelope: (row.envelopeJson as EncryptedEnvelope | null) ?? null,
+      extraHeaders: row.extraHeadersJson ?? {},
+      capabilities: row.capabilitiesJson,
+      priority: row.priority,
+      cachedModels: row.cachedModelsJson ?? [],
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async listCustomProviders(
+    workspaceId: string,
+    userId: string,
+    _role: WorkspaceRole,
+  ): Promise<StoredCustomProvider[]> {
+    const rows = await this.db
+      .select()
+      .from(customProviders)
+      .where(eq(customProviders.workspaceId, workspaceId));
+    return rows
+      .filter((r) => r.scope === 'workspace' || r.ownerUserId === userId)
+      .map((r) => this.mapCustomProvider(r))
+      .sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+  }
+
+  async getCustomProvider(
+    workspaceId: string,
+    providerId: string,
+  ): Promise<StoredCustomProvider | null> {
+    const [row] = await this.db
+      .select()
+      .from(customProviders)
+      .where(
+        and(
+          eq(customProviders.workspaceId, workspaceId),
+          eq(customProviders.providerId, providerId),
+        ),
+      )
+      .limit(1);
+    return row ? this.mapCustomProvider(row) : null;
+  }
+
+  async createCustomProvider(
+    input: CreateCustomProviderStoreInput,
+  ): Promise<StoredCustomProvider> {
+    const [row] = await this.db
+      .insert(customProviders)
+      .values({
+        workspaceId: input.workspaceId,
+        ownerUserId: input.ownerUserId,
+        scope: input.scope,
+        providerId: input.providerId,
+        name: input.name,
+        protocol: input.protocol,
+        baseUrl: input.baseUrl,
+        defaultModel: input.defaultModel,
+        requiresApiKey: input.requiresApiKey,
+        maskedPreview: input.maskedPreview,
+        envelopeJson: input.envelope,
+        extraHeadersJson: input.extraHeaders,
+        capabilitiesJson: input.capabilities,
+        priority: input.priority,
+        cachedModelsJson: input.cachedModels ?? [],
+      })
+      .returning();
+    if (!row) throw new Error('Failed to create custom provider');
+    return this.mapCustomProvider(row);
+  }
+
+  async updateCustomProvider(
+    id: string,
+    patch: UpdateCustomProviderStoreInput,
+  ): Promise<StoredCustomProvider | null> {
+    const setValues: Record<string, unknown> = { updatedAt: new Date() };
+    if (patch.name !== undefined) setValues.name = patch.name;
+    if (patch.protocol !== undefined) setValues.protocol = patch.protocol;
+    if (patch.baseUrl !== undefined) setValues.baseUrl = patch.baseUrl;
+    if (patch.defaultModel !== undefined)
+      setValues.defaultModel = patch.defaultModel;
+    if (patch.requiresApiKey !== undefined)
+      setValues.requiresApiKey = patch.requiresApiKey;
+    if (patch.maskedPreview !== undefined)
+      setValues.maskedPreview = patch.maskedPreview;
+    if (patch.envelope !== undefined) setValues.envelopeJson = patch.envelope;
+    if (patch.extraHeaders !== undefined)
+      setValues.extraHeadersJson = patch.extraHeaders;
+    if (patch.capabilities !== undefined)
+      setValues.capabilitiesJson = patch.capabilities;
+    if (patch.priority !== undefined) setValues.priority = patch.priority;
+    if (patch.cachedModels !== undefined)
+      setValues.cachedModelsJson = patch.cachedModels;
+
+    const [row] = await this.db
+      .update(customProviders)
+      .set(setValues)
+      .where(eq(customProviders.id, id))
+      .returning();
+    return row ? this.mapCustomProvider(row) : null;
+  }
+
+  async deleteCustomProvider(id: string): Promise<boolean> {
+    const deleted = await this.db
+      .delete(customProviders)
+      .where(eq(customProviders.id, id))
+      .returning({ id: customProviders.id });
     return deleted.length > 0;
   }
 }
