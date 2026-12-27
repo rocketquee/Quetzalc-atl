@@ -158,8 +158,17 @@ export function ChatModule({
   const [copiedImgId, setCopiedImgId] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+  const [errorMeta, setErrorMeta] = useState<{
+    statusCode?: number;
+    errorCode?: string;
+    provider?: string;
+    modelId?: string;
+    detail?: string;
+    isExtensionError?: boolean;
+  } | null>(null);
   const [missingByokProvider, setMissingByokProvider] =
     useState<AIProvider | null>(null);
+  const [manualModelMode, setManualModelMode] = useState(false);
 
   const [citeOpen, setCiteOpen] = useState(false);
   const [citeQuery, setCiteQuery] = useState('');
@@ -365,15 +374,46 @@ export function ChatModule({
     async (threadId: string) => {
       setLoadingMessages(true);
       setError(null);
+      setErrorMeta(null);
       setMissingByokProvider(null);
       try {
         const res = await api.listChatMessages(threadId, token, { limit: 40 });
         setMessages(res.messages);
         setHasMore(res.hasMore);
         setNextCursor(res.nextCursor);
-        if (res.thread.provider) {
-          setProvider(res.thread.provider);
+        const threadProv = res.thread.provider;
+        const threadConfigured =
+          !isDeletedCustomProvider(threadProv) &&
+          (providerAvailability.get(threadProv)?.configured ?? false);
+
+        if (threadProv && (threadConfigured || !modelCatalog)) {
+          setProvider(threadProv);
           setModelId(res.thread.model);
+        } else if (modelCatalog) {
+          // Auto-select an active configured provider so Chat Maestro never gets stuck on unconfigured default openrouter
+          const pref = loadUserModelPref(userId);
+          const prefOk =
+            pref && providerAvailability.get(pref.provider)?.configured;
+          if (pref && prefOk) {
+            setProvider(pref.provider);
+            setModelId(pref.modelId);
+          } else {
+            const firstConfigured = modelCatalog.providers.find(
+              (p) => p.activeSource !== 'none' || p.requiresApiKey === false,
+            );
+            if (firstConfigured) {
+              const firstModel =
+                externalSyncedModels[firstConfigured.provider]?.[0]?.id ??
+                firstConfigured.defaultModel ??
+                firstConfigured.models[0]?.id ??
+                res.thread.model;
+              setProvider(firstConfigured.provider);
+              setModelId(firstModel);
+            } else if (threadProv) {
+              setProvider(threadProv);
+              setModelId(res.thread.model);
+            }
+          }
         }
       } catch (err) {
         setMessages([]);
@@ -388,7 +428,7 @@ export function ChatModule({
         setLoadingMessages(false);
       }
     },
-    [token],
+    [token, providerAvailability, modelCatalog, isDeletedCustomProvider, userId, externalSyncedModels],
   );
 
   useEffect(() => {
@@ -546,6 +586,7 @@ export function ChatModule({
 
   async function handleGenerateImage(promptText: string) {
     setError(null);
+    setErrorMeta(null);
     setMissingByokProvider(null);
     setSending(true);
     setInput('');
@@ -763,6 +804,22 @@ export function ChatModule({
       window.setTimeout(() => setDocNotice(null), 2600);
       return true;
     } catch (err) {
+      const isExtIssue =
+        err instanceof ApiHttpError &&
+        (err.code === 'INTEGRATION_NOT_CONNECTED' ||
+          err.code === 'INTEGRATION_EXPIRED' ||
+          err.status === 401 ||
+          err.status === 404);
+      setErrorMeta(
+        err instanceof ApiHttpError
+          ? {
+              statusCode: err.statusCode,
+              errorCode: err.code,
+              provider: chip.label,
+              isExtensionError: isExtIssue,
+            }
+          : { provider: chip.label, isExtensionError: true },
+      );
       setError(
         err instanceof Error
           ? err.message
@@ -804,6 +861,11 @@ export function ChatModule({
       const arg = (slashMatch[2] ?? '').trim();
       const targetChip = extensionChips.find((c) => c.id === cmdId);
       if (!targetChip) {
+        setErrorMeta({
+          provider: cmdId,
+          errorCode: 'INTEGRATION_NOT_CONNECTED',
+          isExtensionError: true,
+        });
         setError(
           `La extensión /${cmdId} aún no está conectada. Conéctala en Extensiones.`,
         );
@@ -837,6 +899,7 @@ export function ChatModule({
     const previousDocs = attachedDocs;
     const previousExts = attachedExtContexts;
     setError(null);
+    setErrorMeta(null);
     setMissingByokProvider(null);
     setSending(true);
     setInput('');
@@ -875,6 +938,17 @@ export function ChatModule({
       ) {
         setMissingByokProvider((err.provider as AIProvider) ?? provider);
       }
+      setErrorMeta(
+        err instanceof ApiHttpError
+          ? {
+              statusCode: err.statusCode,
+              errorCode: err.errorCode ?? err.code,
+              provider: err.provider ?? provider,
+              modelId: err.modelId ?? modelId,
+              detail: err.detail,
+            }
+          : { provider, modelId },
+      );
       setError(
         err instanceof Error
           ? err.message
@@ -1115,22 +1189,44 @@ export function ChatModule({
               </div>
 
               <div className="flex h-8 items-center rounded-lg border border-[#E5E7EB] bg-white focus-within:border-[#0F5C5C]">
-                <input
-                  type="text"
-                  list="qtz-chat-models"
-                  value={modelId}
-                  onChange={(e) => updateModelSelection(provider, e.target.value)}
-                  aria-label="Modelo"
-                  placeholder="ID del modelo"
-                  className="h-full w-[190px] bg-transparent px-2.5 font-mono text-[11.5px] text-[#0A1210] focus:outline-none"
-                />
-                <datalist id="qtz-chat-models">
-                  {selectableModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </datalist>
+                {manualModelMode ? (
+                  <input
+                    type="text"
+                    value={modelId}
+                    onChange={(e) => updateModelSelection(provider, e.target.value)}
+                    aria-label="Modelo (ID manual)"
+                    placeholder="ID del modelo"
+                    className="h-full w-[190px] bg-transparent px-2.5 font-mono text-[11.5px] text-[#0A1210] focus:outline-none"
+                  />
+                ) : (
+                  <select
+                    value={
+                      selectableModels.some((m) => m.id === modelId)
+                        ? modelId
+                        : (selectableModels[0]?.id ?? modelId)
+                    }
+                    onChange={(e) => updateModelSelection(provider, e.target.value)}
+                    aria-label="Modelo"
+                    className="h-full max-w-[220px] truncate bg-transparent px-2.5 font-mono text-[11.5px] text-[#0A1210] focus:outline-none"
+                  >
+                    {!selectableModels.some((m) => m.id === modelId) && modelId && (
+                      <option value={modelId}>{modelId}</option>
+                    )}
+                    {selectableModels.map((m, idx) => (
+                      <option key={m.id} value={m.id}>
+                        {idx === 0 ? `${m.id} · Recomendado` : m.id}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setManualModelMode((v) => !v)}
+                  title={manualModelMode ? 'Volver al selector' : 'Escribir ID manual'}
+                  className="flex h-full items-center border-l border-[#E5E7EB] px-2 text-[10px] font-medium text-[#43565C] hover:text-[#0F5C5C]"
+                >
+                  {manualModelMode ? 'Lista' : 'ID'}
+                </button>
                 <button
                   type="button"
                   disabled={syncingModels || isDeletedCustomProvider(provider)}
@@ -1411,20 +1507,69 @@ export function ChatModule({
               )}
 
               {error && (
-                <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-2.5 text-[12px] text-[#BE123C]">
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{error}</span>
+                <div className="space-y-2 rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-3 text-[12px] text-[#BE123C]">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <div className="space-y-1">
+                        <div className="font-medium">{error}</div>
+                        {errorMeta && (
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[#9F1239]">
+                            {errorMeta.statusCode && (
+                              <span className="rounded bg-white/80 px-1.5 py-0.5">
+                                HTTP {errorMeta.statusCode}
+                              </span>
+                            )}
+                            {errorMeta.provider && (
+                              <span className="rounded bg-white/80 px-1.5 py-0.5">
+                                {errorMeta.provider}
+                              </span>
+                            )}
+                            {errorMeta.modelId && (
+                              <span className="rounded bg-white/80 px-1.5 py-0.5">
+                                {errorMeta.modelId}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {errorMeta?.detail && errorMeta.detail !== error && (
+                          <div className="text-[11px] text-[#9F1239]/90">
+                            Detalle del proveedor: {errorMeta.detail}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {errorMeta?.isExtensionError && onNavigateToExtensions && (
+                        <button
+                          type="button"
+                          onClick={onNavigateToExtensions}
+                          className="rounded-lg bg-[#0F5C5C] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0B4747]"
+                        >
+                          Abrir Extensiones
+                        </button>
+                      )}
+                      {(errorMeta?.errorCode === 'GONE_410' ||
+                        errorMeta?.errorCode === 'NOT_FOUND_404') && (
+                        <button
+                          type="button"
+                          onClick={() => void handleSyncActiveProviderModels()}
+                          className="rounded-lg border border-[#FECDD3] bg-white px-2.5 py-1 text-[11px] font-medium text-[#9F1239] hover:bg-[#FFE4E6]"
+                        >
+                          Sincronizar modelos
+                        </button>
+                      )}
+                      {missingByokProvider && (
+                        <button
+                          type="button"
+                          onClick={onNavigateToByok}
+                          className="rounded-lg bg-[#BE123C] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#9F1239]"
+                        >
+                          Ir a Providers & Keys
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {missingByokProvider && (
-                    <button
-                      type="button"
-                      onClick={onNavigateToByok}
-                      className="rounded-lg bg-[#BE123C] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#9F1239]"
-                    >
-                      Ir a Providers & Keys
-                    </button>
-                  )}
                 </div>
               )}
               <div ref={bottomRef} />

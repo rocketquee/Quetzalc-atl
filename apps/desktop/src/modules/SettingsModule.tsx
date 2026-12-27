@@ -2,13 +2,18 @@ import { useState } from 'react';
 import {
   Check,
   Copy,
+  Download,
   Key,
   Keyboard,
+  Loader2,
+  RefreshCw,
   SlidersHorizontal,
   UserMinus,
   UserPlus,
   Users,
 } from 'lucide-react';
+import { isTauriRuntime } from '../lib/keychain.ts';
+import type { AvailableAppUpdate } from '../lib/updater.ts';
 import { BrandIcon } from '../components/brand/BrandIcon.tsx';
 import type {
   InvitationSummary,
@@ -37,6 +42,13 @@ interface Props {
   uiDensity: UiDensity;
   onUiDensityChange: (next: UiDensity) => void;
   onRefresh: () => Promise<void>;
+  appVersion?: string;
+  availableUpdate?: AvailableAppUpdate | null;
+  checkingUpdate?: boolean;
+  lastUpdateCheckedAt?: string | null;
+  updateStatusNote?: string | null;
+  onCheckUpdates?: () => void;
+  onOpenUpdateModal?: () => void;
 }
 
 export function SettingsModule({
@@ -51,6 +63,13 @@ export function SettingsModule({
   uiDensity,
   onUiDensityChange,
   onRefresh,
+  appVersion = '0.2.0',
+  availableUpdate = null,
+  checkingUpdate = false,
+  lastUpdateCheckedAt = null,
+  updateStatusNote = null,
+  onCheckUpdates,
+  onOpenUpdateModal,
 }: Props) {
   const isAdmin = role === 'owner' || role === 'admin';
   const [invRole, setInvRole] = useState<'member' | 'admin'>('member');
@@ -411,6 +430,72 @@ export function SettingsModule({
                   Ctrl + `
                 </kbd>
               </div>
+            </div>
+          </section>
+
+          {/* Card 5: App Updates */}
+          <section className="qtz-glass-card space-y-4 rounded-2xl p-5 lg:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EFF7F6] text-[#0F5C5C]">
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
+                    Actualizaciones de la aplicación
+                  </h2>
+                  <p className="text-[11.5px] text-[#647980]">
+                    Versión instalada:{' '}
+                    <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#0A1210]">
+                      v{appVersion}
+                    </code>{' '}
+                    · {isTauriRuntime() ? 'App de escritorio (Tauri v2)' : 'Vista previa Web (solo lectura)'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {availableUpdate && onOpenUpdateModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenUpdateModal}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F5C5C] px-3.5 py-2 text-[12px] font-medium text-white hover:bg-[#0B4747]"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Ver novedades (v{availableUpdate.version})
+                  </button>
+                )}
+                {onCheckUpdates && (
+                  <button
+                    type="button"
+                    disabled={checkingUpdate}
+                    onClick={onCheckUpdates}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-[12px] font-medium text-[#0A1210] transition-colors hover:border-[#0F5C5C] hover:text-[#0B4747] disabled:opacity-50"
+                  >
+                    {checkingUpdate ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {checkingUpdate ? 'Comprobando...' : 'Buscar actualizaciones'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white/80 px-4 py-2.5 text-[12px] text-[#43565C]">
+              <span>
+                {updateStatusNote ??
+                  'Las actualizaciones firmadas se descargan y verifican desde GitHub Releases.'}
+              </span>
+              <span className="font-mono text-[11px] text-[#647980]">
+                {lastUpdateCheckedAt
+                  ? `Última comprobación: ${new Date(lastUpdateCheckedAt).toLocaleString('es-MX', {
+                      dateStyle: 'short',
+                      timeStyle: 'short',
+                    })}`
+                  : 'Sin comprobar aún'}
+              </span>
             </div>
           </section>
         </div>

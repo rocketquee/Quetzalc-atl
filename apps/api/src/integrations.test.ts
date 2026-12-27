@@ -361,4 +361,41 @@ describe('External integrations & Google Workspace incremental OAuth', () => {
       'Demo viernes',
     );
   });
+
+  it('returns 401 INTEGRATION_EXPIRED cleanly when Google token is expired without refresh token', async () => {
+    const store = new InMemoryDataStore();
+    const config = loadConfig({ NODE_ENV: 'test', ALLOW_DEV_AUTH: 'true' });
+    const { app, cipher } = await buildApp({
+      config,
+      store,
+      enablePgBoss: false,
+    });
+
+    const owner = await loginAs(app, 'expired@ext.dev', 'Owner Ext', 'owner');
+    const wsId = owner.memberships[0]?.workspaceId ?? '';
+
+    const enc = await cipher.encryptSecret(['old', 'tok', 'demo'].join('_'));
+    await store.upsertUserIntegration({
+      workspaceId: wsId,
+      userId: owner.user.id,
+      provider: 'google_workspace',
+      status: 'connected',
+      scopes: ['https://www.googleapis.com/auth/gmail.readonly'],
+      encryptedAccessToken: enc,
+      encryptedRefreshToken: null,
+      tokenExpiresAt: new Date(Date.now() - 60_000).toISOString(),
+      accountLabel: 'expired@ext.dev',
+      metadata: {},
+    });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/integrations/google_workspace/execute',
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+      payload: { workspaceId: wsId, action: 'gmail_list' },
+    });
+    expect(res.statusCode).toBe(401);
+    expect(res.json().code).toBe('INTEGRATION_EXPIRED');
+    expect(res.json().provider).toBe('google_workspace');
+  });
 });

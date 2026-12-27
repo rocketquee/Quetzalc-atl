@@ -5,6 +5,8 @@ import {
   createAdapterFromDefinition,
   MultiAIRouter,
   normalizeBaseUrl,
+  normalizeGeminiModelId,
+  normalizeTurnSequence,
   rankAndFilterModels,
   sanitizeCustomHeaders,
   SsrfBlockedError,
@@ -246,45 +248,63 @@ describe('Model capability ranking and non-chat noise filtering', () => {
     expect(filtered.totalCount).toBe(9);
     expect(filtered.filteredOutCount).toBe(7);
     expect(filtered.models.map((m) => m.id)).toEqual([
-      'deepseek-ai/deepseek-r1',
       'meta/llama-3.3-70b-instruct',
+      'deepseek-ai/deepseek-r1',
     ]);
-    expect(filtered.recommendedModelId).toBe('deepseek-ai/deepseek-r1');
+    expect(filtered.recommendedModelId).toBe('meta/llama-3.3-70b-instruct');
 
     const all = rankAndFilterModels(raw, { includeAll: true });
     expect(all.totalCount).toBe(9);
     expect(all.filteredOutCount).toBe(0);
     expect(all.models).toHaveLength(9);
-    expect(all.recommendedModelId).toBe('deepseek-ai/deepseek-r1');
+    expect(all.recommendedModelId).toBe('meta/llama-3.3-70b-instruct');
   });
 
   it('ranks flagship and reasoning models above balanced and lightweight models across providers', () => {
-    // NVIDIA NIM
+    // NVIDIA NIM: active reliable models rank above Ultra/retired slugs
     const nvidia = rankAndFilterModels([
       { id: 'meta/llama-3.1-8b-instruct', label: '8B', modality: 'chat' as const },
       { id: 'deepseek-ai/deepseek-r1-distill-llama-8b', label: 'R1 Distill 8B', modality: 'chat' as const },
-      { id: 'nvidia/llama-3.1-nemotron-70b-instruct', label: 'Nemotron 70B', modality: 'chat' as const },
+      { id: 'nvidia/llama-3.1-nemotron-70b-instruct', label: 'Nemotron 70B (retired)', modality: 'chat' as const },
+      { id: 'nvidia/llama-3.3-nemotron-super-49b-v1', label: 'Nemotron Super 49B', modality: 'chat' as const },
       { id: 'meta/llama-3.3-70b-instruct', label: 'Llama 3.3 70B', modality: 'chat' as const },
       { id: 'deepseek-ai/deepseek-r1', label: 'DeepSeek R1', modality: 'chat' as const },
       { id: 'nvidia/llama-3.1-nemotron-ultra-253b-v1', label: 'Nemotron Ultra 253B', modality: 'chat' as const },
     ]);
     const nvidiaIds = nvidia.models.map((m) => m.id);
-    expect(nvidiaIds[0]).toBe('nvidia/llama-3.1-nemotron-ultra-253b-v1');
+    // Retired nvidia/llama-3.1-nemotron-70b-instruct must be filtered out
+    expect(nvidiaIds).not.toContain('nvidia/llama-3.1-nemotron-70b-instruct');
+    expect(nvidiaIds[0]).toBe('meta/llama-3.3-70b-instruct');
     expect(nvidiaIds.indexOf('deepseek-ai/deepseek-r1')).toBeLessThan(
-      nvidiaIds.indexOf('meta/llama-3.3-70b-instruct'),
+      nvidiaIds.indexOf('nvidia/llama-3.3-nemotron-super-49b-v1'),
     );
-    expect(nvidiaIds.indexOf('meta/llama-3.3-70b-instruct')).toBeLessThan(
-      nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-70b-instruct'),
+    expect(nvidiaIds.indexOf('nvidia/llama-3.3-nemotron-super-49b-v1')).toBeLessThan(
+      nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-ultra-253b-v1'),
     );
     expect(
-      nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-70b-instruct'),
+      nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-ultra-253b-v1'),
     ).toBeLessThan(nvidiaIds.indexOf('meta/llama-3.1-8b-instruct'));
     expect(
-      nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-70b-instruct'),
+      nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-ultra-253b-v1'),
     ).toBeLessThan(
       nvidiaIds.indexOf('deepseek-ai/deepseek-r1-distill-llama-8b'),
     );
     expect(nvidia.recommendedModelId).toBe(nvidiaIds[0]);
+
+    // Gemini non-chat / broken filters
+    const geminiFiltered = rankAndFilterModels([
+      { id: 'gemini-2.0-flash-live-001', label: 'Live', modality: 'multimodal' as const },
+      { id: 'gemini-2.5-flash-native-audio', label: 'Audio', modality: 'multimodal' as const },
+      { id: 'gemini-2.5-flash-preview-tts', label: 'TTS', modality: 'multimodal' as const },
+      { id: 'aqa', label: 'AQA', modality: 'chat' as const },
+      { id: 'gemini-1.0-pro', label: '1.0 Pro', modality: 'chat' as const },
+      { id: 'gemini-2.5-pro', label: '2.5 Pro', modality: 'multimodal' as const },
+      { id: 'gemini-2.5-flash', label: '2.5 Flash', modality: 'multimodal' as const },
+    ]);
+    expect(geminiFiltered.models.map((m) => m.id)).toEqual([
+      'gemini-2.5-pro',
+      'gemini-2.5-flash',
+    ]);
 
     // OpenAI
     const openai = rankAndFilterModels([
@@ -330,5 +350,98 @@ describe('Model capability ranking and non-chat noise filtering', () => {
       'claude-3-5-haiku-20241022',
     ]);
     expect(anthropic.recommendedModelId).toBe('claude-opus-4-20250514');
+  });
+
+  it('classifies HTTP 410 as GONE_410, normalizes Gemini model IDs, and merges consecutive turns', async () => {
+    const gone = classifyProviderHttpStatus(410, 'NVIDIA NIM');
+    expect(gone.code).toBe('GONE_410');
+    expect(gone.statusCode).toBe(410);
+    expect(gone.reason).toMatch(/retirado/i);
+
+    expect(normalizeGeminiModelId('models/gemini-2.5-flash')).toBe(
+      'gemini-2.5-flash',
+    );
+    expect(normalizeGeminiModelId('  gemini-2.5-pro ')).toBe('gemini-2.5-pro');
+
+    expect(
+      normalizeTurnSequence([
+        { role: 'assistant', content: 'orphan' },
+        { role: 'user', content: 'hola 1' },
+        { role: 'user', content: 'hola 2' },
+        { role: 'assistant', content: 'respuesta' },
+        { role: 'user', content: '   ' },
+        { role: 'user', content: 'hola 3' },
+      ]),
+    ).toEqual([
+      { role: 'user', content: 'hola 1\n\nhola 2' },
+      { role: 'assistant', content: 'respuesta' },
+      { role: 'user', content: 'hola 3' },
+    ]);
+
+    const router = new MultiAIRouter();
+    const gemini = router.getAdapter('gemini');
+    let capturedUrl = '';
+    let capturedBody = '';
+    const mockFetch = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      capturedUrl = String(input);
+      capturedBody = String(init?.body ?? '');
+      return sseResponse([
+        'data: {"candidates":[{"content":{"parts":[{"text":"Hola Gemini"}]}}]}',
+      ]);
+    });
+
+    let out = '';
+    for await (const chunk of gemini.streamCompletion(
+      {
+        provider: 'gemini',
+        modelId: 'models/gemini-2.5-flash',
+        systemPrompt: 'Reglas del workspace',
+        messages: [
+          { role: 'user', content: 'Pregunta 1' },
+          { role: 'user', content: 'Pregunta 2' },
+        ],
+      },
+      ['mock', 'gem', 'key'].join('-'),
+      mockFetch,
+    )) {
+      if (chunk.type === 'delta') out += chunk.text;
+    }
+    expect(out).toBe('Hola Gemini');
+    expect(capturedUrl).toContain('/models/gemini-2.5-flash:streamGenerateContent?alt=sse');
+    expect(capturedUrl).not.toContain('models/models/');
+    const parsedBody = JSON.parse(capturedBody) as {
+      contents: Array<{ role: string; parts: Array<{ text: string }> }>;
+      systemInstruction?: unknown;
+    };
+    expect(parsedBody.contents).toHaveLength(1);
+    expect(parsedBody.contents[0]?.parts[0]?.text).toContain('Pregunta 1\n\nPregunta 2');
+    expect(parsedBody.systemInstruction).toBeTruthy();
+
+    // Gemma models fold systemPrompt into first user message instead of systemInstruction
+    let gemmaBody = '';
+    const gemmaFetch = vi.fn<typeof fetch>().mockImplementation(async (_input, init) => {
+      gemmaBody = String(init?.body ?? '');
+      return sseResponse([
+        'data: {"candidates":[{"content":{"parts":[{"text":"OK Gemma"}]}}]}',
+      ]);
+    });
+    for await (const _chunk of gemini.streamCompletion(
+      {
+        provider: 'gemini',
+        modelId: 'models/gemma-3-27b-it',
+        systemPrompt: 'Sistema Gemma',
+        messages: [{ role: 'user', content: 'Hola' }],
+      },
+      ['mock', 'gem', 'key'].join('-'),
+      gemmaFetch,
+    )) {
+      // drain
+    }
+    const parsedGemma = JSON.parse(gemmaBody) as {
+      contents: Array<{ parts: Array<{ text: string }> }>;
+      systemInstruction?: unknown;
+    };
+    expect(parsedGemma.systemInstruction).toBeUndefined();
+    expect(parsedGemma.contents[0]?.parts[0]?.text).toContain('Sistema Gemma');
   });
 });

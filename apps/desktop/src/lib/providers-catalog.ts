@@ -75,9 +75,9 @@ export const EXTENDED_PROVIDERS_CATALOG: ExtendedProviderItem[] = [
     defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
     requiresSecret: true,
     models: [
-      'deepseek-ai/deepseek-r1',
       'meta/llama-3.3-70b-instruct',
-      'nvidia/llama-3.1-nemotron-70b-instruct',
+      'deepseek-ai/deepseek-r1',
+      'nvidia/llama-3.3-nemotron-super-49b-v1',
     ],
     probePath: '/models',
     authStyle: 'bearer',

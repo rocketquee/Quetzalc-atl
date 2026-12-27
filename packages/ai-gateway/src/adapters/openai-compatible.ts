@@ -2,7 +2,9 @@ import type { KeyValidationResult } from '@quetzalcoatl/contracts';
 import {
   classifyNetworkError,
   classifyProviderHttpStatus,
+  extractSafeProviderErrorDetail,
   fetchWithTimeout,
+  normalizeTurnSequence,
   PROVIDER_TIMEOUTS_MS,
   ThinkTagStreamFilter,
   usesMaxCompletionTokens,
@@ -206,6 +208,7 @@ export function createOpenAICompatibleAdapter(
             inferRes.status,
             cfg.displayName,
           );
+          const upstreamDetail = await extractSafeProviderErrorDetail(inferRes);
           return {
             valid: false,
             provider: cfg.id,
@@ -213,7 +216,10 @@ export function createOpenAICompatibleAdapter(
             statusCode: info.statusCode,
             statusLabel: info.statusLabel,
             errorCode: info.code,
-            reason: `${info.reason} (modelo: ${testModelId})`,
+            reason:
+              inferRes.status === 410
+                ? `El modelo seleccionado (${testModelId}) ya fue retirado por el proveedor. Selecciona otro modelo en el selector.`
+                : `${info.reason} (modelo: ${testModelId})${upstreamDetail ? ` — ${upstreamDetail}` : ''}`,
             latencyMs,
             availableModelsCount,
             testedModelId: testModelId,
@@ -314,23 +320,25 @@ export function createOpenAICompatibleAdapter(
       fetchImpl: typeof fetch = fetch,
       signal?: AbortSignal,
     ): AsyncIterable<StreamChunk> {
+      const cleanModelId = request.modelId.trim();
+      const normalizedTurns = normalizeTurnSequence(request.messages);
       const msgs = request.systemPrompt
-        ? [{ role: 'system', content: request.systemPrompt }, ...request.messages]
-        : request.messages;
+        ? [{ role: 'system', content: request.systemPrompt }, ...normalizedTurns]
+        : normalizedTurns;
 
       const payload: Record<string, unknown> = {
-        model: request.modelId,
+        model: cleanModelId,
         messages: msgs,
         stream: true,
       };
       if (
         request.temperature !== undefined &&
-        !usesMaxCompletionTokens(request.modelId)
+        !usesMaxCompletionTokens(cleanModelId)
       ) {
         payload.temperature = request.temperature;
       }
       if (request.maxTokens !== undefined) {
-        if (usesMaxCompletionTokens(request.modelId)) {
+        if (usesMaxCompletionTokens(cleanModelId)) {
           payload.max_completion_tokens = request.maxTokens;
         } else {
           payload.max_tokens = request.maxTokens;
@@ -350,7 +358,13 @@ export function createOpenAICompatibleAdapter(
       );
 
       if (!res.ok || !res.body) {
-        throw new ProviderHttpError(cfg.id, res.status, cfg.displayName);
+        const upstreamDetail = !res.ok
+          ? await extractSafeProviderErrorDetail(res)
+          : undefined;
+        throw new ProviderHttpError(cfg.id, res.status, cfg.displayName, {
+          modelId: cleanModelId,
+          upstreamDetail,
+        });
       }
 
       const thinkFilter = new ThinkTagStreamFilter();

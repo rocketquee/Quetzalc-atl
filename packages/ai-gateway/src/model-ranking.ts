@@ -69,6 +69,31 @@ const NON_CHAT_ID_PATTERNS: ReadonlyArray<RegExp> = [
   /(?:^|[-_/:])veo(?:$|[-_/:])/i,
   /\blyria\b/i,
   /\bchirp\b/i,
+  // Retired / non-chat NVIDIA NIM models often returned by GET /v1/models
+  /llama-3\.1-nemotron-70b-instruct/i,
+  /nemotron-4-340b/i,
+  /(?:^|[-_/:])(?:base|steerlm|deprecated|retired|legacy)(?:$|[-_/:])/i,
+  /\bqa-/i,
+  /-qa$/i,
+  /-parse\b/i,
+  /-safety\b/i,
+  /-rag\b/i,
+  /chatqa/i,
+  /usdcode/i,
+  /dracarys/i,
+  // Non-chat / unsupported Google Gemini models
+  /(?:^|[-_/:])live(?:$|[-_/:])/i,
+  /native-audio/i,
+  /(?:^|[-_/:])audio(?:$|[-_/:])/i,
+  /(?:^|[-_/:])aqa(?:$|[-_/:])/i,
+  /gemini-1\.0/i,
+  /gemini-pro-vision/i,
+  /computer-use/i,
+  /\brobotics\b/i,
+  /learnlm/i,
+  /embedding-gecko/i,
+  /gemini-exp-1114/i,
+  /gemini-exp-1121/i,
   // Legacy non-chat completion models
   /^(?:openai\/)?(?:babbage|davinci|ada|curie|text-davinci|text-curie|text-babbage|text-ada|gpt-3\.5-turbo-instruct)/i,
 ];
@@ -236,12 +261,12 @@ export function scoreModelCapability(
   } else if (/gemini-3.*pro|gemini-2\.5-pro/i.test(id)) {
     tier = 1;
     score = 388;
-  } else if (/nemotron-ultra|nemotron-253b|llama-3\.1-nemotron-ultra/i.test(id)) {
+  } else if (/llama-4-maverick|llama-3\.3-70b/i.test(id)) {
     tier = 1;
     score = 386;
   } else if (/deepseek-r1|deepseek-reasoner/i.test(id)) {
     tier = 1;
-    score = 385;
+    score = 384;
   } else if (/(?:^|[-_/:])grok-4(?=$|[-_/:])/i.test(id)) {
     tier = 1;
     score = 384;
@@ -249,6 +274,9 @@ export function scoreModelCapability(
     tier = 1;
     score = 382;
   } else if (/claude-sonnet-4|sonnet-4/i.test(id)) {
+    tier = 1;
+    score = 380;
+  } else if (/llama-3\.3-nemotron-super|nemotron-super/i.test(id)) {
     tier = 1;
     score = 380;
   } else if (/llama-3\.1-405b/i.test(id) || paramSizeB >= 400) {
@@ -260,17 +288,16 @@ export function scoreModelCapability(
   } else if (/claude-3[.-]7-sonnet|claude-3-opus|(?:^|[-_/:])opus(?=$|[-_/:])/i.test(id)) {
     tier = 1;
     score = 376;
-  } else if (/llama-4-maverick|llama-3\.3-70b/i.test(id)) {
-    tier = 1;
-    score = 374;
   } else if (/(?:^|[-_/:])grok-3(?=$|[-_/:])/i.test(id)) {
     tier = 1;
     score = 372;
-  } else if (
-    /claude-3[.-]5-sonnet|(?:^|[-_/:])sonnet(?=$|[-_/:])|qwen3-235b|qwq-32b|qwen-?2\.5-72b/i.test(
-      id,
-    )
-  ) {
+  } else if (/qwen3-235b|qwq-32b|qwen-?2\.5-72b/i.test(id)) {
+    tier = 1;
+    score = 372;
+  } else if (/nemotron-ultra|nemotron-253b|llama-3\.1-nemotron-ultra/i.test(id)) {
+    tier = 1;
+    score = 370;
+  } else if (/claude-3[.-]5-sonnet|(?:^|[-_/:])sonnet(?=$|[-_/:])/i.test(id)) {
     tier = 1;
     score = 368;
   } else if (/sonar-pro/i.test(id)) {
@@ -334,11 +361,9 @@ export function scoreModelCapability(
     score = 235;
   }
 
-  // Slight preference for stable releases over experimental/deprecated/preview variants
-  if (/(?:^|[-_/:])(?:exp|experimental|deprecated)(?=$|[-_/:])/i.test(id)) {
-    score -= 4;
-  } else if (/(?:^|[-_/:])preview(?=$|[-_/:])/i.test(id)) {
-    score -= 2;
+  // Prefer stable production models over preview/experimental/deprecated releases
+  if (/(?:^|[-_/:])(?:exp|experimental|deprecated|legacy|preview)(?=$|[-_/:])/i.test(id)) {
+    score -= 12;
   }
 
   return { tier, score, paramSizeB, versionScore };

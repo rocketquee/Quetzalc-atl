@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type {
   AIProvider,
+  CatalogModel,
   ContextChunkMatch,
   DecisionRecord,
   KanbanTask,
@@ -20,6 +21,7 @@ import type {
   WorkspaceModelsResponse,
 } from '@quetzalcoatl/contracts';
 import { api, loadUserModelPref, saveUserModelPref } from '../lib/api.ts';
+import { keychainGet } from '../lib/keychain.ts';
 import { BrandIcon, resolveBrandId } from '../components/brand/BrandIcon.tsx';
 import { QuetzalcoatlLogo } from '../components/brand/BrandMarks.tsx';
 
@@ -32,6 +34,7 @@ interface Props {
   decisions: DecisionRecord[];
   history: PromptHistoryEntry[];
   modelCatalog: WorkspaceModelsResponse | null;
+  externalSyncedModels?: Record<string, CatalogModel[]>;
   onHistoryChange: (items: PromptHistoryEntry[]) => void;
   onSendToChat: (promptText: string) => void;
   onSendToImageGen: (promptText: string) => void;
@@ -70,6 +73,7 @@ export function PromptStudioModule({
   decisions,
   history,
   modelCatalog,
+  externalSyncedModels = {},
   onHistoryChange,
   onSendToChat,
   onSendToImageGen,
@@ -141,13 +145,26 @@ export function PromptStudioModule({
     setGenerating(true);
     setError(null);
     try {
-      const res = await api.generatePrompt(workspaceId, token, {
-        brief: brief.trim(),
-        taskType,
-        targetAi,
-        attachments: selectedAttachments,
-        useAiEnhancement: true,
-      });
+      const [selProvRaw, selModRaw] = selectedModelKey.split('::');
+      const selProvider = selProvRaw ? (selProvRaw as AIProvider) : undefined;
+      const selModelId = selModRaw?.trim() || undefined;
+      const localKey = selProvider
+        ? await keychainGet(`byok:${selProvider}`)
+        : null;
+      const res = await api.generatePrompt(
+        workspaceId,
+        token,
+        {
+          brief: brief.trim(),
+          taskType,
+          targetAi,
+          attachments: selectedAttachments,
+          useAiEnhancement: true,
+          ...(selProvider ? { provider: selProvider } : {}),
+          ...(selModelId ? { modelId: selModelId } : {}),
+        },
+        localKey,
+      );
       setActivePrompt(res.prompt);
       onHistoryChange([res.prompt, ...history]);
     } catch (err) {
@@ -179,41 +196,55 @@ export function PromptStudioModule({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {modelCatalog && modelCatalog.availableModels.length > 0 && (
-              <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] pl-2 pr-1">
-                {(() => {
-                  const provKey = selectedModelKey.split('::')[0];
-                  const activeBrand = resolveBrandId(provKey);
-                  return activeBrand ? (
-                    <BrandIcon brand={activeBrand} size={16} />
-                  ) : null;
-                })()}
-                <select
-                  aria-label="Modelo activo en Prompt Studio"
-                  value={selectedModelKey}
-                  onChange={(e) => {
-                    setSelectedModelKey(e.target.value);
-                    const [prov, mod] = e.target.value.split('::');
-                    if (prov && mod) {
-                      saveUserModelPref(userId, {
-                        provider: prov as AIProvider,
-                        modelId: mod,
-                      });
-                    }
-                  }}
-                  className="max-w-[200px] truncate bg-transparent py-1 pr-1.5 text-[10.5px] font-medium text-[var(--text-primary)] focus:outline-none"
-                >
-                  <option value="">Auto (llave activa)</option>
-                  {modelCatalog.availableModels.map((m) => (
-                    <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
-                      {m.provider.startsWith('custom:')
-                        ? `${m.brand || 'CUSTOM'} · ${m.label}`
-                        : `${m.provider.toUpperCase()} · ${m.label}`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            {(() => {
+              const syncedList = Object.values(externalSyncedModels).flat();
+              const baseList = modelCatalog?.availableModels ?? [];
+              const mergedMap = new Map<string, CatalogModel>();
+              for (const m of [...syncedList, ...baseList]) {
+                const key = `${m.provider}::${m.id}`;
+                if (!mergedMap.has(key)) mergedMap.set(key, m);
+              }
+              const mergedModels = [...mergedMap.values()];
+              if (mergedModels.length === 0) return null;
+              return (
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] pl-2 pr-1">
+                  {(() => {
+                    const provKey = selectedModelKey.split('::')[0];
+                    const activeBrand = resolveBrandId(provKey);
+                    return activeBrand ? (
+                      <BrandIcon brand={activeBrand} size={16} />
+                    ) : null;
+                  })()}
+                  <select
+                    aria-label="Modelo activo en Prompt Studio"
+                    value={selectedModelKey}
+                    onChange={(e) => {
+                      setSelectedModelKey(e.target.value);
+                      const [prov, mod] = e.target.value.split('::');
+                      if (prov && mod) {
+                        saveUserModelPref(userId, {
+                          provider: prov as AIProvider,
+                          modelId: mod,
+                        });
+                      }
+                    }}
+                    className="max-w-[200px] truncate bg-transparent py-1 pr-1.5 text-[10.5px] font-medium text-[var(--text-primary)] focus:outline-none"
+                  >
+                    <option value="">Auto (llave activa)</option>
+                    {mergedModels.map((m) => (
+                      <option
+                        key={`${m.provider}::${m.id}`}
+                        value={`${m.provider}::${m.id}`}
+                      >
+                        {m.provider.startsWith('custom:')
+                          ? `${m.brand || 'CUSTOM'} · ${m.label}`
+                          : `${m.provider.toUpperCase()} · ${m.label}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })()}
             <span className="rounded-full border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
               AI Gateway + plantilla determinista
             </span>

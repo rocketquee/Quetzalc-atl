@@ -1,4 +1,7 @@
-import type { ProviderErrorCode } from '@quetzalcoatl/contracts';
+import type {
+  ChatMessageInput,
+  ProviderErrorCode,
+} from '@quetzalcoatl/contracts';
 
 export const PROVIDER_TIMEOUTS_MS = {
   test: 15_000,
@@ -68,6 +71,14 @@ export function classifyProviderHttpStatus(
         statusCode: 404,
         statusLabel: '404 No encontrado',
         reason: `Modelo o Base URL incorrectos en ${displayName}. Verifica el ID del modelo y el endpoint.`,
+      };
+    case 410:
+      return {
+        code: 'GONE_410',
+        statusCode: 410,
+        statusLabel: '410 Modelo retirado',
+        reason:
+          'El modelo seleccionado ya fue retirado por el proveedor. Selecciona otro modelo en el selector.',
       };
     default:
       if (status >= 500) {
@@ -145,6 +156,85 @@ export async function fetchWithTimeout(
       externalSignal.removeEventListener('abort', onExternalAbort);
     }
   }
+}
+
+function redactUpstreamDetail(raw: string): string {
+  return raw
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+    .replace(
+      /\b(?:nvapi-|sk-or-v1-|sk-ant-|sk-|AIza|gsk_|xai-|pplx-|ghp_|github_pat_)[A-Za-z0-9_-]{6,}/g,
+      '[REDACTED]',
+    )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 300);
+}
+
+/**
+ * Safely reads a short redacted error detail from an upstream HTTP error response
+ * without ever throwing or exposing secrets.
+ */
+export async function extractSafeProviderErrorDetail(
+  res: Response,
+): Promise<string | undefined> {
+  try {
+    const cloned = res.clone();
+    const rawText = await cloned.text();
+    if (!rawText || !rawText.trim()) return undefined;
+    try {
+      const parsed = JSON.parse(rawText) as {
+        error?: { message?: unknown } | string;
+        detail?: unknown;
+        message?: unknown;
+      };
+      const candidate =
+        typeof parsed.error === 'string'
+          ? parsed.error
+          : typeof parsed.error?.message === 'string'
+            ? parsed.error.message
+            : typeof parsed.detail === 'string'
+              ? parsed.detail
+              : typeof parsed.message === 'string'
+                ? parsed.message
+                : undefined;
+      if (candidate && candidate.trim().length > 0) {
+        return redactUpstreamDetail(candidate);
+      }
+    } catch {
+      // plain text error body
+    }
+    return redactUpstreamDetail(rawText);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Ensures conversation turns alternate cleanly (user/assistant), start with a user
+ * message, and omit empty entries. Required by Google Gemini, Anthropic, and
+ * helpful for Chat Maestro where multiple team members or retries produce
+ * consecutive user messages.
+ */
+export function normalizeTurnSequence(
+  messages: readonly ChatMessageInput[],
+): ChatMessageInput[] {
+  const out: ChatMessageInput[] = [];
+  for (const msg of messages) {
+    if (msg.role !== 'user' && msg.role !== 'assistant') continue;
+    const text = msg.content.trim();
+    if (!text) continue;
+    if (out.length === 0 && msg.role === 'assistant') continue;
+    const prev = out[out.length - 1];
+    if (prev && prev.role === msg.role) {
+      out[out.length - 1] = {
+        role: prev.role,
+        content: `${prev.content}\n\n${text}`,
+      };
+    } else {
+      out.push({ role: msg.role, content: text });
+    }
+  }
+  return out;
 }
 
 export function usesMaxCompletionTokens(modelId: string): boolean {

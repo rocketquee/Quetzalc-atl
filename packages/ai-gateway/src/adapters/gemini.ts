@@ -2,7 +2,9 @@ import type { KeyValidationResult } from '@quetzalcoatl/contracts';
 import {
   classifyNetworkError,
   classifyProviderHttpStatus,
+  extractSafeProviderErrorDetail,
   fetchWithTimeout,
+  normalizeTurnSequence,
   PROVIDER_TIMEOUTS_MS,
 } from '../http-utils.js';
 import { rankAndFilterModels } from '../model-ranking.js';
@@ -24,6 +26,13 @@ import { normalizeBaseUrl, sanitizeCustomHeaders } from '../url-security.js';
 
 export const GEMINI_DEFAULT_BASE =
   'https://generativelanguage.googleapis.com/v1beta';
+
+/**
+ * Strips any leading `models/` prefix so URLs never become `models/models/...`.
+ */
+export function normalizeGeminiModelId(raw: string): string {
+  return raw.trim().replace(/^models\//i, '');
+}
 
 export const GEMINI_DEFAULT_MODELS: ModelDescriptor[] = [
   {
@@ -93,7 +102,9 @@ export function createGeminiAdapter(
     ): Promise<KeyValidationResult> {
       const checkedAt = new Date().toISOString();
       const startedAt = Date.now();
-      const testModelId = options?.modelId?.trim() || def.defaultModels[0]?.id;
+      const testModelId = options?.modelId?.trim()
+        ? normalizeGeminiModelId(options.modelId)
+        : def.defaultModels[0]?.id;
       let availableModelsCount: number | undefined;
 
       // Level 1: Auth / Network via GET /models using header (never expose key in query string)
@@ -189,6 +200,7 @@ export function createGeminiAdapter(
             inferRes.status,
             def.displayName,
           );
+          const upstreamDetail = await extractSafeProviderErrorDetail(inferRes);
           return {
             valid: false,
             provider: def.id,
@@ -196,7 +208,10 @@ export function createGeminiAdapter(
             statusCode: info.statusCode,
             statusLabel: info.statusLabel,
             errorCode: info.code,
-            reason: `${info.reason} (modelo: ${testModelId})`,
+            reason:
+              inferRes.status === 410
+                ? `El modelo seleccionado (${testModelId}) ya fue retirado por el proveedor. Selecciona otro modelo en el selector.`
+                : `${info.reason} (modelo: ${testModelId})${upstreamDetail ? ` — ${upstreamDetail}` : ''}`,
             latencyMs,
             availableModelsCount,
             testedModelId: testModelId,
@@ -283,7 +298,7 @@ export function createGeminiAdapter(
         ) {
           continue;
         }
-        const cleanId = m.name.replace(/^models\//, '');
+        const cleanId = normalizeGeminiModelId(m.name);
         out.push({
           id: cleanId,
           label: m.displayName ?? cleanId,
@@ -305,12 +320,20 @@ export function createGeminiAdapter(
       fetchImpl: typeof fetch = fetch,
       signal?: AbortSignal,
     ): AsyncIterable<StreamChunk> {
-      const contents = request.messages
-        .filter((m) => m.role !== 'system')
-        .map((m) => ({
+      const cleanModelId = normalizeGeminiModelId(request.modelId);
+      const isGemma = cleanModelId.toLowerCase().startsWith('gemma');
+      const normalizedTurns = normalizeTurnSequence(request.messages);
+
+      const contents = normalizedTurns.map((m, idx) => {
+        const text =
+          isGemma && idx === 0 && request.systemPrompt && m.role === 'user'
+            ? `${request.systemPrompt}\n\n---\n\n${m.content}`
+            : m.content;
+        return {
           role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: m.content }],
-        }));
+          parts: [{ text }],
+        };
+      });
 
       const generationConfig: Record<string, unknown> = {};
       if (request.temperature !== undefined) {
@@ -320,12 +343,15 @@ export function createGeminiAdapter(
         generationConfig.maxOutputTokens = request.maxTokens;
       }
 
-      const body: Record<string, unknown> = { contents, generationConfig };
-      if (request.systemPrompt) {
+      const body: Record<string, unknown> = { contents };
+      if (Object.keys(generationConfig).length > 0) {
+        body.generationConfig = generationConfig;
+      }
+      if (request.systemPrompt && !isGemma) {
         body.systemInstruction = { parts: [{ text: request.systemPrompt }] };
       }
 
-      const url = `${baseUrl}/models/${encodeURIComponent(request.modelId)}:streamGenerateContent?alt=sse`;
+      const url = `${baseUrl}/models/${encodeURIComponent(cleanModelId)}:streamGenerateContent?alt=sse`;
       const res = await fetchWithTimeout(
         url,
         {
@@ -339,7 +365,13 @@ export function createGeminiAdapter(
       );
 
       if (!res.ok || !res.body) {
-        throw new ProviderHttpError(def.id, res.status, def.displayName);
+        const upstreamDetail = !res.ok
+          ? await extractSafeProviderErrorDetail(res)
+          : undefined;
+        throw new ProviderHttpError(def.id, res.status, def.displayName, {
+          modelId: cleanModelId,
+          upstreamDetail,
+        });
       }
 
       for await (const data of parseSseDataLines(res.body)) {
@@ -398,8 +430,9 @@ export function createGeminiAdapter(
             ? '9:16'
             : '1:1');
 
-      if (request.modelId.startsWith('imagen-')) {
-        const url = `${baseUrl}/models/${encodeURIComponent(request.modelId)}:predict`;
+      const cleanModelId = normalizeGeminiModelId(request.modelId);
+      if (cleanModelId.startsWith('imagen-')) {
+        const url = `${baseUrl}/models/${encodeURIComponent(cleanModelId)}:predict`;
         const res = await fetchWithTimeout(
           url,
           {
@@ -439,7 +472,7 @@ export function createGeminiAdapter(
         };
       }
 
-      const url = `${baseUrl}/models/${encodeURIComponent(request.modelId)}:generateContent`;
+      const url = `${baseUrl}/models/${encodeURIComponent(cleanModelId)}:generateContent`;
       const res = await fetchWithTimeout(
         url,
         {

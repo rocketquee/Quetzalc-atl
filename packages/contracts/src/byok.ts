@@ -76,6 +76,7 @@ export const PROVIDER_ERROR_CODES = [
   'QUOTA_429',
   'FORBIDDEN_403',
   'NOT_FOUND_404',
+  'GONE_410',
   'SERVER_5XX',
   'TIMEOUT',
   'NETWORK',

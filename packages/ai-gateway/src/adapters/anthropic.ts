@@ -2,7 +2,9 @@ import type { KeyValidationResult } from '@quetzalcoatl/contracts';
 import {
   classifyNetworkError,
   classifyProviderHttpStatus,
+  extractSafeProviderErrorDetail,
   fetchWithTimeout,
+  normalizeTurnSequence,
   PROVIDER_TIMEOUTS_MS,
 } from '../http-utils.js';
 import { rankAndFilterModels } from '../model-ranking.js';
@@ -269,12 +271,14 @@ export function createAnthropicAdapter(
       fetchImpl: typeof fetch = fetch,
       signal?: AbortSignal,
     ): AsyncIterable<StreamChunk> {
-      const messages = request.messages
-        .filter((m) => m.role !== 'system')
-        .map((m) => ({ role: m.role, content: m.content }));
+      const cleanModelId = request.modelId.trim();
+      const messages = normalizeTurnSequence(request.messages).map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
 
       const body: Record<string, unknown> = {
-        model: request.modelId,
+        model: cleanModelId,
         max_tokens: request.maxTokens ?? 2048,
         stream: true,
         messages,
@@ -305,7 +309,13 @@ export function createAnthropicAdapter(
       );
 
       if (!res.ok || !res.body) {
-        throw new ProviderHttpError(def.id, res.status, def.displayName);
+        const upstreamDetail = !res.ok
+          ? await extractSafeProviderErrorDetail(res)
+          : undefined;
+        throw new ProviderHttpError(def.id, res.status, def.displayName, {
+          modelId: cleanModelId,
+          upstreamDetail,
+        });
       }
 
       for await (const data of parseSseDataLines(res.body)) {

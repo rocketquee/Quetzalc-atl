@@ -1,11 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 import {
   GeneratePromptRequestSchema,
+  isCustomProviderId,
+  type AIProvider,
   type PromptAttachment,
   type PromptTargetAi,
   type PromptTaskType,
 } from '@quetzalcoatl/contracts';
-import type { MultiAIRouter } from '@quetzalcoatl/ai-gateway';
+import {
+  createAdapterFromDefinition,
+  resolveEffectiveApiKey,
+  type AIProviderAdapter,
+  type MultiAIRouter,
+} from '@quetzalcoatl/ai-gateway';
 import { type EnvelopeCipher } from '@quetzalcoatl/crypto';
 import type { AppConfig } from '../config.js';
 import { authenticateRequest, requireWorkspaceRole } from '../auth/rbac.js';
@@ -133,7 +140,18 @@ export async function registerPromptRoutes(
           .send({ error: 'Payload inválido', details: parsed.error.flatten() });
       }
 
-      const activeContext = await store.getActiveContext(workspaceId);
+      let activeContext = {
+        contextVersionId: 'none',
+        protectedPaths: [] as string[],
+      };
+      try {
+        activeContext = await store.getActiveContext(workspaceId);
+      } catch (err) {
+        console.warn(
+          '[prompts] Fallo cargando CONTEXT.md; usando plantilla base:',
+          err instanceof Error ? err.message : 'unknown error',
+        );
+      }
       const basePrompt = buildDeterministicContextualPrompt({
         brief: parsed.data.brief,
         taskType: parsed.data.taskType,
@@ -153,32 +171,140 @@ export async function registerPromptRoutes(
           auth.userId,
           role,
         );
-        const preferredProvider =
+        const localHeader = request.headers['x-local-provider-key'];
+        const localPassThroughKey =
+          typeof localHeader === 'string' && localHeader.trim().length > 0
+            ? localHeader.trim()
+            : undefined;
+
+        const defaultPreferred: AIProvider =
           parsed.data.targetAi === 'claude'
             ? 'anthropic'
             : parsed.data.targetAi === 'gemini'
               ? 'gemini'
               : parsed.data.targetAi === 'groq_openrouter'
-                ? 'groq'
+                ? 'openrouter'
                 : 'openai';
-        const matchKey = storedKeys.find(
-          (k) =>
-            k.provider === preferredProvider &&
-            k.storageMode === 'server_vault' &&
-            k.status === 'active' &&
-            k.envelope !== null,
-        );
-        if (matchKey?.envelope) {
+
+        let targetProvider: AIProvider =
+          parsed.data.provider ?? defaultPreferred;
+        let personalVaultKey: string | undefined;
+        let workspaceVaultKey: string | undefined;
+        let customAdapter: AIProviderAdapter | undefined;
+
+        const loadVaultKeys = async (prov: AIProvider) => {
+          const pRec = storedKeys.find(
+            (k) =>
+              k.provider === prov &&
+              k.scope === 'personal' &&
+              k.storageMode === 'server_vault' &&
+              k.status === 'active' &&
+              k.envelope !== null,
+          );
+          const wRec = storedKeys.find(
+            (k) =>
+              k.provider === prov &&
+              k.scope === 'workspace' &&
+              k.storageMode === 'server_vault' &&
+              k.status === 'active' &&
+              k.envelope !== null,
+          );
+          return {
+            personal: pRec?.envelope
+              ? await cipher.decryptSecret(pRec.envelope)
+              : undefined,
+            workspace: wRec?.envelope
+              ? await cipher.decryptSecret(wRec.envelope)
+              : undefined,
+          };
+        };
+
+        if (isCustomProviderId(targetProvider)) {
+          const custom = await store.getCustomProvider(workspaceId, targetProvider);
+          if (custom) {
+            const loaded = await loadVaultKeys(targetProvider);
+            personalVaultKey =
+              loaded.personal ??
+              (custom.scope === 'personal' && custom.envelope
+                ? await cipher.decryptSecret(custom.envelope)
+                : undefined);
+            workspaceVaultKey =
+              loaded.workspace ??
+              (custom.scope === 'workspace' && custom.envelope
+                ? await cipher.decryptSecret(custom.envelope)
+                : undefined);
+            customAdapter = createAdapterFromDefinition({
+              id: custom.providerId,
+              displayName: custom.name,
+              protocol: custom.protocol,
+              baseUrl: custom.baseUrl,
+              requiresApiKey: custom.requiresApiKey,
+              capabilities: custom.capabilities,
+              priority: custom.priority,
+              extraHeaders: custom.extraHeaders,
+              defaultModels: [
+                {
+                  id: custom.defaultModel,
+                  label: custom.defaultModel,
+                  provider: custom.providerId,
+                  brand: custom.name,
+                  modality: 'chat',
+                  supportsPromptCaching: false,
+                },
+              ],
+            });
+          }
+        } else {
+          const loaded = await loadVaultKeys(targetProvider);
+          personalVaultKey = loaded.personal;
+          workspaceVaultKey = loaded.workspace;
+
+          // If user didn't force a provider and preferred one has no key, try any active server key
+          if (
+            !parsed.data.provider &&
+            !localPassThroughKey &&
+            !personalVaultKey &&
+            !workspaceVaultKey
+          ) {
+            const anyActive = storedKeys.find(
+              (k) =>
+                k.storageMode === 'server_vault' &&
+                k.status === 'active' &&
+                k.envelope !== null &&
+                router.hasAdapter(k.provider),
+            );
+            if (anyActive) {
+              targetProvider = anyActive.provider;
+              const fallbackLoaded = await loadVaultKeys(targetProvider);
+              personalVaultKey = fallbackLoaded.personal;
+              workspaceVaultKey = fallbackLoaded.workspace;
+            }
+          }
+        }
+
+        const effective = resolveEffectiveApiKey({
+          provider: targetProvider,
+          localPassThroughKey,
+          personalVaultKey,
+          workspaceVaultKey,
+        });
+
+        const canRun =
+          Boolean(effective) ||
+          (customAdapter ? !customAdapter.requiresApiKey : false);
+
+        if (canRun) {
           try {
-            const apiKey = await cipher.decryptSecret(matchKey.envelope);
             const workspace = await store.getWorkspace(workspaceId);
             const modelId =
-              router.getAdapter(preferredProvider).defaultModels[0]?.id ??
+              parsed.data.modelId?.trim() ||
+              customAdapter?.defaultModels[0]?.id ||
+              router.getAdapter(targetProvider).defaultModels[0]?.id ||
               'gpt-4o-mini';
             let refined = '';
             for await (const chunk of router.routeStream({
               request: {
-                provider: preferredProvider,
+                provider: targetProvider,
                 modelId,
                 messages: [
                   {
@@ -188,8 +314,14 @@ export async function registerPromptRoutes(
                 ],
                 contextVersionId: activeContext.contextVersionId,
               },
-              allowedProviders: workspace?.allowedProviders ?? [preferredProvider],
-              keys: { provider: preferredProvider, personalVaultKey: apiKey },
+              allowedProviders: workspace?.allowedProviders ?? [targetProvider],
+              keys: {
+                provider: targetProvider,
+                localPassThroughKey,
+                personalVaultKey,
+                workspaceVaultKey,
+              },
+              customAdapter,
             })) {
               if (chunk.type === 'delta') refined += chunk.text;
             }
@@ -197,8 +329,11 @@ export async function registerPromptRoutes(
               generatedPrompt = refined.trim();
               engine = 'ai_gateway';
             }
-          } catch {
-            // Fall back safely to deterministic template when provider call fails
+          } catch (err) {
+            console.warn(
+              `[prompts] AI enhancement falló (${targetProvider}); usando plantilla determinista:`,
+              err instanceof Error ? err.message : 'unknown error',
+            );
             engine = 'deterministic_template';
           }
         }

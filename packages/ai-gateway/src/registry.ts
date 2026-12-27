@@ -105,14 +105,6 @@ export const BUILTIN_PROVIDER_DEFINITIONS: readonly ProviderAdapterDefinition[] 
     priority: 15,
     defaultModels: [
       {
-        id: 'deepseek-ai/deepseek-r1',
-        label: 'DeepSeek · R1',
-        provider: 'nvidia',
-        brand: 'DeepSeek',
-        modality: 'chat',
-        supportsPromptCaching: false,
-      },
-      {
         id: 'meta/llama-3.3-70b-instruct',
         label: 'Meta · Llama 3.3 70B Instruct',
         provider: 'nvidia',
@@ -121,8 +113,16 @@ export const BUILTIN_PROVIDER_DEFINITIONS: readonly ProviderAdapterDefinition[] 
         supportsPromptCaching: false,
       },
       {
-        id: 'nvidia/llama-3.1-nemotron-70b-instruct',
-        label: 'NVIDIA · Nemotron 70B Instruct',
+        id: 'deepseek-ai/deepseek-r1',
+        label: 'DeepSeek · R1',
+        provider: 'nvidia',
+        brand: 'DeepSeek',
+        modality: 'chat',
+        supportsPromptCaching: false,
+      },
+      {
+        id: 'nvidia/llama-3.3-nemotron-super-49b-v1',
+        label: 'NVIDIA · Llama 3.3 Nemotron Super 49B',
         provider: 'nvidia',
         brand: 'NVIDIA',
         modality: 'chat',

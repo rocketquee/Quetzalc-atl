@@ -140,6 +140,8 @@ export const GeneratePromptRequestSchema = z.object({
   targetAi: PromptTargetAiSchema,
   attachments: z.array(PromptAttachmentSchema).max(12).default([]),
   useAiEnhancement: z.boolean().default(false),
+  provider: AIProviderSchema.optional(),
+  modelId: z.string().min(1).max(160).optional(),
 });
 export type GeneratePromptRequest = z.infer<typeof GeneratePromptRequestSchema>;
 

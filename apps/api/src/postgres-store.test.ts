@@ -932,12 +932,12 @@ describe('PostgresDataStore NVIDIA NIM BYOK persistence & 42P01 resilience', () 
     expect(filteredJson.totalCount).toBe(6);
     expect(filteredJson.filteredOutCount).toBe(2);
     expect(filteredJson.recommendedModelId).toBe(
-      'nvidia/llama-3.1-nemotron-ultra-253b-v1',
+      'meta/llama-3.3-70b-instruct',
     );
     expect(filteredJson.models.map((m: { id: string }) => m.id)).toEqual([
-      'nvidia/llama-3.1-nemotron-ultra-253b-v1',
-      'deepseek-ai/deepseek-r1',
       'meta/llama-3.3-70b-instruct',
+      'deepseek-ai/deepseek-r1',
+      'nvidia/llama-3.1-nemotron-ultra-253b-v1',
       'meta/llama-3.1-8b-instruct',
     ]);
 
