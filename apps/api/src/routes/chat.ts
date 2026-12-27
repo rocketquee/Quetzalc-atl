@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   ChatStreamRequestSchema,
   CreateChatThreadRequestSchema,
+  isCustomProviderId,
   SendChatMessageRequestSchema,
   UpdateChatThreadRequestSchema,
   type AIProvider,
@@ -10,9 +11,11 @@ import {
   type SendChatMessageResponse,
 } from '@quetzalcoatl/contracts';
 import {
+  createAdapterFromDefinition,
   estimateModelCost,
   ProviderHttpError,
   resolveEffectiveApiKey,
+  type AIProviderAdapter,
   type MultiAIRouter,
 } from '@quetzalcoatl/ai-gateway';
 import { detectLeakedSecrets, type EnvelopeCipher } from '@quetzalcoatl/crypto';
@@ -49,13 +52,20 @@ export async function registerChatRoutes(
     return memberships[0]?.workspaceId ?? null;
   }
 
-  async function resolveKeysForProvider(
+  async function resolveKeysAndAdapter(
     workspaceId: string,
     userId: string,
     role: 'owner' | 'admin' | 'member',
     provider: AIProvider,
     localHeader: unknown,
-  ) {
+  ): Promise<{
+    localPassThroughKey?: string;
+    personalVaultKey?: string;
+    workspaceVaultKey?: string;
+    customAdapter?: AIProviderAdapter;
+    requiresApiKey: boolean;
+    deletedCustom?: boolean;
+  }> {
     const localPassThroughKey =
       typeof localHeader === 'string' && localHeader.trim().length > 0
         ? localHeader.trim()
@@ -79,14 +89,69 @@ export async function registerChatRoutes(
         k.envelope !== null,
     );
 
-    const personalVaultKey = personalRecord?.envelope
+    let personalVaultKey = personalRecord?.envelope
       ? await cipher.decryptSecret(personalRecord.envelope)
       : undefined;
-    const workspaceVaultKey = workspaceRecord?.envelope
+    let workspaceVaultKey = workspaceRecord?.envelope
       ? await cipher.decryptSecret(workspaceRecord.envelope)
       : undefined;
 
-    return { localPassThroughKey, personalVaultKey, workspaceVaultKey };
+    if (isCustomProviderId(provider)) {
+      const custom = await store.getCustomProvider(workspaceId, provider);
+      if (!custom) {
+        return {
+          localPassThroughKey,
+          personalVaultKey,
+          workspaceVaultKey,
+          requiresApiKey: true,
+          deletedCustom: true,
+        };
+      }
+      if (!personalVaultKey && custom.scope === 'personal' && custom.envelope) {
+        personalVaultKey = await cipher.decryptSecret(custom.envelope);
+      }
+      if (!workspaceVaultKey && custom.scope === 'workspace' && custom.envelope) {
+        workspaceVaultKey = await cipher.decryptSecret(custom.envelope);
+      }
+      const customAdapter = createAdapterFromDefinition({
+        id: custom.providerId,
+        displayName: custom.name,
+        protocol: custom.protocol,
+        baseUrl: custom.baseUrl,
+        requiresApiKey: custom.requiresApiKey,
+        capabilities: custom.capabilities,
+        priority: custom.priority,
+        extraHeaders: custom.extraHeaders,
+        defaultModels: [
+          {
+            id: custom.defaultModel,
+            label: custom.defaultModel,
+            provider: custom.providerId,
+            brand: custom.name,
+            modality: 'chat',
+            supportsPromptCaching: false,
+          },
+        ],
+      });
+      return {
+        localPassThroughKey,
+        personalVaultKey,
+        workspaceVaultKey,
+        customAdapter,
+        requiresApiKey: custom.requiresApiKey,
+      };
+    }
+
+    const builtinAdapter = router.hasAdapter(provider)
+      ? router.getAdapter(provider)
+      : undefined;
+
+    return {
+      localPassThroughKey,
+      personalVaultKey,
+      workspaceVaultKey,
+      requiresApiKey: builtinAdapter?.requiresApiKey ?? true,
+    };
   }
 
   app.get(
@@ -156,13 +221,20 @@ export async function registerChatRoutes(
         });
       }
 
-      const keysInput = await resolveKeysForProvider(
+      const resolvedInfo = await resolveKeysAndAdapter(
         workspaceId,
         auth.userId,
         role,
         parsed.data.provider,
         request.headers['x-local-provider-key'],
       );
+      if (resolvedInfo.deletedCustom) {
+        return reply.code(422).send({
+          error:
+            'Este proveedor personalizado fue eliminado. Selecciona otro proveedor para continuar.',
+          code: 'CUSTOM_PROVIDER_DELETED',
+        });
+      }
 
       const activeContext = await store.getActiveContext(workspaceId);
       const conversation = await store.upsertConversation({
@@ -198,8 +270,11 @@ export async function registerChatRoutes(
           allowedProviders: workspace.allowedProviders,
           keys: {
             provider: parsed.data.provider,
-            ...keysInput,
+            localPassThroughKey: resolvedInfo.localPassThroughKey,
+            personalVaultKey: resolvedInfo.personalVaultKey,
+            workspaceVaultKey: resolvedInfo.workspaceVaultKey,
           },
+          customAdapter: resolvedInfo.customAdapter,
           contextMarkdown: parsed.data.includeContext
             ? activeContext.rawContent
             : undefined,
@@ -517,18 +592,28 @@ export async function registerChatRoutes(
     const provider = parsed.data.provider ?? thread.provider;
     const model = parsed.data.model ?? thread.model;
 
-    const keysInput = await resolveKeysForProvider(
+    const resolvedInfo = await resolveKeysAndAdapter(
       thread.workspaceId,
       auth.userId,
       role,
       provider,
       request.headers['x-local-provider-key'],
     );
+    if (resolvedInfo.deletedCustom) {
+      return reply.code(422).send({
+        error:
+          'Este chat usaba un proveedor personalizado eliminado. Selecciona otro proveedor para continuar.',
+        code: 'CUSTOM_PROVIDER_DELETED',
+        provider,
+      });
+    }
     const resolvedKey = resolveEffectiveApiKey({
       provider,
-      ...keysInput,
+      localPassThroughKey: resolvedInfo.localPassThroughKey,
+      personalVaultKey: resolvedInfo.personalVaultKey,
+      workspaceVaultKey: resolvedInfo.workspaceVaultKey,
     });
-    if (!resolvedKey) {
+    if (!resolvedKey && resolvedInfo.requiresApiKey) {
       return reply.code(422).send({
         error: `Falta configurar una API key activa para ${provider}. Configúrala en Providers & Keys antes de enviar mensajes.`,
         code: 'MISSING_BYOK_KEY',
@@ -600,8 +685,11 @@ export async function registerChatRoutes(
         allowedProviders: workspace.allowedProviders,
         keys: {
           provider,
-          ...keysInput,
+          localPassThroughKey: resolvedInfo.localPassThroughKey,
+          personalVaultKey: resolvedInfo.personalVaultKey,
+          workspaceVaultKey: resolvedInfo.workspaceVaultKey,
         },
+        customAdapter: resolvedInfo.customAdapter,
         contextMarkdown: mergedContextMarkdown,
         fetchImpl: aiFetch,
       })) {
@@ -615,11 +703,21 @@ export async function registerChatRoutes(
       }
     } catch (err) {
       if (err instanceof ProviderHttpError) {
-        return reply.code(err.statusCode === 429 ? 429 : 502).send({
-          error: err.message,
-          code: 'PROVIDER_ERROR',
-          provider,
-        });
+        return reply
+          .code(
+            err.statusCode === 429
+              ? 429
+              : err.statusCode === 402
+                ? 402
+                : 502,
+          )
+          .send({
+            error: err.message,
+            code: 'PROVIDER_ERROR',
+            errorCode: err.errorCode,
+            statusCode: err.statusCode,
+            provider,
+          });
       }
       const message =
         err instanceof Error

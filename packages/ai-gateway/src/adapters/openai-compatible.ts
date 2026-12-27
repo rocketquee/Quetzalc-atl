@@ -1,24 +1,34 @@
-import type { AIProvider, KeyValidationResult } from '@quetzalcoatl/contracts';
+import type { KeyValidationResult } from '@quetzalcoatl/contracts';
+import {
+  classifyNetworkError,
+  classifyProviderHttpStatus,
+  fetchWithTimeout,
+  PROVIDER_TIMEOUTS_MS,
+  ThinkTagStreamFilter,
+  usesMaxCompletionTokens,
+} from '../http-utils.js';
 import { estimateModelCost } from '../pricing.js';
 import { parseSseDataLines } from '../sse.js';
 import {
-  describeProviderHttpStatus,
   ProviderHttpError,
   type AIProviderAdapter,
+  type ListModelsOptions,
   type ModelDescriptor,
   type NormalizedChatRequest,
   type NormalizedImageRequest,
   type NormalizedImageResult,
+  type ProviderAdapterDefinition,
   type StreamChunk,
+  type ValidateKeyOptions,
 } from '../types.js';
+import { normalizeBaseUrl, sanitizeCustomHeaders } from '../url-security.js';
 
-interface OpenAICompatibleConfig {
-  id: Extract<AIProvider, 'openai' | 'groq' | 'openrouter'>;
+export interface OpenAICompatibleAdapterInput
+  extends Partial<Omit<ProviderAdapterDefinition, 'id' | 'displayName' | 'baseUrl' | 'defaultModels'>> {
+  id: ProviderAdapterDefinition['id'];
   displayName: string;
   baseUrl: string;
   defaultModels: ModelDescriptor[];
-  imageModels?: ModelDescriptor[];
-  extraHeaders?: Record<string, string>;
   generateImage?: (
     request: NormalizedImageRequest,
     apiKey: string,
@@ -34,7 +44,10 @@ function inferBrand(modelId: string, fallback: string): string {
     if (raw === 'openai') return 'OpenAI';
     if (raw === 'anthropic') return 'Anthropic';
     if (raw === 'google') return 'Google';
-    if (raw === 'deepseek') return 'DeepSeek';
+    if (raw === 'deepseek' || raw === 'deepseek-ai') return 'DeepSeek';
+    if (raw === 'meta') return 'Meta';
+    if (raw === 'nvidia') return 'NVIDIA';
+    if (raw === 'mistralai' || raw === 'mistral') return 'Mistral';
     if (raw === 'moonshotai' || raw === 'moonshot') return 'Moonshot';
     if (raw === 'black-forest-labs') return 'FLUX';
     return raw.charAt(0).toUpperCase() + raw.slice(1);
@@ -43,64 +56,200 @@ function inferBrand(modelId: string, fallback: string): string {
 }
 
 export function createOpenAICompatibleAdapter(
-  cfg: OpenAICompatibleConfig,
+  cfg: OpenAICompatibleAdapterInput,
 ): AIProviderAdapter {
-  const buildHeaders = (apiKey: string) => ({
-    Authorization: `Bearer ${apiKey}`,
-    'Content-Type': 'application/json',
-    ...cfg.extraHeaders,
-  });
+  const baseUrl = normalizeBaseUrl(cfg.baseUrl);
+  const safeExtraHeaders = sanitizeCustomHeaders(cfg.extraHeaders);
+  const requiresApiKey = cfg.requiresApiKey ?? true;
+  const capabilities = cfg.capabilities ?? {
+    supportsStreaming: true,
+    supportsVision: false,
+    supportsTools: true,
+    supportsReasoning: false,
+  };
+  const priority = cfg.priority ?? 100;
+
+  const buildHeaders = (apiKey: string): Record<string, string> => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...safeExtraHeaders,
+    };
+    const trimmed = apiKey.trim();
+    if (trimmed.length > 0) {
+      headers.Authorization = `Bearer ${trimmed}`;
+    }
+    return headers;
+  };
 
   return {
     id: cfg.id,
     displayName: cfg.displayName,
+    protocol: 'openai-compatible',
+    baseUrl,
+    requiresApiKey,
+    capabilities,
+    priority,
     defaultModels: cfg.defaultModels,
     imageModels: cfg.imageModels,
 
     async validateKey(
       apiKey: string,
       fetchImpl: typeof fetch = fetch,
+      options?: ValidateKeyOptions,
     ): Promise<KeyValidationResult> {
       const checkedAt = new Date().toISOString();
       const startedAt = Date.now();
+      const testModelId = options?.modelId?.trim() || cfg.defaultModels[0]?.id;
+      let availableModelsCount: number | undefined;
+
+      // Level 1: Auth / Network via GET /models
       try {
-        const res = await fetchImpl(`${cfg.baseUrl}/models`, {
-          method: 'GET',
-          headers: buildHeaders(apiKey),
-        });
-        const latencyMs = Math.max(0, Date.now() - startedAt);
+        const res = await fetchWithTimeout(
+          `${baseUrl}/models`,
+          {
+            method: 'GET',
+            headers: buildHeaders(apiKey),
+          },
+          PROVIDER_TIMEOUTS_MS.test,
+          fetchImpl,
+          options?.signal,
+        );
+
         if (!res.ok) {
-          const info = describeProviderHttpStatus(res.status, cfg.displayName);
-          return {
-            valid: false,
-            provider: cfg.id,
-            checkedAt,
-            statusCode: res.status,
-            statusLabel: info.statusLabel,
-            reason: info.reason,
-            latencyMs,
-          };
+          // Some OpenAI-compatible APIs (e.g. Perplexity) do not expose GET /models.
+          if (res.status !== 404 && res.status !== 405) {
+            const info = classifyProviderHttpStatus(res.status, cfg.displayName);
+            return {
+              valid: false,
+              provider: cfg.id,
+              checkedAt,
+              statusCode: info.statusCode,
+              statusLabel: info.statusLabel,
+              errorCode: info.code,
+              reason: info.reason,
+              latencyMs: Math.max(0, Date.now() - startedAt),
+              testedModelId: testModelId,
+              levels: { authNetwork: 'failed', inference: 'skipped' },
+            };
+          }
+        } else {
+          try {
+            const json = (await res.json()) as { data?: unknown[] };
+            availableModelsCount = Array.isArray(json.data)
+              ? json.data.length
+              : cfg.defaultModels.length;
+          } catch {
+            availableModelsCount = cfg.defaultModels.length;
+          }
         }
-        const json = (await res.json()) as { data?: unknown[] };
-        return {
-          valid: true,
-          provider: cfg.id,
-          checkedAt,
-          statusCode: res.status,
-          statusLabel: 'OK',
-          latencyMs,
-          availableModelsCount: Array.isArray(json.data)
-            ? json.data.length
-            : cfg.defaultModels.length,
-        };
       } catch (err) {
+        const info = classifyNetworkError(
+          err,
+          cfg.displayName,
+          PROVIDER_TIMEOUTS_MS.test,
+        );
         return {
           valid: false,
           provider: cfg.id,
           checkedAt,
-          statusLabel: 'Error de red',
+          statusLabel: info.statusLabel,
+          errorCode: info.code,
+          reason: info.reason,
           latencyMs: Math.max(0, Date.now() - startedAt),
-          reason: err instanceof Error ? err.message : 'Error de red',
+          testedModelId: testModelId,
+          levels: { authNetwork: 'failed', inference: 'skipped' },
+        };
+      }
+
+      if (options?.skipInferenceCheck || !testModelId) {
+        return {
+          valid: true,
+          provider: cfg.id,
+          checkedAt,
+          statusCode: 200,
+          statusLabel: 'OK',
+          errorCode: 'OK',
+          latencyMs: Math.max(0, Date.now() - startedAt),
+          availableModelsCount,
+          testedModelId: testModelId,
+          levels: { authNetwork: 'ok', inference: 'skipped' },
+        };
+      }
+
+      // Level 2: Minimal inference check via POST /chat/completions
+      try {
+        const tokenField = usesMaxCompletionTokens(testModelId)
+          ? { max_completion_tokens: 5 }
+          : { max_tokens: 5 };
+
+        const inferRes = await fetchWithTimeout(
+          `${baseUrl}/chat/completions`,
+          {
+            method: 'POST',
+            headers: buildHeaders(apiKey),
+            body: JSON.stringify({
+              model: testModelId,
+              messages: [{ role: 'user', content: 'Responde solo: OK' }],
+              stream: false,
+              ...tokenField,
+            }),
+          },
+          PROVIDER_TIMEOUTS_MS.test,
+          fetchImpl,
+          options?.signal,
+        );
+
+        const latencyMs = Math.max(0, Date.now() - startedAt);
+        if (!inferRes.ok) {
+          const info = classifyProviderHttpStatus(
+            inferRes.status,
+            cfg.displayName,
+          );
+          return {
+            valid: false,
+            provider: cfg.id,
+            checkedAt,
+            statusCode: info.statusCode,
+            statusLabel: info.statusLabel,
+            errorCode: info.code,
+            reason: `${info.reason} (modelo: ${testModelId})`,
+            latencyMs,
+            availableModelsCount,
+            testedModelId: testModelId,
+            levels: { authNetwork: 'ok', inference: 'failed' },
+          };
+        }
+
+        return {
+          valid: true,
+          provider: cfg.id,
+          checkedAt,
+          statusCode: inferRes.status,
+          statusLabel: 'OK',
+          errorCode: 'OK',
+          latencyMs,
+          availableModelsCount,
+          testedModelId: testModelId,
+          levels: { authNetwork: 'ok', inference: 'ok' },
+          reason: `Auth/red e inferencia verificadas (${testModelId}).`,
+        };
+      } catch (err) {
+        const info = classifyNetworkError(
+          err,
+          cfg.displayName,
+          PROVIDER_TIMEOUTS_MS.test,
+        );
+        return {
+          valid: false,
+          provider: cfg.id,
+          checkedAt,
+          statusLabel: info.statusLabel,
+          errorCode: info.code,
+          reason: info.reason,
+          latencyMs: Math.max(0, Date.now() - startedAt),
+          availableModelsCount,
+          testedModelId: testModelId,
+          levels: { authNetwork: 'ok', inference: 'failed' },
         };
       }
     },
@@ -108,67 +257,131 @@ export function createOpenAICompatibleAdapter(
     async listModels(
       apiKey: string,
       fetchImpl: typeof fetch = fetch,
+      options?: ListModelsOptions,
     ): Promise<ModelDescriptor[]> {
-      const res = await fetchImpl(`${cfg.baseUrl}/models`, {
-        method: 'GET',
-        headers: buildHeaders(apiKey),
-      });
-      if (!res.ok) return cfg.defaultModels;
-      const json = (await res.json()) as { data?: Array<{ id?: string; name?: string }> };
+      const res = await fetchWithTimeout(
+        `${baseUrl}/models`,
+        {
+          method: 'GET',
+          headers: buildHeaders(apiKey),
+        },
+        PROVIDER_TIMEOUTS_MS.models,
+        fetchImpl,
+        options?.signal,
+      );
+      if (!res.ok) {
+        if (options?.strict) {
+          throw new ProviderHttpError(cfg.id, res.status, cfg.displayName);
+        }
+        return cfg.defaultModels;
+      }
+      const json = (await res.json()) as {
+        data?: Array<{ id?: string; name?: string }>;
+      };
       if (!Array.isArray(json.data) || json.data.length === 0) {
         return cfg.defaultModels;
       }
-      return json.data
-        .filter((m): m is { id: string; name?: string } => typeof m.id === 'string')
-        .slice(0, 40)
-        .map((m) => ({
+      const seen = new Set<string>();
+      const out: ModelDescriptor[] = [];
+      for (const m of json.data) {
+        if (typeof m.id !== 'string' || !m.id.trim() || seen.has(m.id)) {
+          continue;
+        }
+        seen.add(m.id);
+        out.push({
           id: m.id,
-          label: m.name ?? m.id,
+          label: m.name && m.name.trim().length > 0 ? m.name : m.id,
           provider: cfg.id,
           brand: inferBrand(m.id, cfg.displayName),
           modality: 'chat',
           supportsPromptCaching: cfg.id === 'openai',
-        }));
+        });
+        if (out.length >= 120) break;
+      }
+      return out.length > 0 ? out : cfg.defaultModels;
     },
 
     async *streamCompletion(
       request: NormalizedChatRequest,
       apiKey: string,
       fetchImpl: typeof fetch = fetch,
+      signal?: AbortSignal,
     ): AsyncIterable<StreamChunk> {
       const msgs = request.systemPrompt
         ? [{ role: 'system', content: request.systemPrompt }, ...request.messages]
         : request.messages;
 
-      const res = await fetchImpl(`${cfg.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: buildHeaders(apiKey),
-        body: JSON.stringify({
-          model: request.modelId,
-          messages: msgs,
-          stream: true,
-          temperature: request.temperature,
-          max_tokens: request.maxTokens,
-        }),
-      });
+      const payload: Record<string, unknown> = {
+        model: request.modelId,
+        messages: msgs,
+        stream: true,
+      };
+      if (
+        request.temperature !== undefined &&
+        !usesMaxCompletionTokens(request.modelId)
+      ) {
+        payload.temperature = request.temperature;
+      }
+      if (request.maxTokens !== undefined) {
+        if (usesMaxCompletionTokens(request.modelId)) {
+          payload.max_completion_tokens = request.maxTokens;
+        } else {
+          payload.max_tokens = request.maxTokens;
+        }
+      }
+
+      const res = await fetchWithTimeout(
+        `${baseUrl}/chat/completions`,
+        {
+          method: 'POST',
+          headers: buildHeaders(apiKey),
+          body: JSON.stringify(payload),
+        },
+        PROVIDER_TIMEOUTS_MS.inference,
+        fetchImpl,
+        signal,
+      );
 
       if (!res.ok || !res.body) {
         throw new ProviderHttpError(cfg.id, res.status, cfg.displayName);
       }
 
+      const thinkFilter = new ThinkTagStreamFilter();
+
       for await (const data of parseSseDataLines(res.body)) {
         if (data === '[DONE]') {
+          const rest = thinkFilter.flush();
+          if (rest.reasoning) yield { type: 'reasoning', text: rest.reasoning };
+          if (rest.content) yield { type: 'delta', text: rest.content };
           yield { type: 'done' };
           return;
         }
         try {
           const parsed = JSON.parse(data) as {
-            choices?: Array<{ delta?: { content?: string } }>;
+            choices?: Array<{
+              delta?: {
+                content?: string | null;
+                reasoning_content?: string | null;
+                reasoning?: string | null;
+              };
+            }>;
             usage?: { prompt_tokens?: number; completion_tokens?: number };
           };
-          const delta = parsed.choices?.[0]?.delta?.content;
+          const deltaObj = parsed.choices?.[0]?.delta;
+          const reasoningChunk =
+            deltaObj?.reasoning_content ?? deltaObj?.reasoning;
+          if (typeof reasoningChunk === 'string' && reasoningChunk.length > 0) {
+            yield { type: 'reasoning', text: reasoningChunk };
+          }
+          const delta = deltaObj?.content;
           if (typeof delta === 'string' && delta.length > 0) {
-            yield { type: 'delta', text: delta };
+            const split = thinkFilter.push(delta);
+            if (split.reasoning.length > 0) {
+              yield { type: 'reasoning', text: split.reasoning };
+            }
+            if (split.content.length > 0) {
+              yield { type: 'delta', text: split.content };
+            }
           }
           if (parsed.usage) {
             const usage = {
@@ -185,6 +398,9 @@ export function createOpenAICompatibleAdapter(
           // Ignore malformed keepalive SSE fragments
         }
       }
+      const rest = thinkFilter.flush();
+      if (rest.reasoning) yield { type: 'reasoning', text: rest.reasoning };
+      if (rest.content) yield { type: 'delta', text: rest.content };
       yield { type: 'done' };
     },
 
@@ -196,244 +412,3 @@ export function createOpenAICompatibleAdapter(
     estimateCost: estimateModelCost,
   };
 }
-
-export const openaiAdapter = createOpenAICompatibleAdapter({
-  id: 'openai',
-  displayName: 'OpenAI (ChatGPT)',
-  baseUrl: 'https://api.openai.com/v1',
-  defaultModels: [
-    {
-      id: 'gpt-4o-mini',
-      label: 'GPT-4o mini',
-      provider: 'openai',
-      brand: 'OpenAI',
-      modality: 'chat',
-      supportsPromptCaching: true,
-    },
-    {
-      id: 'gpt-4o',
-      label: 'GPT-4o',
-      provider: 'openai',
-      brand: 'OpenAI',
-      modality: 'multimodal',
-      supportsPromptCaching: true,
-    },
-  ],
-  imageModels: [
-    {
-      id: 'gpt-image-1',
-      label: 'GPT Image 1',
-      provider: 'openai',
-      brand: 'OpenAI',
-      modality: 'image',
-      supportsPromptCaching: false,
-    },
-    {
-      id: 'dall-e-3',
-      label: 'DALL·E 3',
-      provider: 'openai',
-      brand: 'OpenAI',
-      modality: 'image',
-      supportsPromptCaching: false,
-    },
-  ],
-  async generateImage(request, _apiKey, fetchImpl, headers) {
-    const res = await fetchImpl('https://api.openai.com/v1/images/generations', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: request.modelId,
-        prompt: request.prompt,
-        n: 1,
-        size: request.size,
-      }),
-    });
-    if (!res.ok) {
-      throw new ProviderHttpError('openai', res.status, 'OpenAI (ChatGPT)');
-    }
-    const json = (await res.json()) as {
-      data?: Array<{
-        url?: string;
-        b64_json?: string;
-        revised_prompt?: string;
-      }>;
-    };
-    const first = json.data?.[0];
-    if (!first?.url && !first?.b64_json) {
-      throw new Error('OpenAI no devolvió datos de imagen.');
-    }
-    return {
-      provider: 'openai',
-      modelId: request.modelId,
-      prompt: request.prompt,
-      revisedPrompt: first.revised_prompt ?? null,
-      imageUrl: first.url ?? null,
-      dataUrl: first.b64_json ? `data:image/png;base64,${first.b64_json}` : null,
-      mimeType: 'image/png',
-      estimatedCostUsd: request.modelId === 'dall-e-3' ? 0.04 : 0.03,
-    };
-  },
-});
-
-export const groqAdapter = createOpenAICompatibleAdapter({
-  id: 'groq',
-  displayName: 'Groq',
-  baseUrl: 'https://api.groq.com/openai/v1',
-  defaultModels: [
-    {
-      id: 'llama-3.3-70b-versatile',
-      label: 'Llama 3.3 70B Versatile',
-      provider: 'groq',
-      brand: 'Meta',
-      modality: 'chat',
-      supportsPromptCaching: false,
-    },
-  ],
-});
-
-const OPENROUTER_HEADERS = {
-  'HTTP-Referer': 'https://github.com/rocketquee/Quetzalc-atl',
-  'X-Title': 'Quetzalcoatl AI Control Plane',
-};
-
-export const openrouterAdapter = createOpenAICompatibleAdapter({
-  id: 'openrouter',
-  displayName: 'OpenRouter',
-  baseUrl: 'https://openrouter.ai/api/v1',
-  extraHeaders: OPENROUTER_HEADERS,
-  defaultModels: [
-    {
-      id: 'openai/gpt-4o',
-      label: 'OpenAI · GPT-4o',
-      provider: 'openrouter',
-      brand: 'OpenAI',
-      modality: 'multimodal',
-      supportsPromptCaching: false,
-    },
-    {
-      id: 'openai/gpt-4o-mini',
-      label: 'OpenAI · GPT-4o mini',
-      provider: 'openrouter',
-      brand: 'OpenAI',
-      modality: 'chat',
-      supportsPromptCaching: false,
-    },
-    {
-      id: 'anthropic/claude-sonnet-4',
-      label: 'Anthropic · Claude Sonnet 4',
-      provider: 'openrouter',
-      brand: 'Anthropic',
-      modality: 'chat',
-      supportsPromptCaching: false,
-    },
-    {
-      id: 'google/gemini-2.5-pro',
-      label: 'Google · Gemini 2.5 Pro',
-      provider: 'openrouter',
-      brand: 'Google',
-      modality: 'multimodal',
-      supportsPromptCaching: false,
-    },
-    {
-      id: 'google/gemini-2.5-flash',
-      label: 'Google · Gemini 2.5 Flash',
-      provider: 'openrouter',
-      brand: 'Google',
-      modality: 'multimodal',
-      supportsPromptCaching: false,
-    },
-    {
-      id: 'deepseek/deepseek-r1',
-      label: 'DeepSeek · R1',
-      provider: 'openrouter',
-      brand: 'DeepSeek',
-      modality: 'chat',
-      supportsPromptCaching: false,
-    },
-    {
-      id: 'moonshotai/kimi-k2',
-      label: 'Moonshot · Kimi K2',
-      provider: 'openrouter',
-      brand: 'Moonshot',
-      modality: 'chat',
-      supportsPromptCaching: false,
-    },
-  ],
-  imageModels: [
-    {
-      id: 'google/gemini-2.5-flash-image-preview',
-      label: 'Google · Gemini 2.5 Flash Image',
-      provider: 'openrouter',
-      brand: 'Google',
-      modality: 'image',
-      supportsPromptCaching: false,
-    },
-    {
-      id: 'openai/gpt-image-1',
-      label: 'OpenAI · GPT Image 1',
-      provider: 'openrouter',
-      brand: 'OpenAI',
-      modality: 'image',
-      supportsPromptCaching: false,
-    },
-    {
-      id: 'black-forest-labs/flux-1.1-pro',
-      label: 'FLUX · 1.1 Pro',
-      provider: 'openrouter',
-      brand: 'FLUX',
-      modality: 'image',
-      supportsPromptCaching: false,
-    },
-  ],
-  async generateImage(request, _apiKey, fetchImpl, headers) {
-    const res = await fetchImpl('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: request.modelId,
-        modalities: ['image', 'text'],
-        messages: [{ role: 'user', content: request.prompt }],
-      }),
-    });
-    if (!res.ok) {
-      throw new ProviderHttpError('openrouter', res.status, 'OpenRouter');
-    }
-    const json = (await res.json()) as {
-      choices?: Array<{
-        message?: {
-          content?: string | null;
-          images?: Array<{ image_url?: { url?: string } }>;
-        };
-      }>;
-      data?: Array<{ url?: string; b64_json?: string; revised_prompt?: string }>;
-    };
-    const msg = json.choices?.[0]?.message;
-    const rawImg =
-      msg?.images?.[0]?.image_url?.url ??
-      json.data?.[0]?.url ??
-      (json.data?.[0]?.b64_json
-        ? `data:image/png;base64,${json.data[0].b64_json}`
-        : null);
-
-    if (!rawImg) {
-      throw new Error('OpenRouter no devolvió una imagen en la respuesta.');
-    }
-
-    const isDataUrl = rawImg.startsWith('data:');
-    return {
-      provider: 'openrouter',
-      modelId: request.modelId,
-      prompt: request.prompt,
-      revisedPrompt:
-        typeof msg?.content === 'string' && msg.content.trim().length > 0
-          ? msg.content.trim()
-          : (json.data?.[0]?.revised_prompt ?? null),
-      imageUrl: isDataUrl ? null : rawImg,
-      dataUrl: isDataUrl ? rawImg : null,
-      mimeType: isDataUrl
-        ? (rawImg.slice(5, rawImg.indexOf(';')) || 'image/png')
-        : 'image/png',
-      estimatedCostUsd: 0.035,
-    };
-  },
-});

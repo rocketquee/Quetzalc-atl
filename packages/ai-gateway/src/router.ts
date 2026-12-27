@@ -1,17 +1,19 @@
-import type { AIProvider } from '@quetzalcoatl/contracts';
-import { anthropicAdapter } from './adapters/anthropic.js';
-import { geminiAdapter } from './adapters/gemini.js';
+import type {
+  AIProtocol,
+  AIProvider,
+  ProviderCapabilities,
+} from '@quetzalcoatl/contracts';
 import {
-  groqAdapter,
-  openaiAdapter,
-  openrouterAdapter,
-} from './adapters/openai-compatible.js';
+  createAdapterFromDefinition,
+  createBuiltinAdapters,
+} from './registry.js';
 import type {
   AIProviderAdapter,
   ModelDescriptor,
   NormalizedChatRequest,
   NormalizedImageRequest,
   NormalizedImageResult,
+  ProviderAdapterDefinition,
   StreamChunk,
 } from './types.js';
 
@@ -67,14 +69,13 @@ export class MultiAIRouter {
   private readonly adapters: Map<AIProvider, AIProviderAdapter>;
 
   constructor(customAdapters?: AIProviderAdapter[]) {
-    const defaults: AIProviderAdapter[] = customAdapters ?? [
-      openaiAdapter,
-      geminiAdapter,
-      anthropicAdapter,
-      groqAdapter,
-      openrouterAdapter,
-    ];
+    const defaults: AIProviderAdapter[] =
+      customAdapters ?? createBuiltinAdapters();
     this.adapters = new Map(defaults.map((adapter) => [adapter.id, adapter]));
+  }
+
+  hasAdapter(provider: AIProvider): boolean {
+    return this.adapters.has(provider);
   }
 
   getAdapter(provider: AIProvider): AIProviderAdapter {
@@ -85,20 +86,42 @@ export class MultiAIRouter {
     return adapter;
   }
 
+  resolveAdapter(
+    provider: AIProvider,
+    customDef?: ProviderAdapterDefinition,
+  ): AIProviderAdapter {
+    if (customDef) {
+      return createAdapterFromDefinition(customDef);
+    }
+    return this.getAdapter(provider);
+  }
+
   listSupportedProviders(): Array<{
     id: AIProvider;
     displayName: string;
+    protocol: AIProtocol;
+    baseUrl: string;
+    requiresApiKey: boolean;
+    capabilities: ProviderCapabilities;
+    priority: number;
     defaultModels: ModelDescriptor[];
     imageModels: ModelDescriptor[];
     supportsImages: boolean;
   }> {
-    return [...this.adapters.values()].map((a) => ({
-      id: a.id,
-      displayName: a.displayName,
-      defaultModels: a.defaultModels,
-      imageModels: a.imageModels ?? [],
-      supportsImages: typeof a.generateImage === 'function',
-    }));
+    return [...this.adapters.values()]
+      .sort((a, b) => a.priority - b.priority)
+      .map((a) => ({
+        id: a.id,
+        displayName: a.displayName,
+        protocol: a.protocol,
+        baseUrl: a.baseUrl,
+        requiresApiKey: a.requiresApiKey,
+        capabilities: a.capabilities,
+        priority: a.priority,
+        defaultModels: a.defaultModels,
+        imageModels: a.imageModels ?? [],
+        supportsImages: typeof a.generateImage === 'function',
+      }));
   }
 
   async generateImage(params: {
@@ -139,17 +162,24 @@ export class MultiAIRouter {
     request: NormalizedChatRequest;
     allowedProviders: readonly AIProvider[];
     keys: KeyResolutionInput;
+    customAdapter?: AIProviderAdapter;
     contextMarkdown?: string;
     fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
   }): AsyncIterable<StreamChunk> {
-    if (!params.allowedProviders.includes(params.request.provider)) {
+    const adapter = params.customAdapter ?? this.getAdapter(params.request.provider);
+
+    if (
+      !params.customAdapter &&
+      !params.allowedProviders.includes(params.request.provider)
+    ) {
       throw new Error(
         `El proveedor ${params.request.provider} no está permitido por la política del workspace.`,
       );
     }
 
     const resolved = resolveEffectiveApiKey(params.keys);
-    if (!resolved) {
+    if (!resolved && adapter.requiresApiKey) {
       throw new Error(
         `No hay una API key disponible para ${params.request.provider}. Configúrala en API Keys (BYOK) o en modo solo local OS Keychain.`,
       );
@@ -163,14 +193,14 @@ export class MultiAIRouter {
           )
         : params.request.systemPrompt;
 
-    const adapter = this.getAdapter(params.request.provider);
     yield* adapter.streamCompletion(
       {
         ...params.request,
         systemPrompt,
       },
-      resolved.apiKey,
+      resolved?.apiKey ?? '',
       params.fetchImpl,
+      params.signal,
     );
   }
 }

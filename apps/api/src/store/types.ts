@@ -1,4 +1,5 @@
 import type {
+  AIProtocol,
   AIProvider,
   ApprovalAction,
   ApprovalEventRecord,
@@ -8,6 +9,7 @@ import type {
   AuthUser,
   ByokScope,
   ByokStorageMode,
+  CatalogModel,
   ChangeSetFileEntry,
   ChangeSetRecord,
   ChangeSetStatus,
@@ -19,6 +21,7 @@ import type {
   ContextSourceType,
   ContextSnapshot,
   ConversationSummary,
+  CustomProviderRecord,
   DecisionImpact,
   DecisionRecord,
   DeterministicAuditSummary,
@@ -34,6 +37,7 @@ import type {
   PromptHistoryEntry,
   PromptTargetAi,
   PromptTaskType,
+  ProviderCapabilities,
   ResearchEntry,
   ResearchKind,
   SemanticAuditOutput,
@@ -69,6 +73,42 @@ export interface StoredInvitation extends InvitationSummary {
 
 export interface StoredProviderKey extends MaskedProviderKey {
   envelope: EncryptedEnvelope | null;
+}
+
+export interface StoredCustomProvider extends CustomProviderRecord {
+  envelope: EncryptedEnvelope | null;
+}
+
+export interface CreateCustomProviderStoreInput {
+  workspaceId: string;
+  ownerUserId: string | null;
+  scope: ByokScope;
+  providerId: string;
+  name: string;
+  protocol: AIProtocol;
+  baseUrl: string;
+  defaultModel: string;
+  requiresApiKey: boolean;
+  maskedPreview: string | null;
+  envelope: EncryptedEnvelope | null;
+  extraHeaders: Record<string, string>;
+  capabilities: ProviderCapabilities;
+  priority: number;
+  cachedModels?: CatalogModel[];
+}
+
+export interface UpdateCustomProviderStoreInput {
+  name?: string;
+  protocol?: AIProtocol;
+  baseUrl?: string;
+  defaultModel?: string;
+  requiresApiKey?: boolean;
+  maskedPreview?: string | null;
+  envelope?: EncryptedEnvelope | null;
+  extraHeaders?: Record<string, string>;
+  capabilities?: ProviderCapabilities;
+  priority?: number;
+  cachedModels?: CatalogModel[];
 }
 
 export interface PkcePendingState {
@@ -491,7 +531,7 @@ export interface DataStore {
   }): Promise<void>;
   listUsageByProvider(
     workspaceId: string,
-  ): Promise<Record<AIProvider, UsageByProviderEntry>>;
+  ): Promise<Record<string, UsageByProviderEntry>>;
   getMetricsTimeseries(
     workspaceId: string,
     days: number,
@@ -556,6 +596,24 @@ export interface DataStore {
     userId: string,
     provider: IntegrationProvider,
   ): Promise<boolean>;
+
+  listCustomProviders(
+    workspaceId: string,
+    userId: string,
+    role: WorkspaceRole,
+  ): Promise<StoredCustomProvider[]>;
+  getCustomProvider(
+    workspaceId: string,
+    providerId: string,
+  ): Promise<StoredCustomProvider | null>;
+  createCustomProvider(
+    input: CreateCustomProviderStoreInput,
+  ): Promise<StoredCustomProvider>;
+  updateCustomProvider(
+    id: string,
+    patch: UpdateCustomProviderStoreInput,
+  ): Promise<StoredCustomProvider | null>;
+  deleteCustomProvider(id: string): Promise<boolean>;
 
   close?(): Promise<void>;
 }

@@ -6,6 +6,7 @@ import {
   Lock,
   PlugZap,
   Plus,
+  RefreshCw,
   Search,
   ShieldAlert,
   Star,
@@ -14,9 +15,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import type {
+  AIProtocol,
   AIProvider,
   ByokScope,
   ByokStorageMode,
+  CustomProviderRecord,
   MaskedProviderKey,
   WorkspaceModelsResponse,
   WorkspaceRole,
@@ -26,15 +29,13 @@ import { keychainDelete, keychainGet, keychainSet } from '../lib/keychain.ts';
 import {
   EXTENDED_PROVIDERS_CATALOG,
   probeExternalProvider,
-  type CustomAuthType,
-  type CustomProviderConfig,
   type ExtendedProviderItem,
   type ProviderCategory,
   type ProviderProbeResult,
   type ProviderWorkspacePrefs,
 } from '../lib/providers-catalog.ts';
-import { ProviderMark } from '../components/brand/BrandMarks.tsx';
 import { BrandIcon, resolveBrandId } from '../components/brand/BrandIcon.tsx';
+import { ProviderMark } from '../components/brand/BrandMarks.tsx';
 
 interface Props {
   workspaceId: string;
@@ -44,17 +45,21 @@ interface Props {
   modelCatalog: WorkspaceModelsResponse | null;
   health: HealthResponse | null;
   providerPrefs: ProviderWorkspacePrefs;
-  customProviders: CustomProviderConfig[];
+  customProviders: CustomProviderRecord[];
   onToggleProvider: (id: string) => void;
   onToggleFavorite: (id: string) => void;
   onUpdateDefaultModel: (id: string, model: string) => void;
-  onAddCustomProvider: (config: CustomProviderConfig) => void;
-  onDeleteCustomProvider: (id: string) => void;
+  onAddCustomProvider: (config: CustomProviderRecord) => void;
+  onUpdateCustomProvider: (config: CustomProviderRecord) => void;
+  onDeleteCustomProvider: (providerId: string) => Promise<void>;
   onKeysChange: (keys: MaskedProviderKey[]) => void;
   onModelsRefresh: () => Promise<void>;
 }
 
-const CATEGORY_TABS: Array<{ id: 'all' | ProviderCategory | 'custom'; label: string }> = [
+const CATEGORY_TABS: Array<{
+  id: 'all' | ProviderCategory | 'custom';
+  label: string;
+}> = [
   { id: 'all', label: 'Todos' },
   { id: 'cloud_llm', label: 'LLMs Cloud' },
   { id: 'local_llm', label: 'Modelos Locales' },
@@ -67,6 +72,18 @@ const CATEGORY_BADGE: Record<ProviderCategory, string> = {
   local_llm: 'Local',
   infra: 'Infra',
 };
+
+const PROTOCOL_OPTIONS: Array<{ id: AIProtocol; label: string }> = [
+  { id: 'openai-compatible', label: 'OpenAI-Compatible' },
+  { id: 'google-gemini', label: 'Google Gemini' },
+  { id: 'anthropic', label: 'Anthropic Claude' },
+  { id: 'ollama', label: 'Ollama (local)' },
+];
+
+interface HeaderPair {
+  key: string;
+  value: string;
+}
 
 export function ByokModule({
   workspaceId,
@@ -81,6 +98,7 @@ export function ByokModule({
   onToggleFavorite,
   onUpdateDefaultModel,
   onAddCustomProvider,
+  onUpdateCustomProvider,
   onDeleteCustomProvider,
   onKeysChange,
   onModelsRefresh,
@@ -92,6 +110,9 @@ export function ByokModule({
   >('all');
   const [search, setSearch] = useState('');
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [syncedModels, setSyncedModels] = useState<Record<string, string[]>>({});
+  const [syncNotice, setSyncNotice] = useState<Record<string, string>>({});
   const [probeResults, setProbeResults] = useState<
     Record<string, ProviderProbeResult>
   >({});
@@ -106,7 +127,8 @@ export function ByokModule({
     isCustom?: boolean;
   } | null>(null);
   const [scope, setScope] = useState<ByokScope>('personal');
-  const [storageMode, setStorageMode] = useState<ByokStorageMode>('server_vault');
+  const [storageMode, setStorageMode] =
+    useState<ByokStorageMode>('server_vault');
   const [secretLabel, setSecretLabel] = useState('');
   const [secretValue, setSecretValue] = useState('');
   const [savingSecret, setSavingSecret] = useState(false);
@@ -114,17 +136,23 @@ export function ByokModule({
   // Custom provider modal
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [customName, setCustomName] = useState('');
+  const [customProtocol, setCustomProtocol] =
+    useState<AIProtocol>('openai-compatible');
   const [customBaseUrl, setCustomBaseUrl] = useState('');
-  const [customAuthType, setCustomAuthType] = useState<CustomAuthType>('bearer');
-  const [customHeaderName, setCustomHeaderName] = useState('');
   const [customDefaultModel, setCustomDefaultModel] = useState('');
+  const [customScope, setCustomScope] = useState<ByokScope>('personal');
   const [customSecret, setCustomSecret] = useState('');
+  const [customHeaders, setCustomHeaders] = useState<HeaderPair[]>([]);
+  const [creatingCustom, setCreatingCustom] = useState(false);
+  const [customError, setCustomError] = useState<string | null>(null);
 
   const visibleBuiltIn = useMemo(() => {
     if (categoryFilter === 'custom') return [];
     const needle = search.trim().toLowerCase();
     return EXTENDED_PROVIDERS_CATALOG.filter((item) => {
-      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      if (categoryFilter !== 'all' && item.category !== categoryFilter) {
+        return false;
+      }
       if (!needle) return true;
       return (
         item.name.toLowerCase().includes(needle) ||
@@ -140,7 +168,8 @@ export function ByokModule({
       if (!needle) return true;
       return (
         c.name.toLowerCase().includes(needle) ||
-        c.baseUrl.toLowerCase().includes(needle)
+        c.baseUrl.toLowerCase().includes(needle) ||
+        c.defaultModel.toLowerCase().includes(needle)
       );
     });
   }, [categoryFilter, search, customProviders]);
@@ -171,7 +200,16 @@ export function ByokModule({
     setSavingSecret(true);
     setGlobalError(null);
     try {
-      if (configTarget.backendByokId) {
+      if (configTarget.isCustom) {
+        const res = await api.updateCustomProvider(
+          workspaceId,
+          configTarget.id,
+          token,
+          { apiKey: clean },
+        );
+        onUpdateCustomProvider(res.provider);
+        await onModelsRefresh();
+      } else if (configTarget.backendByokId) {
         if (storageMode === 'local_keychain') {
           await keychainSet(`byok:${configTarget.backendByokId}`, clean);
           const { key } = await api.createKey(workspaceId, token, {
@@ -226,6 +264,37 @@ export function ByokModule({
     }
   }
 
+  function mapValidationToProbe(v: {
+    valid: boolean;
+    checkedAt: string;
+    latencyMs?: number;
+    statusLabel?: string;
+    statusCode?: number;
+    errorCode?: string;
+    reason?: string;
+    levels?: { authNetwork: string; inference: string };
+  }): ProviderProbeResult {
+    const levelNote = v.levels
+      ? ` [Nivel 1: ${v.levels.authNetwork.toUpperCase()} · Nivel 2: ${v.levels.inference.toUpperCase()}]`
+      : '';
+    return {
+      status: v.valid
+        ? 'connected'
+        : v.statusCode === 401 ||
+            v.statusCode === 403 ||
+            v.errorCode === 'AUTH_401' ||
+            v.errorCode === 'FORBIDDEN_403'
+          ? 'auth_error'
+          : 'offline',
+      latencyMs: v.latencyMs,
+      label: v.valid
+        ? `Conectado${v.latencyMs !== undefined ? ` · ${v.latencyMs} ms` : ''}`
+        : (v.statusLabel ?? 'Error de conexión'),
+      detail: `${v.reason ?? 'Verificación completada.'}${levelNote}`,
+      checkedAt: v.checkedAt,
+    };
+  }
+
   async function handleTestBuiltIn(item: ExtendedProviderItem) {
     setTestingId(item.id);
     setGlobalError(null);
@@ -275,28 +344,20 @@ export function ByokModule({
 
       if (item.backendByokId) {
         const localSecret = await keychainGet(`byok:${item.backendByokId}`);
+        const selectedModel =
+          providerPrefs.defaultModel[item.id] ?? item.models[0];
         const res = await api.testProviderKey(
           workspaceId,
           token,
-          { provider: item.backendByokId },
+          {
+            provider: item.backendByokId,
+            modelId: selectedModel,
+          },
           localSecret,
         );
-        const v = res.validation;
         setProbeResults((prev) => ({
           ...prev,
-          [item.id]: {
-            status: v.valid
-              ? 'connected'
-              : v.statusLabel?.includes('401')
-                ? 'auth_error'
-                : 'offline',
-            latencyMs: v.latencyMs,
-            label: v.valid
-              ? `Conectado${v.latencyMs !== undefined ? ` · ${v.latencyMs} ms` : ''}`
-              : (v.statusLabel ?? 'Error de auth'),
-            detail: v.reason ?? 'Verificación completada en el Control Plane.',
-            checkedAt: v.checkedAt,
-          },
+          [item.id]: mapValidationToProbe(res.validation),
         }));
         return;
       }
@@ -333,22 +394,66 @@ export function ByokModule({
     }
   }
 
-  async function handleTestCustom(config: CustomProviderConfig) {
-    setTestingId(config.id);
+  async function handleSyncModels(
+    id: string,
+    providerId: AIProvider,
+  ) {
+    setSyncingId(id);
+    setGlobalError(null);
     try {
-      const secret =
-        config.authType === 'none'
-          ? null
-          : await keychainGet(`byok:ext:${config.id}`);
-      const result = await probeExternalProvider({
-        baseUrl: config.baseUrl,
-        probePath: '/models',
-        authType: config.authType,
-        customHeaderName: config.customHeaderName,
-        credential: secret,
-        requiresSecret: config.authType !== 'none',
+      const localSecret = await keychainGet(`byok:${providerId}`);
+      const res = await api.syncProviderModels(
+        workspaceId,
+        token,
+        { provider: providerId },
+        localSecret,
+      );
+      setSyncedModels((prev) => ({
+        ...prev,
+        [id]: res.models.map((m) => m.id),
+      }));
+      setSyncNotice((prev) => ({
+        ...prev,
+        [id]: `${res.count} modelos sincronizados (${res.latencyMs} ms)`,
+      }));
+      await onModelsRefresh();
+    } catch (err) {
+      setGlobalError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudieron sincronizar los modelos.',
+      );
+    } finally {
+      setSyncingId(null);
+    }
+  }
+
+  async function handleTestCustom(cfg: CustomProviderRecord) {
+    setTestingId(cfg.providerId);
+    setGlobalError(null);
+    const checkedAt = new Date().toISOString();
+    try {
+      const selectedModel =
+        providerPrefs.defaultModel[cfg.providerId] ?? cfg.defaultModel;
+      const res = await api.testProviderKey(workspaceId, token, {
+        provider: cfg.providerId,
+        modelId: selectedModel,
       });
-      setProbeResults((prev) => ({ ...prev, [config.id]: result }));
+      setProbeResults((prev) => ({
+        ...prev,
+        [cfg.providerId]: mapValidationToProbe(res.validation),
+      }));
+    } catch (err) {
+      setProbeResults((prev) => ({
+        ...prev,
+        [cfg.providerId]: {
+          status: 'offline',
+          label: 'Sin conexión',
+          detail:
+            err instanceof Error ? err.message : 'Error probando proveedor.',
+          checkedAt,
+        },
+      }));
     } finally {
       setTestingId(null);
     }
@@ -356,31 +461,49 @@ export function ByokModule({
 
   async function handleCreateCustom(e: React.FormEvent) {
     e.preventDefault();
-    if (!customName.trim() || !customBaseUrl.trim()) return;
-    const id = `custom-${Date.now()}`;
-    let maskedHint: string | undefined;
-    if (customSecret.trim()) {
-      await keychainSet(`byok:ext:${id}`, customSecret.trim());
-      maskedHint = `...${customSecret.trim().slice(-4)}`;
+    setCustomError(null);
+    if (!customName.trim() || !customBaseUrl.trim() || !customDefaultModel.trim()) {
+      setCustomError('Completa nombre, Base URL y modelo por defecto.');
+      return;
     }
-    const created: CustomProviderConfig = {
-      id,
-      name: customName.trim(),
-      baseUrl: customBaseUrl.trim().replace(/\/+$/, ''),
-      authType: customAuthType,
-      customHeaderName: customHeaderName.trim() || undefined,
-      defaultModel: customDefaultModel.trim() || 'custom-model',
-      category: 'cloud_llm',
-      maskedHint,
-      enabled: true,
-    };
-    onAddCustomProvider(created);
-    setCustomName('');
-    setCustomBaseUrl('');
-    setCustomHeaderName('');
-    setCustomDefaultModel('');
-    setCustomSecret('');
-    setShowCustomModal(false);
+
+    const extraHeaders: Record<string, string> = {};
+    for (const pair of customHeaders) {
+      const k = pair.key.trim();
+      const v = pair.value.trim();
+      if (k) extraHeaders[k] = v;
+    }
+
+    setCreatingCustom(true);
+    try {
+      const res = await api.createCustomProvider(workspaceId, token, {
+        name: customName.trim(),
+        protocol: customProtocol,
+        baseUrl: customBaseUrl.trim(),
+        defaultModel: customDefaultModel.trim(),
+        scope: canManageWorkspace ? customScope : 'personal',
+        apiKey: customSecret.trim() || undefined,
+        extraHeaders,
+      });
+      onAddCustomProvider(res.provider);
+      await onModelsRefresh();
+      setCustomName('');
+      setCustomProtocol('openai-compatible');
+      setCustomBaseUrl('');
+      setCustomDefaultModel('');
+      setCustomScope('personal');
+      setCustomSecret('');
+      setCustomHeaders([]);
+      setShowCustomModal(false);
+    } catch (err) {
+      setCustomError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo registrar el proveedor personalizado.',
+      );
+    } finally {
+      setCreatingCustom(false);
+    }
   }
 
   function renderStatusBadge(
@@ -404,7 +527,7 @@ export function ByokModule({
       }
       if (probe.status === 'auth_error') {
         return {
-          label: 'Error de auth',
+          label: probe.label,
           classes: 'border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]',
         };
       }
@@ -447,12 +570,19 @@ export function ByokModule({
               Proveedores y API Keys (BYOK)
             </h1>
             <p className="mt-1 text-[13px] text-[#43565C]">
-              Catálogo unificado de LLMs en la nube, modelos locales e infraestructura. Tus llaves se cifran con <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0B4747]">AES-256-GCM</code> o se quedan en el OS Keychain.
+              Arquitectura unificada por protocolo (OpenAI-Compatible, Gemini, Anthropic y Ollama). Tus llaves se cifran con{' '}
+              <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0B4747]">
+                AES-256-GCM
+              </code>{' '}
+              o se quedan en el OS Keychain.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setShowCustomModal(true)}
+            onClick={() => {
+              setCustomError(null);
+              setShowCustomModal(true);
+            }}
             className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F5C5C] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] transition-colors hover:bg-[#0B4747] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5C5C]"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -478,19 +608,26 @@ export function ByokModule({
           </div>
           <span className="inline-flex items-center gap-1.5 font-medium text-[#92400E]">
             <ShieldAlert className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
-            Tu login OAuth es independiente de tus API keys
+            Login ≠ API Keys (diagnóstico real en 2 niveles)
           </span>
         </div>
 
         {globalError && (
-          <div className="rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-2.5 text-[12.5px] text-[#BE123C]">
-            {globalError}
+          <div className="flex items-center justify-between rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-2.5 text-[12.5px] text-[#BE123C]">
+            <span>{globalError}</span>
+            <button
+              type="button"
+              onClick={() => setGlobalError(null)}
+              className="rounded p-0.5 hover:bg-[#FFE4E6]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
         )}
 
-        {/* Filter bar */}
+        {/* Filters & Search */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white/75 p-1 backdrop-blur-sm">
+          <div className="flex flex-wrap items-center gap-1.5">
             {CATEGORY_TABS.map((tab) => {
               const active = categoryFilter === tab.id;
               return (
@@ -498,10 +635,10 @@ export function ByokModule({
                   key={tab.id}
                   type="button"
                   onClick={() => setCategoryFilter(tab.id)}
-                  className={`rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors ${
+                  className={`rounded-xl border px-3 py-1.5 text-[12px] font-medium transition-colors ${
                     active
-                      ? 'bg-[#0A1210] text-white'
-                      : 'text-[#43565C] hover:text-[#0A1210]'
+                      ? 'border-[#0F5C5C] bg-[#0F5C5C] text-white'
+                      : 'border-[#E5E7EB] bg-white/80 text-[#43565C] hover:border-[#0F5C5C] hover:text-[#0A1210]'
                   }`}
                 >
                   {tab.label}
@@ -509,9 +646,8 @@ export function ByokModule({
               );
             })}
           </div>
-
-          <div className="flex min-w-[240px] items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white/80 px-3 py-2 focus-within:border-[#0F5C5C]">
-            <Search className="h-4 w-4 shrink-0 text-[#647980]" aria-hidden="true" />
+          <div className="flex h-9 w-full items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white/85 px-3 sm:w-64">
+            <Search className="h-3.5 w-3.5 text-[#647980]" aria-hidden="true" />
             <input
               type="text"
               value={search}
@@ -527,10 +663,18 @@ export function ByokModule({
           {visibleBuiltIn.map((item) => {
             const enabled = providerPrefs.enabled[item.id] ?? false;
             const pinned = providerPrefs.favorites.includes(item.id);
+            const modelOptions = Array.from(
+              new Set([
+                ...(syncedModels[item.id] ?? []),
+                ...item.models,
+              ]),
+            );
             const selectedModel =
               providerPrefs.defaultModel[item.id] ?? item.models[0] ?? '';
             const avail = item.backendByokId
-              ? modelCatalog?.providers.find((x) => x.provider === item.backendByokId)
+              ? modelCatalog?.providers.find(
+                  (x) => x.provider === item.backendByokId,
+                )
               : undefined;
             const hasBackendSecret =
               avail !== undefined && avail.activeSource !== 'none';
@@ -548,6 +692,7 @@ export function ByokModule({
               probe,
             );
             const isTesting = testingId === item.id;
+            const isSyncing = syncingId === item.id;
 
             return (
               <article
@@ -559,7 +704,10 @@ export function ByokModule({
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-3">
-                      <ProviderMark provider={item.brandId} className="h-10 w-10 shrink-0" />
+                      <ProviderMark
+                        provider={item.brandId}
+                        className="h-10 w-10 shrink-0"
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <h2 className="truncate font-display text-[15px] font-semibold text-[#0A1210]">
@@ -579,8 +727,12 @@ export function ByokModule({
                       <button
                         type="button"
                         onClick={() => onToggleFavorite(item.id)}
-                        title={pinned ? 'Quitar de Overview' : 'Fijar en Overview'}
-                        aria-label={pinned ? 'Quitar de Overview' : 'Fijar en Overview'}
+                        title={
+                          pinned ? 'Quitar de Overview' : 'Fijar en Overview'
+                        }
+                        aria-label={
+                          pinned ? 'Quitar de Overview' : 'Fijar en Overview'
+                        }
                         className={`rounded-lg p-1.5 transition-colors ${
                           pinned
                             ? 'text-[#D97706] hover:bg-[#FFFBEB]'
@@ -640,22 +792,51 @@ export function ByokModule({
                     )}
                   </div>
 
-                  {enabled && item.models.length > 0 && (
+                  {enabled && item.backendByokId && (
                     <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-[#43565C]">
-                        Modelo predeterminado
-                      </label>
-                      <select
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-medium text-[#43565C]">
+                          Modelo activo (editable)
+                        </label>
+                        <button
+                          type="button"
+                          disabled={isSyncing}
+                          onClick={() =>
+                            void handleSyncModels(item.id, item.backendByokId!)
+                          }
+                          className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#0F5C5C] hover:underline disabled:opacity-50"
+                        >
+                          {isSyncing ? (
+                            <Loader2
+                              className="h-3 w-3 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                          )}
+                          Sincronizar modelos
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        list={`models-${item.id}`}
                         value={selectedModel}
-                        onChange={(e) => onUpdateDefaultModel(item.id, e.target.value)}
+                        onChange={(e) =>
+                          onUpdateDefaultModel(item.id, e.target.value)
+                        }
+                        placeholder="Escribe o elige un ID de modelo"
                         className="w-full rounded-lg border border-[#E5E7EB] bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
-                      >
-                        {item.models.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
+                      />
+                      <datalist id={`models-${item.id}`}>
+                        {modelOptions.map((m) => (
+                          <option key={m} value={m} />
                         ))}
-                      </select>
+                      </datalist>
+                      {syncNotice[item.id] && (
+                        <div className="text-[10.5px] text-[#0B4747]">
+                          {syncNotice[item.id]}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -672,7 +853,10 @@ export function ByokModule({
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#0A1210] transition-colors hover:border-[#0F5C5C] hover:text-[#0B4747] disabled:opacity-50"
                   >
                     {isTesting ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      <Loader2
+                        className="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
                     ) : (
                       <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
@@ -700,14 +884,24 @@ export function ByokModule({
           })}
 
           {visibleCustom.map((cfg) => {
-            const probe = probeResults[cfg.id];
+            const probe = probeResults[cfg.providerId];
+            const modelOptions = Array.from(
+              new Set([
+                ...(syncedModels[cfg.providerId] ?? []),
+                cfg.defaultModel,
+                ...cfg.cachedModels.map((m) => m.id),
+              ]),
+            );
+            const selectedModel =
+              providerPrefs.defaultModel[cfg.providerId] ?? cfg.defaultModel;
             const status = renderStatusBadge(
-              cfg.enabled,
-              Boolean(cfg.maskedHint || localHintMap[cfg.id]),
-              cfg.authType !== 'none',
+              true,
+              Boolean(cfg.maskedPreview),
+              cfg.requiresApiKey,
               probe,
             );
-            const isTesting = testingId === cfg.id;
+            const isTesting = testingId === cfg.providerId;
+            const isSyncing = syncingId === cfg.providerId;
 
             return (
               <article
@@ -717,14 +911,17 @@ export function ByokModule({
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-3">
-                      <ProviderMark provider="custom" className="h-10 w-10 shrink-0" />
+                      <ProviderMark
+                        provider="custom"
+                        className="h-10 w-10 shrink-0"
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <h2 className="truncate font-display text-[15px] font-semibold text-[#0A1210]">
                             {cfg.name}
                           </h2>
                           <span className="rounded-md bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-medium text-[#92400E]">
-                            Custom
+                            {cfg.protocol}
                           </span>
                         </div>
                         <div className="truncate font-mono text-[10.5px] text-[#647980]">
@@ -734,8 +931,8 @@ export function ByokModule({
                     </div>
                     <button
                       type="button"
-                      onClick={() => onDeleteCustomProvider(cfg.id)}
-                      title="Eliminar proveedor personalizado"
+                      onClick={() => void onDeleteCustomProvider(cfg.providerId)}
+                      title="Eliminar proveedor personalizado (conserva historiales de chat)"
                       className="rounded-lg p-1.5 text-[#647980] hover:bg-[#FFF1F2] hover:text-[#BE123C]"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -748,10 +945,61 @@ export function ByokModule({
                     >
                       {status.label}
                     </span>
-                    <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[10px] text-[#43565C]">
-                      {cfg.defaultModel}
-                    </code>
+                    {cfg.maskedPreview && (
+                      <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[10px] text-[#0A1210]">
+                        {cfg.maskedPreview}
+                      </code>
+                    )}
+                    <span className="rounded-full bg-[#EFF7F6] px-2 py-0.5 text-[10px] text-[#0B4747]">
+                      {cfg.scope}
+                    </span>
                   </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-medium text-[#43565C]">
+                        Modelo activo (editable)
+                      </label>
+                      <button
+                        type="button"
+                        disabled={isSyncing}
+                        onClick={() =>
+                          void handleSyncModels(cfg.providerId, cfg.providerId)
+                        }
+                        className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#0F5C5C] hover:underline disabled:opacity-50"
+                      >
+                        {isSyncing ? (
+                          <Loader2
+                            className="h-3 w-3 animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        Sincronizar modelos
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      list={`models-${cfg.id}`}
+                      value={selectedModel}
+                      onChange={(e) =>
+                        onUpdateDefaultModel(cfg.providerId, e.target.value)
+                      }
+                      className="w-full rounded-lg border border-[#E5E7EB] bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
+                    />
+                    <datalist id={`models-${cfg.id}`}>
+                      {modelOptions.map((m) => (
+                        <option key={m} value={m} />
+                      ))}
+                    </datalist>
+                    {syncNotice[cfg.providerId] && (
+                      <div className="text-[10.5px] text-[#0B4747]">
+                        {syncNotice[cfg.providerId]}
+                      </div>
+                    )}
+                  </div>
+
                   {probe?.detail && (
                     <p className="text-[11px] text-[#647980]">{probe.detail}</p>
                   )}
@@ -762,20 +1010,23 @@ export function ByokModule({
                     type="button"
                     disabled={isTesting}
                     onClick={() => void handleTestCustom(cfg)}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#0A1210] hover:border-[#0F5C5C]"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#0A1210] hover:border-[#0F5C5C] disabled:opacity-50"
                   >
                     {isTesting ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      <Loader2
+                        className="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
                     ) : (
                       <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    Probar conexión
+                    {isTesting ? 'Probando...' : 'Probar conexión'}
                   </button>
                   <button
                     type="button"
                     onClick={() =>
                       openKeyConfig({
-                        id: cfg.id,
+                        id: cfg.providerId,
                         name: cfg.name,
                         isCustom: true,
                       })
@@ -813,13 +1064,21 @@ export function ByokModule({
                   className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[12px]"
                 >
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <ProviderMark provider={k.provider} className="h-7 w-7" />
+                    <BrandIcon
+                      brand={resolveBrandId(k.provider) ?? 'custom'}
+                      framed
+                      size={16}
+                      containerClassName="h-7 w-7"
+                    />
                     <span className="font-semibold text-[#0A1210]">{k.label}</span>
                     <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[10.5px] text-[#0A1210]">
                       {k.maskedPreview}
                     </code>
                     <span className="rounded-full bg-[#EFF7F6] px-2 py-0.5 text-[10.5px] font-medium text-[#0B4747]">
-                      {k.storageMode === 'server_vault' ? 'Bóveda KMS' : 'OS Keychain'} · {k.scope}
+                      {k.storageMode === 'server_vault'
+                        ? 'Bóveda KMS'
+                        : 'OS Keychain'}{' '}
+                      · {k.scope}
                     </span>
                   </div>
                   <button
@@ -854,9 +1113,9 @@ export function ByokModule({
                   brand={
                     configTarget.isCustom
                       ? 'custom'
-                      : resolveBrandId(
+                      : (resolveBrandId(
                           configTarget.backendByokId ?? configTarget.id,
-                        ) ?? 'custom'
+                        ) ?? 'custom')
                   }
                   framed
                   size={20}
@@ -875,7 +1134,7 @@ export function ByokModule({
               </button>
             </div>
 
-            {configTarget.backendByokId ? (
+            {configTarget.backendByokId && !configTarget.isCustom ? (
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-[#43565C]">
@@ -901,7 +1160,9 @@ export function ByokModule({
                   <select
                     value={scope}
                     onChange={(e) => setScope(e.target.value as ByokScope)}
-                    disabled={storageMode === 'local_keychain' || !canManageWorkspace}
+                    disabled={
+                      storageMode === 'local_keychain' || !canManageWorkspace
+                    }
                     className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12px] disabled:opacity-60"
                   >
                     <option value="personal">Personal</option>
@@ -913,21 +1174,25 @@ export function ByokModule({
               </div>
             ) : (
               <div className="rounded-xl border border-[#B8DADA] bg-[#EFF7F6] px-3 py-2 text-[11.5px] text-[#0B4747]">
-                Se guardará únicamente en el <strong>OS Keychain</strong> local (nunca en texto plano ni en el servidor).
+                {configTarget.isCustom
+                  ? 'La nueva API key se cifrará con AES-256-GCM en la bóveda del backend.'
+                  : 'Se guardará únicamente en el OS Keychain local.'}
               </div>
             )}
 
-            <div className="space-y-1">
-              <label className="text-[11px] font-medium text-[#43565C]">
-                Etiqueta
-              </label>
-              <input
-                type="text"
-                value={secretLabel}
-                onChange={(e) => setSecretLabel(e.target.value)}
-                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 text-[12.5px] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
-              />
-            </div>
+            {!configTarget.isCustom && (
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-[#43565C]">
+                  Etiqueta
+                </label>
+                <input
+                  type="text"
+                  value={secretLabel}
+                  onChange={(e) => setSecretLabel(e.target.value)}
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 text-[12.5px] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
+                />
+              </div>
+            )}
 
             <div className="space-y-1">
               <label className="text-[11px] font-medium text-[#43565C]">
@@ -988,12 +1253,20 @@ export function ByokModule({
               </button>
             </div>
             <p className="text-[12px] text-[#43565C]">
-              Compatible con cualquier API OpenAI-compatible o endpoint REST personalizado.
+              Compatible con Together AI, Fireworks, vLLM, LiteLLM o cualquier endpoint propio. Se protege contra SSRF y se cifra en la bóveda del backend.
             </p>
+
+            {customError && (
+              <div className="rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-[11.5px] text-[#BE123C]">
+                {customError}
+              </div>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-[#43565C]">Nombre</label>
+                <label className="text-[11px] font-medium text-[#43565C]">
+                  Nombre
+                </label>
                 <input
                   required
                   value={customName}
@@ -1004,24 +1277,33 @@ export function ByokModule({
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-[#43565C]">
-                  Modelo por defecto
+                  Protocolo
                 </label>
-                <input
-                  value={customDefaultModel}
-                  onChange={(e) => setCustomDefaultModel(e.target.value)}
-                  placeholder="meta-llama/Llama-3.3-70B"
-                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[11.5px] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
-                />
+                <select
+                  value={customProtocol}
+                  onChange={(e) =>
+                    setCustomProtocol(e.target.value as AIProtocol)
+                  }
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12px]"
+                >
+                  {PROTOCOL_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] font-medium text-[#43565C]">Base URL</label>
+              <label className="text-[11px] font-medium text-[#43565C]">
+                Base URL (https:// o http://localhost / 127.0.0.1)
+              </label>
               <input
                 required
                 value={customBaseUrl}
                 onChange={(e) => setCustomBaseUrl(e.target.value)}
-                placeholder="https://api.tu-proveedor.com/v1"
+                placeholder="https://api.together.xyz/v1"
                 className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[12px] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
               />
             </div>
@@ -1029,48 +1311,104 @@ export function ByokModule({
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-[#43565C]">
-                  Tipo de autenticación
-                </label>
-                <select
-                  value={customAuthType}
-                  onChange={(e) => setCustomAuthType(e.target.value as CustomAuthType)}
-                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12px]"
-                >
-                  <option value="bearer">Bearer Token</option>
-                  <option value="x-api-key">Header x-api-key</option>
-                  <option value="custom_header">Header personalizado</option>
-                  <option value="none">Sin autenticación</option>
-                </select>
-              </div>
-              {customAuthType === 'custom_header' && (
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-[#43565C]">
-                    Nombre del Header
-                  </label>
-                  <input
-                    value={customHeaderName}
-                    onChange={(e) => setCustomHeaderName(e.target.value)}
-                    placeholder="X-Custom-Auth"
-                    className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[12px]"
-                  />
-                </div>
-              )}
-            </div>
-
-            {customAuthType !== 'none' && (
-              <div className="space-y-1">
-                <label className="text-[11px] font-medium text-[#43565C]">
-                  API Key (opcional, guardada en OS Keychain)
+                  Modelo por defecto
                 </label>
                 <input
-                  type="password"
-                  value={customSecret}
-                  onChange={(e) => setCustomSecret(e.target.value)}
-                  autoComplete="off"
-                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[12px]"
+                  required
+                  value={customDefaultModel}
+                  onChange={(e) => setCustomDefaultModel(e.target.value)}
+                  placeholder="meta-llama/Llama-3.3-70B-Instruct-Turbo"
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[11.5px] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
                 />
               </div>
-            )}
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-[#43565C]">
+                  Alcance
+                </label>
+                <select
+                  value={customScope}
+                  onChange={(e) => setCustomScope(e.target.value as ByokScope)}
+                  disabled={!canManageWorkspace}
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12px] disabled:opacity-60"
+                >
+                  <option value="personal">Personal</option>
+                  {canManageWorkspace && (
+                    <option value="workspace">Workspace (equipo)</option>
+                  )}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-[#43565C]">
+                API Key (opcional para servidores locales, cifrada en bóveda)
+              </label>
+              <input
+                type="password"
+                value={customSecret}
+                onChange={(e) => setCustomSecret(e.target.value)}
+                autoComplete="off"
+                placeholder="Dejar vacío si el servidor no requiere auth"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[12px]"
+              />
+            </div>
+
+            {/* Extra HTTP Headers */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-medium text-[#43565C]">
+                  Headers HTTP extra (opcional)
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCustomHeaders((prev) => [...prev, { key: '', value: '' }])
+                  }
+                  className="text-[11px] font-medium text-[#0F5C5C] hover:underline"
+                >
+                  + Agregar header
+                </button>
+              </div>
+              {customHeaders.map((pair, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <input
+                    value={pair.key}
+                    onChange={(e) =>
+                      setCustomHeaders((prev) =>
+                        prev.map((h, i) =>
+                          i === idx ? { ...h, key: e.target.value } : h,
+                        ),
+                      )
+                    }
+                    placeholder="X-Custom-Header"
+                    className="w-1/2 rounded-lg border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-1.5 font-mono text-[11px]"
+                  />
+                  <input
+                    value={pair.value}
+                    onChange={(e) =>
+                      setCustomHeaders((prev) =>
+                        prev.map((h, i) =>
+                          i === idx ? { ...h, value: e.target.value } : h,
+                        ),
+                      )
+                    }
+                    placeholder="valor"
+                    className="w-1/2 rounded-lg border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-1.5 font-mono text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCustomHeaders((prev) =>
+                        prev.filter((_, i) => i !== idx),
+                      )
+                    }
+                    className="rounded p-1 text-[#647980] hover:bg-[#FFF1F2] hover:text-[#BE123C]"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
 
             <div className="flex justify-end gap-2 pt-1">
               <button
@@ -1082,9 +1420,10 @@ export function ByokModule({
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#0F5C5C] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0B4747]"
+                disabled={creatingCustom}
+                className="rounded-xl bg-[#0F5C5C] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0B4747] disabled:opacity-50"
               >
-                Registrar proveedor
+                {creatingCustom ? 'Guardando...' : 'Registrar proveedor'}
               </button>
             </div>
           </form>

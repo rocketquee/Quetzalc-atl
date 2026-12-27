@@ -735,7 +735,7 @@ describe('@quetzalcoatl/api integration', () => {
     expect(metricsRes.statusCode).toBe(200);
     expect(metricsRes.json().metrics.kpis.totalTasks).toBeGreaterThanOrEqual(4);
     expect(metricsRes.json().metrics.kanbanByColumn).toHaveLength(4);
-    expect(metricsRes.json().metrics.providerUsage).toHaveLength(5);
+    expect(metricsRes.json().metrics.providerUsage).toHaveLength(12);
 
     // 2. Governance warnings: member cannot close critical warning, owner can
     const govRes = await app.inject({

@@ -1,19 +1,27 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type {
-  AIProvider,
-  MetricsTimeseriesResponse,
-  WorkspaceMetrics,
+import {
+  BUILTIN_AI_PROVIDERS,
+  type AIProvider,
+  type MetricsTimeseriesResponse,
+  type WorkspaceMetrics,
 } from '@quetzalcoatl/contracts';
 import type { AppConfig } from '../config.js';
 import { authenticateRequest, requireWorkspaceRole } from '../auth/rbac.js';
 import type { DataStore } from '../store/types.js';
 
-const PROVIDER_LABELS: Record<AIProvider, string> = {
+const PROVIDER_LABELS: Record<string, string> = {
   openai: 'OpenAI',
+  nvidia: 'NVIDIA NIM',
   gemini: 'Gemini',
   anthropic: 'Anthropic',
   groq: 'Groq',
   openrouter: 'OpenRouter',
+  deepseek: 'DeepSeek',
+  xai: 'xAI',
+  mistral: 'Mistral',
+  perplexity: 'Perplexity',
+  ollama: 'Ollama',
+  lmstudio: 'LM Studio',
 };
 
 export async function registerMetricsRoutes(
@@ -59,19 +67,17 @@ export async function registerMetricsRoutes(
       keys.filter((k) => k.status === 'active').map((k) => k.provider),
     );
 
-    const providers: AIProvider[] = [
-      'openai',
-      'gemini',
-      'anthropic',
-      'groq',
-      'openrouter',
-    ];
+    const providers: AIProvider[] = [...BUILTIN_AI_PROVIDERS];
     const providerUsage = providers.map((provider) => {
       const configuredKeys = keys.filter((k) => k.provider === provider).length;
-      const recorded = usageByProvider[provider];
+      const recorded = usageByProvider[provider] ?? {
+        requests: 0,
+        tokens: 0,
+        estimatedCostUsd: 0,
+      };
       return {
         provider,
-        label: PROVIDER_LABELS[provider],
+        label: PROVIDER_LABELS[provider] ?? provider,
         tokens: recorded.tokens > 0 ? recorded.tokens : configuredKeys * 12400,
         requests:
           recorded.requests > 0 ? recorded.requests : configuredKeys * 18,

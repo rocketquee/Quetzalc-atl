@@ -28,6 +28,7 @@ import {
   type AuthSessionResponse,
   type ChangeSetRecord,
   type ContextSnapshot,
+  type CustomProviderRecord,
   type DecisionRecord,
   type InvitationSummary,
   type KanbanTask,
@@ -89,11 +90,8 @@ import {
 } from './lib/keychain.ts';
 import {
   defaultProviderPrefs,
-  loadCustomProviders,
   loadProviderPrefs,
-  saveCustomProviders,
   saveProviderPrefs,
-  type CustomProviderConfig,
   type ProviderWorkspacePrefs,
 } from './lib/providers-catalog.ts';
 import { PHASE1_DIFF_PREVIEWS } from './lib/workspace-data.ts';
@@ -233,7 +231,7 @@ export function App() {
   const [providerPrefs, setProviderPrefs] = useState<ProviderWorkspacePrefs>(() =>
     defaultProviderPrefs(),
   );
-  const [customProviders, setCustomProviders] = useState<CustomProviderConfig[]>(
+  const [customProviders, setCustomProviders] = useState<CustomProviderRecord[]>(
     [],
   );
 
@@ -290,7 +288,6 @@ export function App() {
   useEffect(() => {
     if (!workspaceId) return;
     setProviderPrefs(loadProviderPrefs(workspaceId));
-    setCustomProviders(loadCustomProviders(workspaceId));
   }, [workspaceId]);
 
   const handleToggleProvider = useCallback(
@@ -342,29 +339,26 @@ export function App() {
     [workspaceId],
   );
 
-  const handleAddCustomProvider = useCallback(
-    (config: CustomProviderConfig) => {
-      if (!workspaceId) return;
-      setCustomProviders((prev) => {
-        const next = [...prev, config];
-        saveCustomProviders(workspaceId, next);
-        return next;
-      });
-    },
-    [workspaceId],
-  );
+  const handleAddCustomProvider = useCallback((record: CustomProviderRecord) => {
+    setCustomProviders((prev) => [...prev, record]);
+  }, []);
+
+  const handleUpdateCustomProvider = useCallback((record: CustomProviderRecord) => {
+    setCustomProviders((prev) =>
+      prev.map((item) => (item.id === record.id ? record : item)),
+    );
+  }, []);
 
   const handleDeleteCustomProvider = useCallback(
-    (id: string) => {
-      if (!workspaceId) return;
-      void keychainDelete(`byok:ext:${id}`).catch(() => {});
-      setCustomProviders((prev) => {
-        const next = prev.filter((item) => item.id !== id);
-        saveCustomProviders(workspaceId, next);
-        return next;
-      });
+    async (providerId: string) => {
+      if (!session || !workspaceId) return;
+      await api.deleteCustomProvider(workspaceId, providerId, session.accessToken);
+      setCustomProviders((prev) =>
+        prev.filter((item) => item.providerId !== providerId),
+      );
+      await loadWorkspaceData();
     },
-    [workspaceId],
+    [session, workspaceId],
   );
 
   useEffect(() => {
@@ -479,8 +473,8 @@ export function App() {
         (await keychainGet(`byok:${prov}`)) ? prov : null,
       ),
     );
-    const localProviders = localChecks.filter(
-      (p): p is AIProvider => p !== null,
+    const localProviders: AIProvider[] = localChecks.filter(
+      (p): p is Exclude<typeof p, null> => p !== null,
     );
 
     const [
@@ -497,6 +491,7 @@ export function App() {
       tsRes,
       execsRes,
       intRes,
+      customProvRes,
     ] = await Promise.all([
       api.getActiveContext(workspaceId, session.accessToken),
       api.listKeys(workspaceId, session.accessToken),
@@ -515,6 +510,7 @@ export function App() {
         .listExecutions(session.accessToken, { workspaceId, limit: 40 })
         .catch(() => null),
       api.listIntegrations(workspaceId, session.accessToken).catch(() => null),
+      api.listCustomProviders(workspaceId, session.accessToken).catch(() => null),
     ]);
     setContext(ctxRes.context);
     setKeys(keysRes.keys);
@@ -525,6 +521,9 @@ export function App() {
     if (intRes) {
       setIntegrations(intRes.integrations);
       setGoogleExtConfigured(intRes.googleOAuthConfigured);
+    }
+    if (customProvRes) {
+      setCustomProviders(customProvRes.providers);
     }
     if (execsRes) {
       setExecutions((prev) => mergeSyncedExecutions(prev, execsRes.executions));
@@ -1167,6 +1166,7 @@ export function App() {
                   healthLatencyMs={healthLatencyMs}
                   wakeState={wakeState}
                   providerPrefs={providerPrefs}
+                  customProviders={customProviders}
                   onToggleProvider={handleToggleProvider}
                   onRefreshHealth={refreshHealth}
                   onNavigate={(target) => setActiveNav(target)}
@@ -1289,6 +1289,7 @@ export function App() {
                   contextVersionId={context?.contextVersionId ?? 'v0.2.0'}
                   providers={providers}
                   modelCatalog={modelCatalog}
+                  customProviders={customProviders}
                   integrations={integrations}
                   onNavigateToByok={() => setActiveNav('byok')}
                   onNavigateToExtensions={() => setActiveNav('extensions')}
@@ -1350,6 +1351,7 @@ export function App() {
                   onToggleFavorite={handleToggleFavoriteProvider}
                   onUpdateDefaultModel={handleUpdateDefaultModel}
                   onAddCustomProvider={handleAddCustomProvider}
+                  onUpdateCustomProvider={handleUpdateCustomProvider}
                   onDeleteCustomProvider={handleDeleteCustomProvider}
                   onKeysChange={setKeys}
                   onModelsRefresh={loadWorkspaceData}

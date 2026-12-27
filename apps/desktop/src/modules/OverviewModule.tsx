@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type {
   ChangeSetRecord,
+  CustomProviderRecord,
   MaskedProviderKey,
   MetricsTimeseriesResponse,
   WorkspaceMetrics,
@@ -45,6 +46,7 @@ interface OverviewModuleProps {
   healthLatencyMs: number | null;
   wakeState?: ServerWakeState;
   providerPrefs: ProviderWorkspacePrefs;
+  customProviders?: CustomProviderRecord[];
   onToggleProvider: (id: string) => void;
   onRefreshHealth: () => Promise<void>;
   onNavigate: (
@@ -113,6 +115,7 @@ export function OverviewModule({
   healthLatencyMs,
   wakeState,
   providerPrefs,
+  customProviders = [],
   onToggleProvider,
   onRefreshHealth,
   onNavigate,
@@ -212,11 +215,25 @@ export function OverviewModule({
   const pinnedItems = useMemo(() => {
     const favorites = new Set(providerPrefs.favorites);
     const list = EXTENDED_PROVIDERS_CATALOG.filter((p) => favorites.has(p.id));
-    return (list.length > 0 ? list : EXTENDED_PROVIDERS_CATALOG.slice(0, 6)).slice(
-      0,
-      7,
-    );
-  }, [providerPrefs.favorites]);
+    const extras = customProviders.map((cp) => ({
+      id: cp.providerId,
+      brandId: 'custom' as const,
+      name: cp.name,
+      category: 'cloud_llm' as const,
+      backendByokId: cp.providerId,
+      description: `${cp.protocol} · ${cp.defaultModel}`,
+      defaultBaseUrl: cp.baseUrl,
+      requiresSecret: cp.requiresApiKey,
+      models: [cp.defaultModel],
+      probePath: '/models',
+      authStyle: 'bearer' as const,
+    }));
+    const combined = [
+      ...(list.length > 0 ? list : EXTENDED_PROVIDERS_CATALOG.slice(0, 6)),
+      ...extras,
+    ];
+    return combined.slice(0, 9);
+  }, [providerPrefs.favorites, customProviders]);
 
   const stackRows = pinnedItems.map((item) => {
     const enabled = providerPrefs.enabled[item.id] ?? false;

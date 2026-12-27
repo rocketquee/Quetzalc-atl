@@ -9,7 +9,10 @@ export function maskApiKey(rawKey: string): string {
   const trimmed = rawKey.trim();
   if (trimmed.length <= 8) return '****';
   const last4 = trimmed.slice(-4);
-  const prefixMatch = /^(sk-ant-|sk-|AIza|gsk_|ghp_|github_pat_)/.exec(trimmed);
+  const prefixMatch =
+    /^(nvapi-|sk-or-v1-|sk-ant-|sk-|AIza|gsk_|xai-|pplx-|ghp_|github_pat_)/.exec(
+      trimmed,
+    );
   const prefix = prefixMatch ? prefixMatch[1] : '';
   return `${prefix}...${last4}`;
 }
@@ -19,6 +22,11 @@ const SECRET_RULES: ReadonlyArray<{
   label: string;
   regex: RegExp;
 }> = [
+  {
+    ruleId: 'nvidia-key',
+    label: 'Posible API key de NVIDIA NIM',
+    regex: /\bnvapi-[A-Za-z0-9_-]{20,}\b/g,
+  },
   {
     ruleId: 'openai-key',
     label: 'Posible API key de OpenAI / compatible',

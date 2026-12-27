@@ -1,14 +1,56 @@
 import { z } from 'zod';
 
-export const AI_PROVIDERS = [
+export const AI_PROTOCOLS = [
+  'openai-compatible',
+  'google-gemini',
+  'anthropic',
+  'ollama',
+] as const;
+export const AIProtocolSchema = z.enum(AI_PROTOCOLS);
+export type AIProtocol = z.infer<typeof AIProtocolSchema>;
+
+export const BUILTIN_AI_PROVIDERS = [
   'openai',
+  'nvidia',
   'gemini',
   'anthropic',
   'groq',
   'openrouter',
+  'deepseek',
+  'xai',
+  'mistral',
+  'perplexity',
+  'ollama',
+  'lmstudio',
 ] as const;
-export const AIProviderSchema = z.enum(AI_PROVIDERS);
+export const AI_PROVIDERS = BUILTIN_AI_PROVIDERS;
+export const BuiltinAIProviderSchema = z.enum(BUILTIN_AI_PROVIDERS);
+export type BuiltinAIProvider = z.infer<typeof BuiltinAIProviderSchema>;
+
+export const CustomProviderIdSchema = z
+  .string()
+  .regex(
+    /^custom:[a-z0-9][a-z0-9_-]{1,63}$/,
+    'ID de proveedor personalizado inválido (formato esperado: custom:<slug>)',
+  );
+
+export const AIProviderSchema = z.union([
+  BuiltinAIProviderSchema,
+  CustomProviderIdSchema,
+]);
 export type AIProvider = z.infer<typeof AIProviderSchema>;
+
+export function isCustomProviderId(provider: string): boolean {
+  return provider.startsWith('custom:');
+}
+
+export const ProviderCapabilitiesSchema = z.object({
+  supportsStreaming: z.boolean().default(true),
+  supportsVision: z.boolean().default(false),
+  supportsTools: z.boolean().default(true),
+  supportsReasoning: z.boolean().default(false),
+});
+export type ProviderCapabilities = z.infer<typeof ProviderCapabilitiesSchema>;
 
 export const BYOK_STORAGE_MODES = ['server_vault', 'local_keychain'] as const;
 export const ByokStorageModeSchema = z.enum(BYOK_STORAGE_MODES);
@@ -26,6 +68,22 @@ export const EFFECTIVE_KEY_SOURCES = [
 ] as const;
 export const EffectiveKeySourceSchema = z.enum(EFFECTIVE_KEY_SOURCES);
 export type EffectiveKeySource = z.infer<typeof EffectiveKeySourceSchema>;
+
+export const PROVIDER_ERROR_CODES = [
+  'OK',
+  'AUTH_401',
+  'BILLING_402',
+  'QUOTA_429',
+  'FORBIDDEN_403',
+  'NOT_FOUND_404',
+  'SERVER_5XX',
+  'TIMEOUT',
+  'NETWORK',
+  'SSRF_BLOCKED',
+  'UNKNOWN',
+] as const;
+export const ProviderErrorCodeSchema = z.enum(PROVIDER_ERROR_CODES);
+export type ProviderErrorCode = z.infer<typeof ProviderErrorCodeSchema>;
 
 export const CreateProviderKeyRequestSchema = z
   .object({
@@ -76,6 +134,12 @@ export const MaskedProviderKeySchema = z.object({
 });
 export type MaskedProviderKey = z.infer<typeof MaskedProviderKeySchema>;
 
+export const KeyValidationLevelsSchema = z.object({
+  authNetwork: z.enum(['ok', 'failed']),
+  inference: z.enum(['ok', 'failed', 'skipped']),
+});
+export type KeyValidationLevels = z.infer<typeof KeyValidationLevelsSchema>;
+
 export const KeyValidationResultSchema = z.object({
   valid: z.boolean(),
   provider: AIProviderSchema,
@@ -84,6 +148,9 @@ export const KeyValidationResultSchema = z.object({
   availableModelsCount: z.number().int().nonnegative().optional(),
   statusCode: z.number().int().optional(),
   statusLabel: z.string().optional(),
+  errorCode: ProviderErrorCodeSchema.optional(),
+  testedModelId: z.string().optional(),
+  levels: KeyValidationLevelsSchema.optional(),
   source: EffectiveKeySourceSchema.optional(),
   latencyMs: z.number().int().nonnegative().optional(),
 });
@@ -93,7 +160,12 @@ export const TestProviderKeyRequestSchema = z.object({
   provider: AIProviderSchema,
   keyId: z.string().min(1).max(120).optional(),
   scope: ByokScopeSchema.optional(),
-  apiKey: z.string().min(8).max(512).optional(),
+  apiKey: z.string().min(1).max(512).optional(),
+  modelId: z.string().min(1).max(180).optional(),
+  baseUrl: z.string().min(1).max(500).optional(),
+  protocol: AIProtocolSchema.optional(),
+  extraHeaders: z.record(z.string().max(256)).optional(),
+  skipInferenceCheck: z.boolean().optional(),
 });
 export type TestProviderKeyRequest = z.infer<
   typeof TestProviderKeyRequestSchema
@@ -112,9 +184,91 @@ export const CatalogModelSchema = z.object({
 });
 export type CatalogModel = z.infer<typeof CatalogModelSchema>;
 
+export const SyncProviderModelsRequestSchema = z.object({
+  provider: AIProviderSchema,
+  keyId: z.string().min(1).max(120).optional(),
+  apiKey: z.string().min(1).max(512).optional(),
+  baseUrl: z.string().min(1).max(500).optional(),
+  protocol: AIProtocolSchema.optional(),
+  extraHeaders: z.record(z.string().max(256)).optional(),
+});
+export type SyncProviderModelsRequest = z.infer<
+  typeof SyncProviderModelsRequestSchema
+>;
+
+export const SyncProviderModelsResponseSchema = z.object({
+  provider: AIProviderSchema,
+  models: z.array(CatalogModelSchema),
+  syncedAt: z.string(),
+  latencyMs: z.number().int().nonnegative(),
+  count: z.number().int().nonnegative(),
+});
+export type SyncProviderModelsResponse = z.infer<
+  typeof SyncProviderModelsResponseSchema
+>;
+
+export const CustomProviderRecordSchema = z.object({
+  id: z.string(),
+  providerId: CustomProviderIdSchema,
+  workspaceId: z.string(),
+  ownerUserId: z.string().nullable(),
+  scope: ByokScopeSchema,
+  name: z.string().min(1).max(80),
+  protocol: AIProtocolSchema,
+  baseUrl: z.string(),
+  defaultModel: z.string().min(1).max(180),
+  requiresApiKey: z.boolean(),
+  maskedPreview: z.string().nullable(),
+  extraHeaders: z.record(z.string()),
+  capabilities: ProviderCapabilitiesSchema,
+  priority: z.number().int().min(0).max(1000).default(100),
+  cachedModels: z.array(CatalogModelSchema).default([]),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type CustomProviderRecord = z.infer<typeof CustomProviderRecordSchema>;
+
+export const CreateCustomProviderRequestSchema = z.object({
+  name: z.string().min(1).max(80),
+  protocol: AIProtocolSchema.default('openai-compatible'),
+  baseUrl: z.string().min(1).max(500),
+  defaultModel: z.string().min(1).max(180),
+  apiKey: z.string().max(512).optional(),
+  scope: ByokScopeSchema.default('personal'),
+  extraHeaders: z.record(z.string().max(256)).optional(),
+  capabilities: ProviderCapabilitiesSchema.partial().optional(),
+  priority: z.number().int().min(0).max(1000).optional(),
+});
+export type CreateCustomProviderRequest = z.infer<
+  typeof CreateCustomProviderRequestSchema
+>;
+
+export const UpdateCustomProviderRequestSchema = z.object({
+  name: z.string().min(1).max(80).optional(),
+  protocol: AIProtocolSchema.optional(),
+  baseUrl: z.string().min(1).max(500).optional(),
+  defaultModel: z.string().min(1).max(180).optional(),
+  apiKey: z.string().max(512).nullable().optional(),
+  extraHeaders: z.record(z.string().max(256)).optional(),
+  capabilities: ProviderCapabilitiesSchema.partial().optional(),
+  priority: z.number().int().min(0).max(1000).optional(),
+  cachedModels: z.array(CatalogModelSchema).optional(),
+});
+export type UpdateCustomProviderRequest = z.infer<
+  typeof UpdateCustomProviderRequestSchema
+>;
+
 export const ProviderAvailabilitySchema = z.object({
   provider: AIProviderSchema,
   displayName: z.string(),
+  protocol: AIProtocolSchema.optional(),
+  baseUrl: z.string().optional(),
+  isCustom: z.boolean().optional(),
+  requiresApiKey: z.boolean().optional(),
+  capabilities: ProviderCapabilitiesSchema.optional(),
+  priority: z.number().int().optional(),
+  defaultModel: z.string().optional(),
+  maskedPreview: z.string().nullable().optional(),
   activeSource: EffectiveKeySourceSchema,
   hasPersonalKey: z.boolean(),
   hasWorkspaceKey: z.boolean(),

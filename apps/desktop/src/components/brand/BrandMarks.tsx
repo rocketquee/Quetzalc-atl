@@ -2,6 +2,7 @@ import { BrandIcon } from './BrandIcon.tsx';
 
 export type BrandProviderId =
   | 'openai'
+  | 'nvidia'
   | 'anthropic'
   | 'gemini'
   | 'groq'

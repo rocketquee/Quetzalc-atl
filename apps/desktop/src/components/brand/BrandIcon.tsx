@@ -9,6 +9,7 @@ import {
 
 // Official AI provider SVGs from @lobehub/icons-static-svg (MIT, zero UI framework deps)
 import openaiSvg from '@lobehub/icons-static-svg/icons/openai.svg';
+import nvidiaColorSvg from '@lobehub/icons-static-svg/icons/nvidia-color.svg';
 import claudeColorSvg from '@lobehub/icons-static-svg/icons/claude-color.svg';
 import geminiColorSvg from '@lobehub/icons-static-svg/icons/gemini-color.svg';
 import groqSvg from '@lobehub/icons-static-svg/icons/groq.svg';
@@ -37,6 +38,7 @@ import linearSvg from '../../assets/brands/linear.svg';
 export type BrandId =
   // AI Providers
   | 'openai'
+  | 'nvidia'
   | 'anthropic'
   | 'claude'
   | 'gemini'
@@ -83,6 +85,7 @@ export interface BrandIconProps {
 const IMAGE_SOURCES: Partial<Record<BrandId, string>> = {
   // AI providers (@lobehub/icons-static-svg)
   openai: openaiSvg,
+  nvidia: nvidiaColorSvg,
   anthropic: claudeColorSvg,
   claude: claudeColorSvg,
   gemini: geminiColorSvg,
@@ -122,6 +125,7 @@ const SIMPLE_ICONS: Partial<Record<BrandId, SimpleIcon>> = {
 
 const VALID_BRAND_IDS: ReadonlySet<string> = new Set<BrandId>([
   'openai',
+  'nvidia',
   'anthropic',
   'claude',
   'gemini',
@@ -159,7 +163,9 @@ const VALID_BRAND_IDS: ReadonlySet<string> = new Set<BrandId>([
 export function resolveBrandId(raw?: string | null): BrandId | null {
   if (!raw) return null;
   const key = raw.trim().toLowerCase();
+  if (key.startsWith('custom:') || key.startsWith('custom-')) return 'custom';
   if (key === 'gpt' || key === 'chatgpt') return 'openai';
+  if (key === 'nvidia-nim' || key === 'nvidia_nim') return 'nvidia';
   if (key === 'google_gemini') return 'gemini';
   if (key === 'groq_openrouter') return 'openrouter';
   if (key === 'docs') return 'google_docs';

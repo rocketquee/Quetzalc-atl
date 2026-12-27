@@ -1,9 +1,14 @@
 import type {
+  AIProtocol,
   AIProvider,
   ChatMessageInput,
+  ImageProvider,
   KeyValidationResult,
   ModelModality,
+  ProviderCapabilities,
+  ProviderErrorCode,
 } from '@quetzalcoatl/contracts';
+import { classifyProviderHttpStatus } from './http-utils.js';
 
 export interface ModelDescriptor {
   id: string;
@@ -36,7 +41,7 @@ export interface NormalizedChatRequest {
 }
 
 export interface NormalizedImageRequest {
-  provider: Extract<AIProvider, 'openrouter' | 'openai' | 'gemini'>;
+  provider: ImageProvider;
   modelId: string;
   prompt: string;
   size: '1024x1024' | '1536x1024' | '1024x1536';
@@ -44,7 +49,7 @@ export interface NormalizedImageRequest {
 }
 
 export interface NormalizedImageResult {
-  provider: Extract<AIProvider, 'openrouter' | 'openai' | 'gemini'>;
+  provider: ImageProvider;
   modelId: string;
   prompt: string;
   revisedPrompt: string | null;
@@ -56,57 +61,88 @@ export interface NormalizedImageResult {
 
 export type StreamChunk =
   | { type: 'delta'; text: string }
+  | { type: 'reasoning'; text: string }
   | { type: 'usage'; usage: TokenUsage; cost: CostEstimate }
   | { type: 'done' };
+
+export interface ValidateKeyOptions {
+  modelId?: string;
+  skipInferenceCheck?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface ListModelsOptions {
+  strict?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface ProviderAdapterDefinition {
+  id: AIProvider;
+  displayName: string;
+  protocol: AIProtocol;
+  baseUrl: string;
+  requiresApiKey: boolean;
+  capabilities: ProviderCapabilities;
+  priority: number;
+  defaultModels: ModelDescriptor[];
+  imageModels?: ModelDescriptor[];
+  extraHeaders?: Record<string, string>;
+}
 
 export function describeProviderHttpStatus(
   status: number,
   displayName: string,
-): { statusLabel: string; reason: string } {
-  if (status === 401 || status === 403) {
-    return {
-      statusLabel: '401 Llave inválida',
-      reason: `401 Llave inválida o sin permisos en ${displayName}`,
-    };
-  }
-  if (status === 429) {
-    return {
-      statusLabel: '429 Sin cuota',
-      reason: `429 Sin cuota o límite de solicitudes excedido en ${displayName}`,
-    };
-  }
+): { statusLabel: string; reason: string; code: ProviderErrorCode } {
+  const info = classifyProviderHttpStatus(status, displayName);
   return {
-    statusLabel: `HTTP ${status}`,
-    reason: `HTTP ${status} desde ${displayName}`,
+    statusLabel: info.statusLabel,
+    reason: info.reason,
+    code: info.code,
   };
 }
 
 export class ProviderHttpError extends Error {
   readonly statusCode: number;
   readonly statusLabel: string;
+  readonly errorCode: ProviderErrorCode;
   readonly provider: AIProvider;
 
   constructor(provider: AIProvider, statusCode: number, displayName: string) {
-    const info = describeProviderHttpStatus(statusCode, displayName);
+    const info = classifyProviderHttpStatus(statusCode, displayName);
     super(info.reason);
     this.name = 'ProviderHttpError';
     this.provider = provider;
     this.statusCode = statusCode;
     this.statusLabel = info.statusLabel;
+    this.errorCode = info.code;
   }
 }
 
 export interface AIProviderAdapter {
   readonly id: AIProvider;
   readonly displayName: string;
+  readonly protocol: AIProtocol;
+  readonly baseUrl: string;
+  readonly requiresApiKey: boolean;
+  readonly capabilities: ProviderCapabilities;
+  readonly priority: number;
   readonly defaultModels: ModelDescriptor[];
   readonly imageModels?: ModelDescriptor[];
-  validateKey(apiKey: string, fetchImpl?: typeof fetch): Promise<KeyValidationResult>;
-  listModels(apiKey: string, fetchImpl?: typeof fetch): Promise<ModelDescriptor[]>;
+  validateKey(
+    apiKey: string,
+    fetchImpl?: typeof fetch,
+    options?: ValidateKeyOptions,
+  ): Promise<KeyValidationResult>;
+  listModels(
+    apiKey: string,
+    fetchImpl?: typeof fetch,
+    options?: ListModelsOptions,
+  ): Promise<ModelDescriptor[]>;
   streamCompletion(
     request: NormalizedChatRequest,
     apiKey: string,
     fetchImpl?: typeof fetch,
+    signal?: AbortSignal,
   ): AsyncIterable<StreamChunk>;
   generateImage?(
     request: NormalizedImageRequest,

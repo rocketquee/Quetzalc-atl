@@ -1,20 +1,30 @@
 import type { KeyValidationResult } from '@quetzalcoatl/contracts';
+import {
+  classifyNetworkError,
+  classifyProviderHttpStatus,
+  fetchWithTimeout,
+  PROVIDER_TIMEOUTS_MS,
+} from '../http-utils.js';
 import { estimateModelCost } from '../pricing.js';
 import { parseSseDataLines } from '../sse.js';
 import {
-  describeProviderHttpStatus,
   ProviderHttpError,
   type AIProviderAdapter,
+  type ListModelsOptions,
   type ModelDescriptor,
   type NormalizedChatRequest,
   type NormalizedImageRequest,
   type NormalizedImageResult,
+  type ProviderAdapterDefinition,
   type StreamChunk,
+  type ValidateKeyOptions,
 } from '../types.js';
+import { normalizeBaseUrl, sanitizeCustomHeaders } from '../url-security.js';
 
-const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+export const GEMINI_DEFAULT_BASE =
+  'https://generativelanguage.googleapis.com/v1beta';
 
-const DEFAULT_MODELS: ModelDescriptor[] = [
+export const GEMINI_DEFAULT_MODELS: ModelDescriptor[] = [
   {
     id: 'gemini-2.5-flash',
     label: 'Gemini 2.5 Flash',
@@ -33,7 +43,7 @@ const DEFAULT_MODELS: ModelDescriptor[] = [
   },
 ];
 
-const IMAGE_MODELS: ModelDescriptor[] = [
+export const GEMINI_IMAGE_MODELS: ModelDescriptor[] = [
   {
     id: 'imagen-3.0-generate-002',
     label: 'Imagen 3',
@@ -52,240 +62,423 @@ const IMAGE_MODELS: ModelDescriptor[] = [
   },
 ];
 
-export const geminiAdapter: AIProviderAdapter = {
-  id: 'gemini',
-  displayName: 'Google Gemini API',
-  defaultModels: DEFAULT_MODELS,
-  imageModels: IMAGE_MODELS,
+export function createGeminiAdapter(
+  def: ProviderAdapterDefinition,
+): AIProviderAdapter {
+  const baseUrl = normalizeBaseUrl(def.baseUrl);
+  const safeExtraHeaders = sanitizeCustomHeaders(def.extraHeaders);
 
-  async validateKey(
-    apiKey: string,
-    fetchImpl: typeof fetch = fetch,
-  ): Promise<KeyValidationResult> {
-    const checkedAt = new Date().toISOString();
-    const startedAt = Date.now();
-    try {
-      const res = await fetchImpl(
-        `${GEMINI_BASE}/models?key=${encodeURIComponent(apiKey)}`,
-      );
-      const latencyMs = Math.max(0, Date.now() - startedAt);
-      if (!res.ok) {
-        const info = describeProviderHttpStatus(res.status, 'Google Gemini API');
+  const authHeaders = (apiKey: string): Record<string, string> => ({
+    'Content-Type': 'application/json',
+    ...safeExtraHeaders,
+    'x-goog-api-key': apiKey.trim(),
+  });
+
+  return {
+    id: def.id,
+    displayName: def.displayName,
+    protocol: 'google-gemini',
+    baseUrl,
+    requiresApiKey: def.requiresApiKey,
+    capabilities: def.capabilities,
+    priority: def.priority,
+    defaultModels: def.defaultModels,
+    imageModels: def.imageModels,
+
+    async validateKey(
+      apiKey: string,
+      fetchImpl: typeof fetch = fetch,
+      options?: ValidateKeyOptions,
+    ): Promise<KeyValidationResult> {
+      const checkedAt = new Date().toISOString();
+      const startedAt = Date.now();
+      const testModelId = options?.modelId?.trim() || def.defaultModels[0]?.id;
+      let availableModelsCount: number | undefined;
+
+      // Level 1: Auth / Network via GET /models using header (never expose key in query string)
+      try {
+        const res = await fetchWithTimeout(
+          `${baseUrl}/models`,
+          {
+            method: 'GET',
+            headers: authHeaders(apiKey),
+          },
+          PROVIDER_TIMEOUTS_MS.test,
+          fetchImpl,
+          options?.signal,
+        );
+        if (!res.ok) {
+          const info = classifyProviderHttpStatus(res.status, def.displayName);
+          return {
+            valid: false,
+            provider: def.id,
+            checkedAt,
+            statusCode: info.statusCode,
+            statusLabel: info.statusLabel,
+            errorCode: info.code,
+            reason: info.reason,
+            latencyMs: Math.max(0, Date.now() - startedAt),
+            testedModelId: testModelId,
+            levels: { authNetwork: 'failed', inference: 'skipped' },
+          };
+        }
+        try {
+          const json = (await res.json()) as { models?: unknown[] };
+          availableModelsCount = Array.isArray(json.models)
+            ? json.models.length
+            : def.defaultModels.length;
+        } catch {
+          availableModelsCount = def.defaultModels.length;
+        }
+      } catch (err) {
+        const info = classifyNetworkError(
+          err,
+          def.displayName,
+          PROVIDER_TIMEOUTS_MS.test,
+        );
         return {
           valid: false,
-          provider: 'gemini',
+          provider: def.id,
           checkedAt,
-          statusCode: res.status,
           statusLabel: info.statusLabel,
+          errorCode: info.code,
           reason: info.reason,
-          latencyMs,
+          latencyMs: Math.max(0, Date.now() - startedAt),
+          testedModelId: testModelId,
+          levels: { authNetwork: 'failed', inference: 'skipped' },
         };
       }
-      const json = (await res.json()) as { models?: unknown[] };
-      return {
-        valid: true,
-        provider: 'gemini',
-        checkedAt,
-        statusCode: res.status,
-        statusLabel: 'OK',
-        latencyMs,
-        availableModelsCount: Array.isArray(json.models)
-          ? json.models.length
-          : DEFAULT_MODELS.length,
-      };
-    } catch (err) {
-      return {
-        valid: false,
-        provider: 'gemini',
-        checkedAt,
-        statusLabel: 'Error de red',
-        latencyMs: Math.max(0, Date.now() - startedAt),
-        reason: err instanceof Error ? err.message : 'Error de red',
-      };
-    }
-  },
 
-  async listModels(
-    apiKey: string,
-    fetchImpl: typeof fetch = fetch,
-  ): Promise<ModelDescriptor[]> {
-    const res = await fetchImpl(`${GEMINI_BASE}/models?key=${encodeURIComponent(apiKey)}`);
-    if (!res.ok) return DEFAULT_MODELS;
-    const json = (await res.json()) as { models?: Array<{ name?: string; displayName?: string }> };
-    if (!Array.isArray(json.models) || json.models.length === 0) return DEFAULT_MODELS;
-    return json.models
-      .filter((m): m is { name: string; displayName?: string } => typeof m.name === 'string')
-      .slice(0, 30)
-      .map((m) => {
-        const cleanId = m.name.replace(/^models\//, '');
+      if (options?.skipInferenceCheck || !testModelId) {
         return {
-          id: cleanId,
-          label: m.displayName ?? cleanId,
-          provider: 'gemini',
-          supportsPromptCaching: true,
+          valid: true,
+          provider: def.id,
+          checkedAt,
+          statusCode: 200,
+          statusLabel: 'OK',
+          errorCode: 'OK',
+          latencyMs: Math.max(0, Date.now() - startedAt),
+          availableModelsCount,
+          testedModelId: testModelId,
+          levels: { authNetwork: 'ok', inference: 'skipped' },
         };
-      });
-  },
-
-  async *streamCompletion(
-    request: NormalizedChatRequest,
-    apiKey: string,
-    fetchImpl: typeof fetch = fetch,
-  ): AsyncIterable<StreamChunk> {
-    const contents = request.messages
-      .filter((m) => m.role !== 'system')
-      .map((m) => ({
-        role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: m.content }],
-      }));
-
-    const body: Record<string, unknown> = {
-      contents,
-      generationConfig: {
-        temperature: request.temperature,
-        maxOutputTokens: request.maxTokens,
-      },
-    };
-    if (request.systemPrompt) {
-      body.systemInstruction = { parts: [{ text: request.systemPrompt }] };
-    }
-
-    const url = `${GEMINI_BASE}/models/${encodeURIComponent(request.modelId)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
-    const res = await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-
-    if (!res.ok || !res.body) {
-      throw new ProviderHttpError('gemini', res.status, 'Google Gemini API');
-    }
-
-    for await (const data of parseSseDataLines(res.body)) {
-      if (!data || data === '[DONE]') continue;
-      try {
-        const parsed = JSON.parse(data) as {
-          candidates?: Array<{
-            content?: { parts?: Array<{ text?: string }> };
-          }>;
-          usageMetadata?: {
-            promptTokenCount?: number;
-            candidatesTokenCount?: number;
-            cachedContentTokenCount?: number;
-          };
-        };
-        const text = parsed.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (typeof text === 'string' && text.length > 0) {
-          yield { type: 'delta', text };
-        }
-        if (parsed.usageMetadata) {
-          const usage = {
-            promptTokens: parsed.usageMetadata.promptTokenCount ?? 0,
-            completionTokens: parsed.usageMetadata.candidatesTokenCount ?? 0,
-            cachedPromptTokens: parsed.usageMetadata.cachedContentTokenCount ?? 0,
-          };
-          yield {
-            type: 'usage',
-            usage,
-            cost: estimateModelCost(usage, request.modelId),
-          };
-        }
-      } catch {
-        // Ignore non-JSON fragments
       }
-    }
-    yield { type: 'done' };
-  },
 
-  async generateImage(
-    request: NormalizedImageRequest,
-    apiKey: string,
-    fetchImpl: typeof fetch = fetch,
-  ): Promise<NormalizedImageResult> {
-    const aspectRatio =
-      request.aspectRatio ??
-      (request.size === '1536x1024'
-        ? '16:9'
-        : request.size === '1024x1536'
-          ? '9:16'
-          : '1:1');
+      // Level 2: Minimal inference check
+      try {
+        const inferRes = await fetchWithTimeout(
+          `${baseUrl}/models/${encodeURIComponent(testModelId)}:generateContent`,
+          {
+            method: 'POST',
+            headers: authHeaders(apiKey),
+            body: JSON.stringify({
+              contents: [
+                { role: 'user', parts: [{ text: 'Responde solo: OK' }] },
+              ],
+              generationConfig: { maxOutputTokens: 5 },
+            }),
+          },
+          PROVIDER_TIMEOUTS_MS.test,
+          fetchImpl,
+          options?.signal,
+        );
+        const latencyMs = Math.max(0, Date.now() - startedAt);
+        if (!inferRes.ok) {
+          const info = classifyProviderHttpStatus(
+            inferRes.status,
+            def.displayName,
+          );
+          return {
+            valid: false,
+            provider: def.id,
+            checkedAt,
+            statusCode: info.statusCode,
+            statusLabel: info.statusLabel,
+            errorCode: info.code,
+            reason: `${info.reason} (modelo: ${testModelId})`,
+            latencyMs,
+            availableModelsCount,
+            testedModelId: testModelId,
+            levels: { authNetwork: 'ok', inference: 'failed' },
+          };
+        }
+        return {
+          valid: true,
+          provider: def.id,
+          checkedAt,
+          statusCode: inferRes.status,
+          statusLabel: 'OK',
+          errorCode: 'OK',
+          latencyMs,
+          availableModelsCount,
+          testedModelId: testModelId,
+          levels: { authNetwork: 'ok', inference: 'ok' },
+          reason: `Auth/red e inferencia verificadas (${testModelId}).`,
+        };
+      } catch (err) {
+        const info = classifyNetworkError(
+          err,
+          def.displayName,
+          PROVIDER_TIMEOUTS_MS.test,
+        );
+        return {
+          valid: false,
+          provider: def.id,
+          checkedAt,
+          statusLabel: info.statusLabel,
+          errorCode: info.code,
+          reason: info.reason,
+          latencyMs: Math.max(0, Date.now() - startedAt),
+          availableModelsCount,
+          testedModelId: testModelId,
+          levels: { authNetwork: 'ok', inference: 'failed' },
+        };
+      }
+    },
 
-    if (request.modelId.startsWith('imagen-')) {
-      const url = `${GEMINI_BASE}/models/${encodeURIComponent(request.modelId)}:predict?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetchImpl(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          instances: [{ prompt: request.prompt }],
-          parameters: { sampleCount: 1, aspectRatio },
-        }),
-      });
+    async listModels(
+      apiKey: string,
+      fetchImpl: typeof fetch = fetch,
+      options?: ListModelsOptions,
+    ): Promise<ModelDescriptor[]> {
+      const res = await fetchWithTimeout(
+        `${baseUrl}/models`,
+        {
+          method: 'GET',
+          headers: authHeaders(apiKey),
+        },
+        PROVIDER_TIMEOUTS_MS.models,
+        fetchImpl,
+        options?.signal,
+      );
       if (!res.ok) {
-        throw new ProviderHttpError('gemini', res.status, 'Google Gemini API');
+        if (options?.strict) {
+          throw new ProviderHttpError(def.id, res.status, def.displayName);
+        }
+        return def.defaultModels;
       }
       const json = (await res.json()) as {
-        predictions?: Array<{
-          bytesBase64Encoded?: string;
-          mimeType?: string;
+        models?: Array<{
+          name?: string;
+          displayName?: string;
+          supportedGenerationMethods?: string[];
         }>;
       };
-      const pred = json.predictions?.[0];
-      if (!pred?.bytesBase64Encoded) {
-        throw new Error('Google Imagen no devolvió bytesBase64Encoded.');
+      if (!Array.isArray(json.models) || json.models.length === 0) {
+        return def.defaultModels;
       }
-      const mimeType = pred.mimeType ?? 'image/png';
+      const out: ModelDescriptor[] = [];
+      for (const m of json.models) {
+        if (typeof m.name !== 'string') continue;
+        if (
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.length > 0 &&
+          !m.supportedGenerationMethods.includes('generateContent')
+        ) {
+          continue;
+        }
+        const cleanId = m.name.replace(/^models\//, '');
+        out.push({
+          id: cleanId,
+          label: m.displayName ?? cleanId,
+          provider: def.id,
+          brand: 'Google',
+          modality: 'multimodal',
+          supportsPromptCaching: true,
+        });
+        if (out.length >= 60) break;
+      }
+      return out.length > 0 ? out : def.defaultModels;
+    },
+
+    async *streamCompletion(
+      request: NormalizedChatRequest,
+      apiKey: string,
+      fetchImpl: typeof fetch = fetch,
+      signal?: AbortSignal,
+    ): AsyncIterable<StreamChunk> {
+      const contents = request.messages
+        .filter((m) => m.role !== 'system')
+        .map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }],
+        }));
+
+      const generationConfig: Record<string, unknown> = {};
+      if (request.temperature !== undefined) {
+        generationConfig.temperature = request.temperature;
+      }
+      if (request.maxTokens !== undefined) {
+        generationConfig.maxOutputTokens = request.maxTokens;
+      }
+
+      const body: Record<string, unknown> = { contents, generationConfig };
+      if (request.systemPrompt) {
+        body.systemInstruction = { parts: [{ text: request.systemPrompt }] };
+      }
+
+      const url = `${baseUrl}/models/${encodeURIComponent(request.modelId)}:streamGenerateContent?alt=sse`;
+      const res = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: authHeaders(apiKey),
+          body: JSON.stringify(body),
+        },
+        PROVIDER_TIMEOUTS_MS.inference,
+        fetchImpl,
+        signal,
+      );
+
+      if (!res.ok || !res.body) {
+        throw new ProviderHttpError(def.id, res.status, def.displayName);
+      }
+
+      for await (const data of parseSseDataLines(res.body)) {
+        if (!data || data === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(data) as {
+            candidates?: Array<{
+              content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+            }>;
+            usageMetadata?: {
+              promptTokenCount?: number;
+              candidatesTokenCount?: number;
+              cachedContentTokenCount?: number;
+            };
+          };
+          const parts = parsed.candidates?.[0]?.content?.parts ?? [];
+          for (const part of parts) {
+            if (typeof part.text === 'string' && part.text.length > 0) {
+              if (part.thought) {
+                yield { type: 'reasoning', text: part.text };
+              } else {
+                yield { type: 'delta', text: part.text };
+              }
+            }
+          }
+          if (parsed.usageMetadata) {
+            const usage = {
+              promptTokens: parsed.usageMetadata.promptTokenCount ?? 0,
+              completionTokens: parsed.usageMetadata.candidatesTokenCount ?? 0,
+              cachedPromptTokens:
+                parsed.usageMetadata.cachedContentTokenCount ?? 0,
+            };
+            yield {
+              type: 'usage',
+              usage,
+              cost: estimateModelCost(usage, request.modelId),
+            };
+          }
+        } catch {
+          // Ignore non-JSON fragments
+        }
+      }
+      yield { type: 'done' };
+    },
+
+    async generateImage(
+      request: NormalizedImageRequest,
+      apiKey: string,
+      fetchImpl: typeof fetch = fetch,
+    ): Promise<NormalizedImageResult> {
+      const aspectRatio =
+        request.aspectRatio ??
+        (request.size === '1536x1024'
+          ? '16:9'
+          : request.size === '1024x1536'
+            ? '9:16'
+            : '1:1');
+
+      if (request.modelId.startsWith('imagen-')) {
+        const url = `${baseUrl}/models/${encodeURIComponent(request.modelId)}:predict`;
+        const res = await fetchWithTimeout(
+          url,
+          {
+            method: 'POST',
+            headers: authHeaders(apiKey),
+            body: JSON.stringify({
+              instances: [{ prompt: request.prompt }],
+              parameters: { sampleCount: 1, aspectRatio },
+            }),
+          },
+          PROVIDER_TIMEOUTS_MS.inference,
+          fetchImpl,
+        );
+        if (!res.ok) {
+          throw new ProviderHttpError(def.id, res.status, def.displayName);
+        }
+        const json = (await res.json()) as {
+          predictions?: Array<{
+            bytesBase64Encoded?: string;
+            mimeType?: string;
+          }>;
+        };
+        const pred = json.predictions?.[0];
+        if (!pred?.bytesBase64Encoded) {
+          throw new Error('Google Imagen no devolvió bytesBase64Encoded.');
+        }
+        const mimeType = pred.mimeType ?? 'image/png';
+        return {
+          provider: 'gemini',
+          modelId: request.modelId,
+          prompt: request.prompt,
+          revisedPrompt: null,
+          imageUrl: null,
+          dataUrl: `data:${mimeType};base64,${pred.bytesBase64Encoded}`,
+          mimeType,
+          estimatedCostUsd: 0.03,
+        };
+      }
+
+      const url = `${baseUrl}/models/${encodeURIComponent(request.modelId)}:generateContent`;
+      const res = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: authHeaders(apiKey),
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: request.prompt }] }],
+            generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+          }),
+        },
+        PROVIDER_TIMEOUTS_MS.inference,
+        fetchImpl,
+      );
+      if (!res.ok) {
+        throw new ProviderHttpError(def.id, res.status, def.displayName);
+      }
+      const json = (await res.json()) as {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{
+              text?: string;
+              inlineData?: { mimeType?: string; data?: string };
+            }>;
+          };
+        }>;
+      };
+      const parts = json.candidates?.[0]?.content?.parts ?? [];
+      const imgPart = parts.find((p) => p.inlineData?.data);
+      if (!imgPart?.inlineData?.data) {
+        throw new Error('Google Gemini no devolvió inlineData de imagen.');
+      }
+      const mimeType = imgPart.inlineData.mimeType ?? 'image/png';
+      const textPart = parts.find(
+        (p) => typeof p.text === 'string' && p.text.trim(),
+      );
       return {
         provider: 'gemini',
         modelId: request.modelId,
         prompt: request.prompt,
-        revisedPrompt: null,
+        revisedPrompt: textPart?.text?.trim() ?? null,
         imageUrl: null,
-        dataUrl: `data:${mimeType};base64,${pred.bytesBase64Encoded}`,
+        dataUrl: `data:${mimeType};base64,${imgPart.inlineData.data}`,
         mimeType,
         estimatedCostUsd: 0.03,
       };
-    }
+    },
 
-    const url = `${GEMINI_BASE}/models/${encodeURIComponent(request.modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: request.prompt }] }],
-        generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
-      }),
-    });
-    if (!res.ok) {
-      throw new ProviderHttpError('gemini', res.status, 'Google Gemini API');
-    }
-    const json = (await res.json()) as {
-      candidates?: Array<{
-        content?: {
-          parts?: Array<{
-            text?: string;
-            inlineData?: { mimeType?: string; data?: string };
-          }>;
-        };
-      }>;
-    };
-    const parts = json.candidates?.[0]?.content?.parts ?? [];
-    const imgPart = parts.find((p) => p.inlineData?.data);
-    if (!imgPart?.inlineData?.data) {
-      throw new Error('Google Gemini no devolvió inlineData de imagen.');
-    }
-    const mimeType = imgPart.inlineData.mimeType ?? 'image/png';
-    const textPart = parts.find((p) => typeof p.text === 'string' && p.text.trim());
-    return {
-      provider: 'gemini',
-      modelId: request.modelId,
-      prompt: request.prompt,
-      revisedPrompt: textPart?.text?.trim() ?? null,
-      imageUrl: null,
-      dataUrl: `data:${mimeType};base64,${imgPart.inlineData.data}`,
-      mimeType,
-      estimatedCostUsd: 0.03,
-    };
-  },
-
-  estimateCost: estimateModelCost,
-};
+    estimateCost: estimateModelCost,
+  };
+}

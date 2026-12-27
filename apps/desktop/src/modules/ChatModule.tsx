@@ -34,9 +34,11 @@ import {
 } from 'lucide-react';
 import type {
   AIProvider,
+  CatalogModel,
   ChatMessageRecord,
   ChatThread,
   ContextChunkMatch,
+  CustomProviderRecord,
   ExtractDocumentResponse,
   GenerateImageResponse,
   ImageProvider,
@@ -73,6 +75,7 @@ interface Props {
   contextVersionId: string;
   providers: ProviderInfo[];
   modelCatalog: WorkspaceModelsResponse | null;
+  customProviders?: CustomProviderRecord[];
   integrations?: UserIntegrationSummary[];
   onNavigateToByok: () => void;
   onNavigateToExtensions?: () => void;
@@ -116,6 +119,7 @@ export function ChatModule({
   contextVersionId,
   providers,
   modelCatalog,
+  customProviders = [],
   integrations = [],
   onNavigateToByok,
   onNavigateToExtensions,
@@ -185,11 +189,54 @@ export function ChatModule({
     return personalThreads.find((t) => t.id === activeThreadId) ?? masterThread;
   }, [masterThread, personalThreads, activeThreadId]);
 
+  const [syncedModelsByProvider, setSyncedModelsByProvider] = useState<
+    Record<string, CatalogModel[]>
+  >({});
+  const [syncingModels, setSyncingModels] = useState(false);
+
+  const customProviderById = useMemo(
+    () => new Map(customProviders.map((cp) => [cp.providerId, cp])),
+    [customProviders],
+  );
+
+  const combinedProviders = useMemo(() => {
+    const builtin = providers.map((p) => ({
+      id: p.id as AIProvider,
+      displayName: p.displayName,
+      defaultModels: p.defaultModels,
+      isCustom: false,
+      requiresApiKey: p.id !== 'ollama' && p.id !== 'lmstudio',
+    }));
+    const custom = customProviders.map((cp) => ({
+      id: cp.providerId as AIProvider,
+      displayName: cp.name,
+      defaultModels: [
+        { id: cp.defaultModel, label: cp.defaultModel, provider: cp.providerId },
+        ...cp.cachedModels
+          .filter((m) => m.id !== cp.defaultModel)
+          .map((m) => ({ id: m.id, label: m.label, provider: cp.providerId })),
+      ],
+      isCustom: true,
+      requiresApiKey: cp.requiresApiKey,
+    }));
+    return [...builtin, ...custom];
+  }, [providers, customProviders]);
+
+  const isDeletedCustomProvider = useCallback(
+    (provId?: string | null) =>
+      Boolean(
+        provId &&
+          provId.startsWith('custom:') &&
+          !customProviderById.has(provId),
+      ),
+    [customProviderById],
+  );
+
   const providerAvailability = useMemo(() => {
     const map = new Map<AIProvider, { configured: boolean; source: string }>();
     for (const p of modelCatalog?.providers ?? []) {
       map.set(p.provider, {
-        configured: p.activeSource !== 'none',
+        configured: p.activeSource !== 'none' || p.requiresApiKey === false,
         source: p.activeSource,
       });
     }
@@ -197,19 +244,60 @@ export function ChatModule({
   }, [modelCatalog]);
 
   const selectableModels = useMemo(() => {
+    const synced = syncedModelsByProvider[provider] ?? [];
     const fromCatalog = (modelCatalog?.availableModels ?? []).filter(
       (m) => m.provider === provider,
     );
-    if (fromCatalog.length > 0) return fromCatalog;
-    return (
-      providers.find((p) => p.id === provider)?.defaultModels ?? [
-        { id: modelId, label: modelId, provider },
-      ]
-    );
-  }, [modelCatalog, provider, providers, modelId]);
+    const fromList =
+      combinedProviders.find((p) => p.id === provider)?.defaultModels ?? [];
+    const merged: Array<{ id: string; label: string }> = [];
+    const seen = new Set<string>();
+    for (const m of [...synced, ...fromCatalog, ...fromList]) {
+      if (!m?.id || seen.has(m.id)) continue;
+      seen.add(m.id);
+      merged.push({ id: m.id, label: m.label || m.id });
+    }
+    return merged.length > 0 ? merged : [{ id: modelId, label: modelId }];
+  }, [
+    syncedModelsByProvider,
+    modelCatalog,
+    combinedProviders,
+    provider,
+    modelId,
+  ]);
 
   const activeProviderConfigured =
-    providerAvailability.get(provider)?.configured ?? false;
+    !isDeletedCustomProvider(provider) &&
+    (providerAvailability.get(provider)?.configured ?? false);
+
+  async function handleSyncActiveProviderModels() {
+    if (syncingModels || isDeletedCustomProvider(provider)) return;
+    setSyncingModels(true);
+    setError(null);
+    try {
+      const localSecret = await keychainGet(`byok:${provider}`);
+      const res = await api.syncProviderModels(
+        workspaceId,
+        token,
+        { provider },
+        localSecret,
+      );
+      setSyncedModelsByProvider((prev) => ({
+        ...prev,
+        [provider]: res.models,
+      }));
+      setDocNotice(`${res.count} modelo(s) sincronizados (${res.latencyMs} ms).`);
+      window.setTimeout(() => setDocNotice(null), 2600);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudieron sincronizar los modelos.',
+      );
+    } finally {
+      setSyncingModels(false);
+    }
+  }
 
   const updateModelSelection = useCallback(
     (nextProvider: AIProvider, nextModelId: string) => {
@@ -991,8 +1079,9 @@ export function ChatModule({
                     const firstFromCatalog = modelCatalog?.availableModels.find(
                       (m) => m.provider === nextProv,
                     );
-                    const firstDefault = providers.find((p) => p.id === nextProv)
-                      ?.defaultModels[0];
+                    const firstDefault = combinedProviders.find(
+                      (p) => p.id === nextProv,
+                    )?.defaultModels[0];
                     updateModelSelection(
                       nextProv,
                       firstFromCatalog?.id ?? firstDefault?.id ?? modelId,
@@ -1001,29 +1090,58 @@ export function ChatModule({
                   aria-label="Proveedor de IA"
                   className="h-full bg-transparent pr-1 text-[12px] font-medium text-[#0A1210] focus:outline-none"
                 >
-                  {providers.map((p) => {
-                    const ok = providerAvailability.get(p.id)?.configured ?? false;
+                  {isDeletedCustomProvider(provider) && (
+                    <option value={provider}>
+                      Proveedor personalizado (eliminado)
+                    </option>
+                  )}
+                  {combinedProviders.map((p) => {
+                    const ok =
+                      providerAvailability.get(p.id)?.configured ??
+                      !p.requiresApiKey;
                     return (
                       <option key={p.id} value={p.id}>
-                        {p.displayName} {ok ? '· Listo' : '· Sin llave'}
+                        {p.displayName}{' '}
+                        {p.isCustom ? '(Custom) ' : ''}
+                        {ok ? '· Listo' : '· Sin llave'}
                       </option>
                     );
                   })}
                 </select>
               </div>
 
-              <select
-                value={modelId}
-                onChange={(e) => updateModelSelection(provider, e.target.value)}
-                aria-label="Modelo"
-                className="h-8 max-w-[200px] rounded-lg border border-[#E5E7EB] bg-white px-2.5 font-mono text-[11.5px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
-              >
-                {selectableModels.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
+              <div className="flex h-8 items-center rounded-lg border border-[#E5E7EB] bg-white focus-within:border-[#0F5C5C]">
+                <input
+                  type="text"
+                  list="qtz-chat-models"
+                  value={modelId}
+                  onChange={(e) => updateModelSelection(provider, e.target.value)}
+                  aria-label="Modelo"
+                  placeholder="ID del modelo"
+                  className="h-full w-[190px] bg-transparent px-2.5 font-mono text-[11.5px] text-[#0A1210] focus:outline-none"
+                />
+                <datalist id="qtz-chat-models">
+                  {selectableModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </datalist>
+                <button
+                  type="button"
+                  disabled={syncingModels || isDeletedCustomProvider(provider)}
+                  onClick={() => void handleSyncActiveProviderModels()}
+                  title="Sincronizar modelos desde el proveedor"
+                  aria-label="Sincronizar modelos"
+                  className="flex h-full items-center border-l border-[#E5E7EB] px-2 text-[#43565C] hover:text-[#0F5C5C] disabled:opacity-40"
+                >
+                  {syncingModels ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
 
               <button
                 type="button"
@@ -1114,7 +1232,9 @@ export function ChatModule({
                   const isUser = msg.role === 'user';
                   const authorLabel = isUser
                     ? msg.authorName || currentUserName
-                    : `${msg.model || 'IA'}`;
+                    : isDeletedCustomProvider(msg.provider)
+                      ? `Proveedor personalizado (eliminado)${msg.model ? ` · ${msg.model}` : ''}`
+                      : `${msg.model || 'IA'}`;
                   return (
                     <div
                       key={msg.id}
