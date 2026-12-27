@@ -1,36 +1,34 @@
 @import "tailwindcss";
 
 /*
- * Quetzalcoatl v2 Design System — Three-Layer Pigment Token Architecture
- * Obsidian + Jade Imperial + Turquesa Pluma + Oro Cempasuchil + Grana Cochinilla
- * Applied skills: ui-ux-pro-max, ui-styling, logo-generator, frontend-design, unslop
+ * Quetzalcóatl Design System — Obsidian (#0A1210) + Pure White (#FFFFFF) + Deep Teal (#0F5C5C)
  */
 
 @theme {
-  /* Layer 1: Primitive Pigment Tokens */
+  /* Layer 1: Primitive Tokens */
   --color-qtz-white: #ffffff;
-  --color-qtz-canvas: #f4f7f6;
-  --color-qtz-raised: #ebf1ef;
-  --color-qtz-border: rgba(15, 28, 32, 0.09);
-  --color-qtz-border-muted: rgba(15, 28, 32, 0.16);
+  --color-qtz-canvas: #ffffff;
+  --color-qtz-raised: #f8fafa;
+  --color-qtz-border: #e5e7eb;
+  --color-qtz-border-muted: #d1d5db;
 
-  --color-qtz-ink-900: #0f1c20;
-  --color-qtz-ink-600: #43565c;
-  --color-qtz-ink-500: #647980;
+  --color-qtz-ink-900: #0a1210;
+  --color-qtz-ink-600: #4b5a57;
+  --color-qtz-ink-500: #6b7b77;
 
-  --color-qtz-obsidian-950: #0b1215;
-  --color-qtz-obsidian-900: #101a1e;
-  --color-qtz-obsidian-800: #17252b;
+  --color-qtz-obsidian-950: #0a1210;
+  --color-qtz-obsidian-900: #111d1a;
+  --color-qtz-obsidian-800: #182925;
 
-  --color-qtz-jade-50: #f0fdfa;
-  --color-qtz-jade-200: #99f6e4;
-  --color-qtz-jade-600: #0d9488;
-  --color-qtz-jade-700: #0f766e;
+  --color-qtz-jade-50: #eff7f6;
+  --color-qtz-jade-200: #b8dada;
+  --color-qtz-jade-600: #0f5c5c;
+  --color-qtz-jade-700: #0b4747;
 
   --color-qtz-turquoise-50: #ecfeff;
-  --color-qtz-turquoise-400: #22d3ee;
-  --color-qtz-turquoise-500: #06b6d4;
-  --color-qtz-turquoise-600: #0891b2;
+  --color-qtz-turquoise-400: #2dd4bf;
+  --color-qtz-turquoise-500: #2a8c82;
+  --color-qtz-turquoise-600: #0f5c5c;
 
   --color-qtz-gold-50: #fffbeb;
   --color-qtz-gold-200: #fde68a;
@@ -48,11 +46,11 @@
   /* Layer 2: Semantic Tokens */
   --canvas-page: var(--color-qtz-canvas);
   --surface-canvas: var(--color-qtz-white);
-  --surface-subtle: var(--color-qtz-canvas);
+  --surface-subtle: var(--color-qtz-raised);
   --surface-raised: var(--color-qtz-raised);
-  --surface-elevated: rgba(255, 255, 255, 0.86);
-  --border-default: #dce4e2;
-  --border-muted: #c2cecb;
+  --surface-elevated: #ffffff;
+  --border-default: #e5e7eb;
+  --border-muted: #d1d5db;
 
   --accent-primary: var(--color-qtz-jade-600);
   --accent-primary-hover: var(--color-qtz-jade-700);
@@ -83,13 +81,13 @@
   --sidebar-surface: var(--color-qtz-obsidian-900);
   --sidebar-hover: var(--color-qtz-obsidian-800);
   --sidebar-border: rgba(255, 255, 255, 0.08);
-  --sidebar-text: #f2f7f6;
-  --sidebar-text-secondary: #98acb0;
-  --sidebar-text-muted: #768e93;
+  --sidebar-text: #edf5f3;
+  --sidebar-text-secondary: #9cb3ae;
+  --sidebar-text-muted: #76908a;
 
   /* Layer 3: Component Tokens */
-  --card-bg: rgba(255, 255, 255, 0.8);
-  --card-border: rgba(15, 28, 32, 0.08);
+  --card-bg: #ffffff;
+  --card-border: #e5e7eb;
 
   --activity-header-fg: var(--text-secondary);
   --activity-header-accent: var(--text-primary);
@@ -107,7 +105,7 @@
   --button-primary-hover: var(--accent-primary-hover);
   --button-primary-fg: var(--color-qtz-white);
 
-  --button-secondary-bg: rgba(255, 255, 255, 0.86);
+  --button-secondary-bg: #ffffff;
   --button-secondary-border: var(--border-default);
   --button-secondary-fg: var(--text-primary);
   --button-secondary-hover-border: var(--accent-primary);
@@ -127,7 +125,6 @@
 
 body {
   font-family:
-    'DM Sans',
     'Plus Jakarta Sans',
     ui-sans-serif,
     system-ui,
@@ -145,9 +142,11 @@ h3,
 .font-display {
   font-family:
     'Plus Jakarta Sans',
-    'DM Sans',
     ui-sans-serif,
     system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
     sans-serif;
 }
 
@@ -169,25 +168,17 @@ a {
   cursor: pointer;
 }
 
-/* Warm luminous canvas with ultra-soft jade, turquoise, and cempasuchil halos */
+/* Clean pure white workspace canvas */
 .qtz-atmosphere {
-  background-color: #f4f7f6;
-  background-image:
-    radial-gradient(640px circle at 8% 4%, rgba(13, 148, 136, 0.085), transparent 62%),
-    radial-gradient(560px circle at 92% 10%, rgba(6, 182, 212, 0.075), transparent 60%),
-    radial-gradient(520px circle at 72% 96%, rgba(245, 158, 11, 0.055), transparent 62%);
+  background-color: #ffffff;
+  background-image: none;
 }
 
-/* Refined frosted glass cards */
+/* Crisp pure-white cards with fine gray borders */
 .qtz-glass-card {
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  box-shadow:
-    0 1px 0 0 rgba(255, 255, 255, 0.85) inset,
-    0 1px 2px rgba(11, 18, 21, 0.04),
-    0 10px 28px -14px rgba(11, 18, 21, 0.11);
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 1px 2px rgba(10, 18, 16, 0.04);
 }
 
 .qtz-glass-card-interactive {
@@ -199,32 +190,25 @@ a {
 
 .qtz-glass-card-interactive:hover {
   transform: translateY(-1px);
-  border-color: rgba(13, 148, 136, 0.34);
-  box-shadow:
-    0 1px 0 0 rgba(255, 255, 255, 0.9) inset,
-    0 4px 12px rgba(11, 18, 21, 0.06),
-    0 14px 30px -14px rgba(13, 148, 136, 0.16);
+  border-color: rgba(15, 92, 92, 0.35);
+  box-shadow: 0 4px 12px rgba(10, 18, 16, 0.06);
 }
 
 .qtz-glass-topbar {
-  background: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(15, 28, 32, 0.08);
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid #e5e7eb;
 }
 
-/* Jade to dark-turquoise active navigation indicator */
+/* Deep teal active navigation indicator */
 .qtz-sidebar-active {
-  background: linear-gradient(90deg, #0d9488 0%, #0891b2 100%);
-  box-shadow:
-    inset 3px 0 0 #22d3ee,
-    0 6px 18px -6px rgba(13, 148, 136, 0.45);
+  background: #0f5c5c;
+  box-shadow: inset 3px 0 0 #2dd4bf;
   color: #ffffff;
 }
 
-/* Subtle stepped-fret (greca escalonada) codex ambient texture (~4% opacity) */
+/* Subtle stepped-fret (greca escalonada) codex ambient texture on obsidian */
 .qtz-codex-bg {
-  background-image: url("data:image/svg+xml,%3Csvg width='48' height='48' viewBox='0 0 48 48' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M4 44V16H28V32H18V24H22M44 4V32H20' stroke='%2322D3EE' stroke-opacity='0.045' stroke-width='1.5' stroke-linecap='square'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg width='48' height='48' viewBox='0 0 48 48' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M4 44V16H28V32H18V24H22M44 4V32H20' stroke='%232DD4BF' stroke-opacity='0.045' stroke-width='1.5' stroke-linecap='square'/%3E%3C/svg%3E");
   background-size: 48px 48px;
 }
 

@@ -49,20 +49,20 @@ interface SkillsModuleProps {
 }
 
 const CAPABILITY_STYLES: Record<SkillCapability, string> = {
-  'Solo lectura': 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]',
+  'Solo lectura': 'border-[#B8DADA] bg-[#EFF7F6] text-[#0B4747]',
   Terminal: 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]',
   Archivos: 'border-[#A5F3FC] bg-[#ECFEFF] text-[#0E7490]',
-  Red: 'border-[#CBD5E1] bg-[#F4F7F6] text-[#33484E]',
-  Prompt: 'border-[#DCE4E2] bg-white text-[#0F1C20]',
+  Red: 'border-[#CBD5E1] bg-[#F8FAFA] text-[#33484E]',
+  Prompt: 'border-[#E5E7EB] bg-white text-[#0A1210]',
 };
 
 const CATEGORY_COLORS: Record<SkillCategory, string> = {
   'Diseño UI': 'bg-[#ECFEFF] text-[#0E7490]',
-  'Código & QA': 'bg-[#F0FDFA] text-[#0F766E]',
+  'Código & QA': 'bg-[#EFF7F6] text-[#0B4747]',
   Seguridad: 'bg-[#FFFBEB] text-[#92400E]',
-  Docs: 'bg-[#F4F7F6] text-[#43565C]',
+  Docs: 'bg-[#F8FAFA] text-[#43565C]',
   Datos: 'bg-[#ECFEFF] text-[#0891B2]',
-  Automatización: 'bg-[#F0FDFA] text-[#0D9488]',
+  Automatización: 'bg-[#EFF7F6] text-[#0F5C5C]',
 };
 
 export function SkillsModule({
@@ -260,11 +260,11 @@ export function SkillsModule({
         {/* Header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
+            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0A1210]">
               Skills y agentes
             </h1>
             <p className="mt-1 text-[13px] text-[#43565C]">
-              Catálogo curado + skills locales en <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0F766E]">.agents/skills/</code> con permisos claros y ejecución directa
+              Catálogo curado + skills locales en <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0B4747]">.agents/skills/</code> con permisos claros y ejecución directa
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -272,7 +272,7 @@ export function SkillsModule({
               type="button"
               onClick={() => void onRefreshSkills()}
               disabled={loading}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white/85 px-3.5 text-[13px] font-medium text-[#0F1C20] hover:border-[#0D9488] disabled:opacity-50"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white/85 px-3.5 text-[13px] font-medium text-[#0A1210] hover:border-[#0F5C5C] disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
@@ -283,7 +283,7 @@ export function SkillsModule({
             <button
               type="button"
               onClick={() => setShowInstall((v) => !v)}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0D9488] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] hover:bg-[#0F766E]"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F5C5C] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] hover:bg-[#0B4747]"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               Instalar skill
@@ -296,8 +296,8 @@ export function SkillsModule({
           <section className="qtz-glass-card space-y-4 rounded-2xl p-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <FolderGit2 className="h-4 w-4 text-[#0D9488]" aria-hidden="true" />
-                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                <FolderGit2 className="h-4 w-4 text-[#0F5C5C]" aria-hidden="true" />
+                <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
                   Importar skill desde GitHub o carpeta local
                 </h2>
               </div>
@@ -315,13 +315,13 @@ export function SkillsModule({
                 value={sourceInput}
                 onChange={(e) => setSourceInput(e.target.value)}
                 placeholder="https://github.com/org/mi-skill.git o C:\ruta\a\mi-skill"
-                className="min-w-[260px] flex-1 rounded-xl border border-[#DCE4E2] bg-white px-3 py-2 font-mono text-[12px] focus:border-[#0D9488] focus:outline-none"
+                className="min-w-[260px] flex-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 font-mono text-[12px] focus:border-[#0F5C5C] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => void handlePreview()}
                 disabled={previewing || !sourceInput.trim()}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#DCE4E2] bg-white px-4 text-[12.5px] font-medium text-[#0F1C20] hover:border-[#0D9488] disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-4 text-[12.5px] font-medium text-[#0A1210] hover:border-[#0F5C5C] disabled:opacity-50"
               >
                 {previewing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                 Previsualizar capacidades
@@ -334,16 +334,16 @@ export function SkillsModule({
               </div>
             )}
             {installSuccess && (
-              <div className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3 py-2 text-[12px] text-[#0F766E]">
+              <div className="rounded-xl border border-[#B8DADA] bg-[#EFF7F6] px-3 py-2 text-[12px] text-[#0B4747]">
                 {installSuccess}
               </div>
             )}
 
             {preview && (
-              <div className="space-y-3 rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-4">
+              <div className="space-y-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="font-display text-[14px] font-semibold text-[#0F1C20]">
+                    <div className="font-display text-[14px] font-semibold text-[#0A1210]">
                       {preview.name}
                     </div>
                     <div className="font-mono text-[11px] text-[#647980]">
@@ -351,7 +351,7 @@ export function SkillsModule({
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    <span className="rounded-full border border-[#DCE4E2] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#0F1C20]">
+                    <span className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#0A1210]">
                       {preview.hasScripts ? 'Terminal + Archivos' : 'Solo lectura'}
                     </span>
                     {preview.sourceType === 'git' && (
@@ -367,7 +367,7 @@ export function SkillsModule({
                     type="button"
                     onClick={() => void handleInstall()}
                     disabled={installing}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 text-[12px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0F5C5C] px-4 text-[12px] font-medium text-white hover:bg-[#0B4747] disabled:opacity-50"
                   >
                     {installing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                     Confirmar instalación
@@ -380,14 +380,14 @@ export function SkillsModule({
 
         {/* Filter bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-[240px] max-w-md flex-1 items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white/85 px-3 py-2 focus-within:border-[#0D9488]">
+          <div className="flex min-w-[240px] max-w-md flex-1 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white/85 px-3 py-2 focus-within:border-[#0F5C5C]">
             <Search className="h-4 w-4 shrink-0 text-[#647980]" aria-hidden="true" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar por nombre, categoría o permiso..."
-              className="w-full bg-transparent text-[13px] text-[#0F1C20] placeholder-[#647980] focus:outline-none"
+              className="w-full bg-transparent text-[13px] text-[#0A1210] placeholder-[#647980] focus:outline-none"
             />
           </div>
 
@@ -396,8 +396,8 @@ export function SkillsModule({
             onClick={() => setOnlyInstalled((v) => !v)}
             className={`h-9 rounded-xl border px-3 text-[12px] font-medium transition-colors ${
               onlyInstalled
-                ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
-                : 'border-[#DCE4E2] bg-white/80 text-[#43565C] hover:text-[#0F1C20]'
+                ? 'border-[#0F5C5C] bg-[#EFF7F6] text-[#0B4747]'
+                : 'border-[#E5E7EB] bg-white/80 text-[#43565C] hover:text-[#0A1210]'
             }`}
           >
             {onlyInstalled ? 'Mostrando solo instaladas' : 'Catálogo + instaladas'}
@@ -411,8 +411,8 @@ export function SkillsModule({
             onClick={() => setCategoryFilter('all')}
             className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
               categoryFilter === 'all'
-                ? 'bg-[#0B1215] text-white'
-                : 'bg-white/75 text-[#43565C] hover:text-[#0F1C20]'
+                ? 'bg-[#0A1210] text-white'
+                : 'bg-white/75 text-[#43565C] hover:text-[#0A1210]'
             }`}
           >
             Todas ({unifiedSkills.length})
@@ -424,8 +424,8 @@ export function SkillsModule({
               onClick={() => setCategoryFilter(cat)}
               className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
                 categoryFilter === cat
-                  ? 'bg-[#0B1215] text-white'
-                  : 'bg-white/75 text-[#43565C] hover:text-[#0F1C20]'
+                  ? 'bg-[#0A1210] text-white'
+                  : 'bg-white/75 text-[#43565C] hover:text-[#0A1210]'
               }`}
             >
               {cat}
@@ -437,7 +437,7 @@ export function SkillsModule({
         {filtered.length === 0 ? (
           <div className="qtz-glass-card flex flex-col items-center justify-center rounded-2xl p-10 text-center">
             <Wrench className="h-7 w-7 text-[#647980]" aria-hidden="true" />
-            <div className="mt-3 font-display text-[15px] font-semibold text-[#0F1C20]">
+            <div className="mt-3 font-display text-[15px] font-semibold text-[#0A1210]">
               Sin coincidencias para este filtro
             </div>
             <p className="mt-1 text-[12.5px] text-[#43565C]">
@@ -450,7 +450,7 @@ export function SkillsModule({
                 setCategoryFilter('all');
                 setOnlyInstalled(false);
               }}
-              className="mt-4 rounded-xl bg-[#0D9488] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E]"
+              className="mt-4 rounded-xl bg-[#0F5C5C] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0B4747]"
             >
               Mostrar todo el catálogo
             </button>
@@ -473,11 +473,11 @@ export function SkillsModule({
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0D9488]">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EFF7F6] text-[#0F5C5C]">
                         <Wrench className="h-4 w-4" aria-hidden="true" />
                       </span>
                       <div className="min-w-0">
-                        <h3 className="truncate font-display text-[14.5px] font-semibold text-[#0F1C20]">
+                        <h3 className="truncate font-display text-[14.5px] font-semibold text-[#0A1210]">
                           {skill.name}
                         </h3>
                         <span
@@ -498,7 +498,7 @@ export function SkillsModule({
                         toggleSkillEnabled(skill.id);
                       }}
                       className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                        skill.enabled ? 'bg-[#0D9488]' : 'bg-[#C2CECB]'
+                        skill.enabled ? 'bg-[#0F5C5C]' : 'bg-[#C2CECB]'
                       }`}
                     >
                       <span
@@ -525,11 +525,11 @@ export function SkillsModule({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-[#DCE4E2]/80 pt-3">
+                <div className="flex items-center justify-between gap-2 border-t border-[#E5E7EB]/80 pt-3">
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#43565C]">
                     {skill.installedOnDisk ? (
                       <>
-                        <CheckCircle2 className="h-3.5 w-3.5 text-[#0D9488]" aria-hidden="true" />
+                        <CheckCircle2 className="h-3.5 w-3.5 text-[#0F5C5C]" aria-hidden="true" />
                         Instalada
                       </>
                     ) : (
@@ -545,7 +545,7 @@ export function SkillsModule({
                       setLastOutput(null);
                       setRunError(null);
                     }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#0B1215] px-3 text-[12px] font-medium text-white transition-colors hover:bg-[#0D9488]"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#0A1210] px-3 text-[12px] font-medium text-white transition-colors hover:bg-[#0F5C5C]"
                   >
                     <Play className="h-3.5 w-3.5" aria-hidden="true" />
                     Abrir y ejecutar
@@ -560,7 +560,7 @@ export function SkillsModule({
       {/* Skill Detail Slide-Over Drawer */}
       {selectedSkill && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-[#0B1215]/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex justify-end bg-[#0A1210]/45 backdrop-blur-[2px]"
           onClick={() => setSelectedSkill(null)}
         >
           <aside
@@ -568,12 +568,12 @@ export function SkillsModule({
             aria-modal="true"
             aria-label={`Detalle de ${selectedSkill.name}`}
             onClick={(e) => e.stopPropagation()}
-            className="flex h-full w-full max-w-xl flex-col border-l border-[#DCE4E2] bg-white shadow-2xl"
+            className="flex h-full w-full max-w-xl flex-col border-l border-[#E5E7EB] bg-white shadow-2xl"
           >
-            <header className="flex items-start justify-between gap-3 border-b border-[#DCE4E2] px-6 py-4">
+            <header className="flex items-start justify-between gap-3 border-b border-[#E5E7EB] px-6 py-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="font-display text-[18px] font-semibold text-[#0F1C20]">
+                  <h2 className="font-display text-[18px] font-semibold text-[#0A1210]">
                     {selectedSkill.name}
                   </h2>
                   <span
@@ -589,14 +589,14 @@ export function SkillsModule({
               <button
                 type="button"
                 onClick={() => setSelectedSkill(null)}
-                className="rounded-lg p-1.5 text-[#647980] hover:bg-[#F4F7F6]"
+                className="rounded-lg p-1.5 text-[#647980] hover:bg-[#F8FAFA]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </header>
 
             <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F4F7F6] px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F8FAFA] px-4 py-3">
                 <div className="flex flex-wrap gap-1.5">
                   {selectedSkill.capabilities.map((cap) => (
                     <span
@@ -607,7 +607,7 @@ export function SkillsModule({
                     </span>
                   ))}
                 </div>
-                <label className="inline-flex items-center gap-2 text-[12px] font-medium text-[#0F1C20]">
+                <label className="inline-flex items-center gap-2 text-[12px] font-medium text-[#0A1210]">
                   {selectedSkill.enabled ? 'Activa en workspace' : 'Desactivada'}
                   <button
                     type="button"
@@ -615,7 +615,7 @@ export function SkillsModule({
                     aria-checked={selectedSkill.enabled}
                     onClick={() => toggleSkillEnabled(selectedSkill.id)}
                     className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                      selectedSkill.enabled ? 'bg-[#0D9488]' : 'bg-[#C2CECB]'
+                      selectedSkill.enabled ? 'bg-[#0F5C5C]' : 'bg-[#C2CECB]'
                     }`}
                   >
                     <span
@@ -628,10 +628,10 @@ export function SkillsModule({
               </div>
 
               <div className="space-y-1.5">
-                <h3 className="font-display text-[13px] font-semibold text-[#0F1C20]">
+                <h3 className="font-display text-[13px] font-semibold text-[#0A1210]">
                   Instrucciones (SKILL.md)
                 </h3>
-                <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[#DCE4E2] bg-[#0B1215] p-4 font-mono text-[11.5px] leading-relaxed text-[#E6F1F0]">
+                <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[#E5E7EB] bg-[#0A1210] p-4 font-mono text-[11.5px] leading-relaxed text-[#E6F1F0]">
                   {loadedDoc ?? selectedSkill.instructions}
                 </pre>
               </div>
@@ -639,7 +639,7 @@ export function SkillsModule({
               <div className="space-y-2">
                 <label
                   htmlFor="qtz-skill-params"
-                  className="block font-display text-[13px] font-semibold text-[#0F1C20]"
+                  className="block font-display text-[13px] font-semibold text-[#0A1210]"
                 >
                   Parámetros / objetivo
                 </label>
@@ -652,7 +652,7 @@ export function SkillsModule({
                   value={runBrief}
                   onChange={(e) => setRunBrief(e.target.value)}
                   placeholder={selectedSkill.defaultPromptPlaceholder}
-                  className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-3 text-[13px] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] p-3 text-[13px] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
                 />
               </div>
 
@@ -663,9 +663,9 @@ export function SkillsModule({
               )}
 
               {lastOutput && (
-                <div className="space-y-2 rounded-xl border border-[#99F6E4] bg-[#F0FDFA] p-3.5">
+                <div className="space-y-2 rounded-xl border border-[#B8DADA] bg-[#EFF7F6] p-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-semibold text-[#0F766E]">
+                    <span className="text-[12px] font-semibold text-[#0B4747]">
                       Resultado listo
                     </span>
                     <button
@@ -674,27 +674,27 @@ export function SkillsModule({
                         onSendToChat(lastOutput);
                         setSelectedSkill(null);
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#0D9488] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0F766E]"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#0F5C5C] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0B4747]"
                     >
                       <Send className="h-3 w-3" aria-hidden="true" />
                       Enviar al Chat
                     </button>
                   </div>
-                  <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-white p-3 font-mono text-[11px] text-[#0F1C20]">
+                  <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-white p-3 font-mono text-[11px] text-[#0A1210]">
                     {lastOutput}
                   </pre>
                 </div>
               )}
             </div>
 
-            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE4E2] bg-[#F4F7F6] px-6 py-3.5">
+            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB] bg-[#F8FAFA] px-6 py-3.5">
               <button
                 type="button"
                 onClick={() => {
                   onSendCommandToTerminal(selectedSkill.suggestedCommand);
                   setSelectedSkill(null);
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#DCE4E2] bg-white px-3.5 text-[12px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 text-[12px] font-medium text-[#0A1210] hover:border-[#0F5C5C]"
               >
                 <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
                 Enviar a Terminal
@@ -703,7 +703,7 @@ export function SkillsModule({
                 type="button"
                 disabled={executing}
                 onClick={() => void handleRunControlPlane()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 text-[12px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0F5C5C] px-4 text-[12px] font-medium text-white hover:bg-[#0B4747] disabled:opacity-50"
               >
                 {executing ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

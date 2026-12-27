@@ -42,7 +42,7 @@ const STATUS_BADGE: Record<
   },
   success: {
     label: 'Success',
-    classes: 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]',
+    classes: 'border-[#B8DADA] bg-[#EFF7F6] text-[#0B4747]',
     icon: CheckCircle2,
   },
   error: {
@@ -98,9 +98,9 @@ export function ExecutionDrawer({
           : 'flex h-full w-full flex-col bg-white'
       }
     >
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE4E2]/80 px-5 py-3.5">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB]/80 px-5 py-3.5">
         <div>
-          <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+          <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
             Historial de ejecuciones
           </h2>
           <p className="text-[11px] text-[#647980] tabular-nums">
@@ -113,7 +113,7 @@ export function ExecutionDrawer({
             type="button"
             onClick={onClearHistory}
             disabled={runs.length === 0}
-            className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#DCE4E2] bg-white px-2.5 text-[11.5px] font-medium text-[#43565C] hover:text-[#BE123C] disabled:opacity-40"
+            className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#E5E7EB] bg-white px-2.5 text-[11.5px] font-medium text-[#43565C] hover:text-[#BE123C] disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             Limpiar
@@ -123,7 +123,7 @@ export function ExecutionDrawer({
               type="button"
               onClick={onClose}
               aria-label="Cerrar historial de ejecuciones"
-              className="rounded-lg p-1 text-[#647980] hover:bg-[#F4F7F6] hover:text-[#0F1C20]"
+              className="rounded-lg p-1 text-[#647980] hover:bg-[#F8FAFA] hover:text-[#0A1210]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -131,7 +131,7 @@ export function ExecutionDrawer({
         </div>
       </header>
 
-      <div className="flex items-center gap-1 border-b border-[#DCE4E2]/80 bg-[#F4F7F6]/70 px-4 py-2 text-[11.5px]">
+      <div className="flex items-center gap-1 border-b border-[#E5E7EB]/80 bg-[#F8FAFA]/70 px-4 py-2 text-[11.5px]">
         {(['all', 'running', 'success', 'error'] as const).map((st) => (
           <button
             key={st}
@@ -139,8 +139,8 @@ export function ExecutionDrawer({
             onClick={() => setFilter(st)}
             className={`rounded-lg px-2.5 py-1 font-medium capitalize transition-colors ${
               filter === st
-                ? 'bg-[#0D9488] text-white'
-                : 'text-[#43565C] hover:bg-white hover:text-[#0F1C20]'
+                ? 'bg-[#0F5C5C] text-white'
+                : 'text-[#43565C] hover:bg-white hover:text-[#0A1210]'
             }`}
           >
             {st === 'all' ? 'Todas' : st}
@@ -151,7 +151,7 @@ export function ExecutionDrawer({
       {runs.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-5 p-8 text-center">
           <div>
-            <h3 className="font-display text-[17px] font-semibold text-[#0F1C20]">
+            <h3 className="font-display text-[17px] font-semibold text-[#0A1210]">
               Lanza tu primera ejecución en 1 clic
             </h3>
             <p className="mt-1 max-w-md text-[12.5px] text-[#43565C]">
@@ -162,15 +162,15 @@ export function ExecutionDrawer({
             <button
               type="button"
               onClick={() => onRerunTerminal?.('git status')}
-              className="flex flex-col items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white p-4 text-[12px] font-medium text-[#0F1C20] transition-all hover:-translate-y-0.5 hover:border-[#0D9488]"
+              className="flex flex-col items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white p-4 text-[12px] font-medium text-[#0A1210] transition-all hover:-translate-y-0.5 hover:border-[#0F5C5C]"
             >
-              <Terminal className="h-5 w-5 text-[#0D9488]" aria-hidden="true" />
+              <Terminal className="h-5 w-5 text-[#0F5C5C]" aria-hidden="true" />
               <code className="font-mono text-[11px]">git status</code>
             </button>
             <button
               type="button"
               onClick={() => onRerunTerminal?.('node -v')}
-              className="flex flex-col items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white p-4 text-[12px] font-medium text-[#0F1C20] transition-all hover:-translate-y-0.5 hover:border-[#06B6D4]"
+              className="flex flex-col items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white p-4 text-[12px] font-medium text-[#0A1210] transition-all hover:-translate-y-0.5 hover:border-[#06B6D4]"
             >
               <Terminal className="h-5 w-5 text-[#06B6D4]" aria-hidden="true" />
               <code className="font-mono text-[11px]">node -v</code>
@@ -178,7 +178,7 @@ export function ExecutionDrawer({
             <button
               type="button"
               onClick={() => onOpenSkills?.()}
-              className="flex flex-col items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white p-4 text-[12px] font-medium text-[#0F1C20] transition-all hover:-translate-y-0.5 hover:border-[#F59E0B]"
+              className="flex flex-col items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white p-4 text-[12px] font-medium text-[#0A1210] transition-all hover:-translate-y-0.5 hover:border-[#F59E0B]"
             >
               <Wrench className="h-5 w-5 text-[#D97706]" aria-hidden="true" />
               <span>Abrir Skills</span>
@@ -196,11 +196,11 @@ export function ExecutionDrawer({
           <div
             className={
               mode === 'page'
-                ? 'overflow-y-auto border-b border-[#DCE4E2] md:col-span-5 md:border-r md:border-b-0'
-                : 'max-h-[45%] overflow-y-auto border-b border-[#DCE4E2]'
+                ? 'overflow-y-auto border-b border-[#E5E7EB] md:col-span-5 md:border-r md:border-b-0'
+                : 'max-h-[45%] overflow-y-auto border-b border-[#E5E7EB]'
             }
           >
-            <div className="divide-y divide-[#DCE4E2]/70">
+            <div className="divide-y divide-[#E5E7EB]/70">
               {filteredRuns.map((run) => {
                 const badge = STATUS_BADGE[run.status];
                 const Icon = badge.icon;
@@ -211,11 +211,11 @@ export function ExecutionDrawer({
                     type="button"
                     onClick={() => onSelectRun(run.id)}
                     className={`flex w-full flex-col gap-1 px-4 py-3 text-left transition-colors ${
-                      active ? 'bg-[#F0FDFA]' : 'hover:bg-[#F4F7F6]'
+                      active ? 'bg-[#EFF7F6]' : 'hover:bg-[#F8FAFA]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[12.5px] font-medium text-[#0F1C20]">
+                      <span className="truncate text-[12.5px] font-medium text-[#0A1210]">
                         {run.title}
                       </span>
                       <span
@@ -234,7 +234,7 @@ export function ExecutionDrawer({
                         {run.synced ? (
                           <span
                             title="Sincronizado en la nube"
-                            className="inline-flex items-center gap-0.5 rounded bg-[#F0FDFA] px-1.5 py-0.5 text-[9.5px] font-medium normal-case text-[#0F766E]"
+                            className="inline-flex items-center gap-0.5 rounded bg-[#EFF7F6] px-1.5 py-0.5 text-[9.5px] font-medium normal-case text-[#0B4747]"
                           >
                             <Cloud className="h-2.5 w-2.5" aria-hidden="true" />
                             Cloud
@@ -268,9 +268,9 @@ export function ExecutionDrawer({
           >
             {selectedRun ? (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE4E2] px-4 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] px-4 py-2.5">
                   <div className="min-w-0">
-                    <div className="truncate font-mono text-[11px] font-medium text-[#0F1C20]">
+                    <div className="truncate font-mono text-[11px] font-medium text-[#0A1210]">
                       {selectedRun.commandOrTarget}
                     </div>
                     <div className="text-[11px] text-[#647980]">
@@ -287,7 +287,7 @@ export function ExecutionDrawer({
                       <button
                         type="button"
                         onClick={() => onRerunTerminal(selectedRun.commandOrTarget)}
-                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#DCE4E2] bg-white px-2 text-[11px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2 text-[11px] font-medium text-[#0A1210] hover:border-[#0F5C5C]"
                       >
                         <RotateCcw className="h-3 w-3" aria-hidden="true" />
                         Re-ejecutar
@@ -296,10 +296,10 @@ export function ExecutionDrawer({
                     <button
                       type="button"
                       onClick={() => void handleCopyLogs()}
-                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#DCE4E2] bg-white px-2 text-[11px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2 text-[11px] font-medium text-[#0A1210] hover:border-[#0F5C5C]"
                     >
                       {copied ? (
-                        <Check className="h-3 w-3 text-[#0F766E]" aria-hidden="true" />
+                        <Check className="h-3 w-3 text-[#0B4747]" aria-hidden="true" />
                       ) : (
                         <Copy className="h-3 w-3" aria-hidden="true" />
                       )}
@@ -308,7 +308,7 @@ export function ExecutionDrawer({
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto bg-[#0B1215] p-3.5 font-mono text-[11.5px] leading-5 text-[#E6F1F0]">
+                <div className="flex-1 overflow-y-auto bg-[#0A1210] p-3.5 font-mono text-[11.5px] leading-5 text-[#E6F1F0]">
                   {selectedRun.logs.length === 0 ? (
                     <div className="text-[#768E93]">Sin líneas registradas.</div>
                   ) : (
@@ -348,7 +348,7 @@ export function ExecutionDrawer({
   }
 
   return (
-    <aside className="flex h-full w-96 shrink-0 flex-col border-l border-[#DCE4E2] bg-white">
+    <aside className="flex h-full w-96 shrink-0 flex-col border-l border-[#E5E7EB] bg-white">
       {content}
     </aside>
   );

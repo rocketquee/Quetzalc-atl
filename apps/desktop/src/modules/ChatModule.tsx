@@ -29,7 +29,6 @@ import {
   RotateCcw,
   Search,
   Send,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -48,6 +47,7 @@ import type {
   WorkspaceRole,
 } from '@quetzalcoatl/contracts';
 import { MarkdownMessage } from '../components/chat/MarkdownMessage.tsx';
+import { BrandIcon, resolveBrandId } from '../components/brand/BrandIcon.tsx';
 import {
   ApiHttpError,
   api,
@@ -804,14 +804,14 @@ export function ChatModule({
     <div className="qtz-enter flex h-full min-h-0 overflow-hidden p-4 md:p-5">
       <div className="qtz-glass-card flex min-h-0 flex-1 overflow-hidden rounded-2xl">
         {/* Left Column: Master & Personal Chats */}
-        <aside className="flex w-[268px] shrink-0 flex-col border-r border-[#DCE4E2]/80 bg-[#F4F7F6]/70">
-          <div className="border-b border-[#DCE4E2]/80 p-3.5">
+        <aside className="flex w-[268px] shrink-0 flex-col border-r border-[#E5E7EB]/80 bg-[#F8FAFA]/70">
+          <div className="border-b border-[#E5E7EB]/80 p-3.5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-[#647980]">
               Canal del equipo
             </div>
             {loadingThreads && !masterThread ? (
-              <div className="mt-2 flex items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white/80 p-3 text-[12px] text-[#647980]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D9488]" />
+              <div className="mt-2 flex items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white/80 p-3 text-[12px] text-[#647980]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0F5C5C]" />
                 Cargando chats...
               </div>
             ) : masterThread ? (
@@ -820,16 +820,16 @@ export function ChatModule({
                 onClick={() => setActiveThreadId(masterThread.id)}
                 className={`mt-2 flex w-full flex-col gap-1 rounded-xl border p-3 text-left transition-all ${
                   activeThread?.id === masterThread.id
-                    ? 'border-[#0D9488] bg-[#F0FDFA] shadow-[0_6px_18px_-12px_rgba(13,148,136,0.55)]'
-                    : 'border-[#DCE4E2] bg-white/85 hover:border-[#99F6E4]'
+                    ? 'border-[#0F5C5C] bg-[#EFF7F6] shadow-[0_6px_18px_-12px_rgba(13,148,136,0.55)]'
+                    : 'border-[#E5E7EB] bg-white/85 hover:border-[#B8DADA]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex min-w-0 items-center gap-1.5 font-display text-[13px] font-semibold text-[#0F1C20]">
-                    <Globe2 className="h-3.5 w-3.5 shrink-0 text-[#0D9488]" />
+                  <span className="inline-flex min-w-0 items-center gap-1.5 font-display text-[13px] font-semibold text-[#0A1210]">
+                    <Globe2 className="h-3.5 w-3.5 shrink-0 text-[#0F5C5C]" />
                     <span className="truncate">{masterThread.title}</span>
                   </span>
-                  <span className="shrink-0 rounded-full border border-[#99F6E4] bg-[#CCFBF1]/70 px-2 py-0.5 text-[10px] font-medium text-[#0F766E]">
+                  <span className="shrink-0 rounded-full border border-[#B8DADA] bg-[#CCFBF1]/70 px-2 py-0.5 text-[10px] font-medium text-[#0B4747]">
                     Workspace
                   </span>
                 </div>
@@ -849,7 +849,7 @@ export function ChatModule({
               <button
                 type="button"
                 onClick={() => void handleCreatePersonalChat()}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#0D9488] px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#0F766E]"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#0F5C5C] px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#0B4747]"
               >
                 <Plus className="h-3 w-3" />
                 Nuevo chat
@@ -871,7 +871,7 @@ export function ChatModule({
                       className={`group rounded-xl border p-2.5 transition-colors ${
                         isActive
                           ? 'border-[#06B6D4] bg-[#ECFEFF]/90'
-                          : 'border-transparent bg-white/75 hover:border-[#DCE4E2] hover:bg-white'
+                          : 'border-transparent bg-white/75 hover:border-[#E5E7EB] hover:bg-white'
                       }`}
                     >
                       {isEditing ? (
@@ -886,12 +886,12 @@ export function ChatModule({
                             autoFocus
                             value={renameDraft}
                             onChange={(e) => setRenameDraft(e.target.value)}
-                            className="min-w-0 flex-1 rounded-md border border-[#0D9488] bg-white px-2 py-0.5 text-[12px] text-[#0F1C20] focus:outline-none"
+                            className="min-w-0 flex-1 rounded-md border border-[#0F5C5C] bg-white px-2 py-0.5 text-[12px] text-[#0A1210] focus:outline-none"
                           />
                           <button
                             type="submit"
                             aria-label="Guardar nombre"
-                            className="rounded p-1 text-[#0F766E] hover:bg-[#F0FDFA]"
+                            className="rounded p-1 text-[#0B4747] hover:bg-[#EFF7F6]"
                           >
                             <Check className="h-3.5 w-3.5" />
                           </button>
@@ -911,7 +911,7 @@ export function ChatModule({
                             onClick={() => setActiveThreadId(thread.id)}
                             className="min-w-0 flex-1 text-left"
                           >
-                            <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-[#0F1C20]">
+                            <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-[#0A1210]">
                               <Lock className="h-3 w-3 shrink-0 text-[#0891B2]" />
                               <span className="truncate">{thread.title}</span>
                             </div>
@@ -927,7 +927,7 @@ export function ChatModule({
                                 setRenamingId(thread.id);
                                 setRenameDraft(thread.title);
                               }}
-                              className="rounded p-1 text-[#647980] hover:bg-[#EBF1EF] hover:text-[#0F1C20]"
+                              className="rounded p-1 text-[#647980] hover:bg-[#EBF1EF] hover:text-[#0A1210]"
                             >
                               <Pencil className="h-3 w-3" />
                             </button>
@@ -953,14 +953,14 @@ export function ChatModule({
         {/* Right Column: Active Conversation */}
         <section className="flex min-w-0 flex-1 flex-col bg-white/80">
           {/* Header */}
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE4E2]/80 px-5 py-3">
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB]/80 px-5 py-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="truncate font-display text-[15.5px] font-semibold text-[#0F1C20]">
+                <h1 className="truncate font-display text-[15.5px] font-semibold text-[#0A1210]">
                   {activeThread?.title ?? 'Multi-AI Chat'}
                 </h1>
                 {activeThread?.scope === 'master' ? (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-0.5 text-[11px] font-medium text-[#0F766E]">
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#B8DADA] bg-[#EFF7F6] px-2.5 py-0.5 text-[11px] font-medium text-[#0B4747]">
                     <Globe2 className="h-3 w-3" />
                     Chat Maestro · Equipo
                   </span>
@@ -979,38 +979,44 @@ export function ChatModule({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={provider}
-                onChange={(e) => {
-                  const nextProv = e.target.value as AIProvider;
-                  const firstFromCatalog = modelCatalog?.availableModels.find(
-                    (m) => m.provider === nextProv,
-                  );
-                  const firstDefault = providers.find((p) => p.id === nextProv)
-                    ?.defaultModels[0];
-                  updateModelSelection(
-                    nextProv,
-                    firstFromCatalog?.id ?? firstDefault?.id ?? modelId,
-                  );
-                }}
-                aria-label="Proveedor de IA"
-                className="h-8 rounded-lg border border-[#DCE4E2] bg-white px-2.5 text-[12px] font-medium text-[#0F1C20] focus:border-[#0D9488] focus:outline-none"
-              >
-                {providers.map((p) => {
-                  const ok = providerAvailability.get(p.id)?.configured ?? false;
-                  return (
-                    <option key={p.id} value={p.id}>
-                      {p.displayName} {ok ? '· Listo' : '· Sin llave'}
-                    </option>
-                  );
-                })}
-              </select>
+              <div className="flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white pl-2 pr-1 focus-within:border-[#0F5C5C]">
+                <BrandIcon
+                  brand={resolveBrandId(provider) ?? 'custom'}
+                  size={18}
+                />
+                <select
+                  value={provider}
+                  onChange={(e) => {
+                    const nextProv = e.target.value as AIProvider;
+                    const firstFromCatalog = modelCatalog?.availableModels.find(
+                      (m) => m.provider === nextProv,
+                    );
+                    const firstDefault = providers.find((p) => p.id === nextProv)
+                      ?.defaultModels[0];
+                    updateModelSelection(
+                      nextProv,
+                      firstFromCatalog?.id ?? firstDefault?.id ?? modelId,
+                    );
+                  }}
+                  aria-label="Proveedor de IA"
+                  className="h-full bg-transparent pr-1 text-[12px] font-medium text-[#0A1210] focus:outline-none"
+                >
+                  {providers.map((p) => {
+                    const ok = providerAvailability.get(p.id)?.configured ?? false;
+                    return (
+                      <option key={p.id} value={p.id}>
+                        {p.displayName} {ok ? '· Listo' : '· Sin llave'}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
 
               <select
                 value={modelId}
                 onChange={(e) => updateModelSelection(provider, e.target.value)}
                 aria-label="Modelo"
-                className="h-8 max-w-[200px] rounded-lg border border-[#DCE4E2] bg-white px-2.5 font-mono text-[11.5px] text-[#0F1C20] focus:border-[#0D9488] focus:outline-none"
+                className="h-8 max-w-[200px] rounded-lg border border-[#E5E7EB] bg-white px-2.5 font-mono text-[11.5px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
               >
                 {selectableModels.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -1022,7 +1028,7 @@ export function ChatModule({
               <button
                 type="button"
                 onClick={openCreateDocModal}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#99F6E4] bg-[#F0FDFA] px-2.5 text-[11.5px] font-medium text-[#0F766E] transition-colors hover:bg-[#CCFBF1]/70"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#B8DADA] bg-[#EFF7F6] px-2.5 text-[11.5px] font-medium text-[#0B4747] transition-colors hover:bg-[#CCFBF1]/70"
               >
                 <FilePlus2 className="h-3.5 w-3.5" />
                 Crear documento
@@ -1033,7 +1039,7 @@ export function ChatModule({
                   type="button"
                   onClick={() => void handleResetMaster()}
                   title="Reiniciar historial del Chat Maestro"
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DCE4E2] bg-white px-2.5 text-[11.5px] font-medium text-[#43565C] hover:border-[#F59E0B] hover:text-[#92400E]"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-[11.5px] font-medium text-[#43565C] hover:border-[#F59E0B] hover:text-[#92400E]"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Reiniciar
@@ -1072,7 +1078,7 @@ export function ChatModule({
                     type="button"
                     disabled={loadingOlder}
                     onClick={() => void handleLoadOlder()}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#DCE4E2] bg-white px-3 py-1 text-[11.5px] font-medium text-[#43565C] hover:border-[#0D9488] hover:text-[#0F766E]"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3 py-1 text-[11.5px] font-medium text-[#43565C] hover:border-[#0F5C5C] hover:text-[#0B4747]"
                   >
                     {loadingOlder && (
                       <Loader2 className="h-3 w-3 animate-spin" />
@@ -1084,15 +1090,15 @@ export function ChatModule({
 
               {loadingMessages ? (
                 <div className="flex flex-col items-center justify-center gap-2 py-16 text-[13px] text-[#647980]">
-                  <Loader2 className="h-5 w-5 animate-spin text-[#0D9488]" />
+                  <Loader2 className="h-5 w-5 animate-spin text-[#0F5C5C]" />
                   Cargando historial real...
                 </div>
               ) : messages.length === 0 && generatedImages.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#C2CECB] bg-[#F4F7F6]/60 px-6 py-14 text-center">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F0FDFA] text-[#0D9488]">
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#C2CECB] bg-[#F8FAFA]/60 px-6 py-14 text-center">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#EFF7F6] text-[#0F5C5C]">
                     <MessageSquare className="h-5 w-5" />
                   </span>
-                  <h2 className="mt-3 font-display text-[15px] font-semibold text-[#0F1C20]">
+                  <h2 className="mt-3 font-display text-[15px] font-semibold text-[#0A1210]">
                     {activeThread?.scope === 'master'
                       ? 'Inicia la conversación del equipo'
                       : 'Empieza un chat privado'}
@@ -1115,15 +1121,22 @@ export function ChatModule({
                       className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}
                     >
                       {!isUser && (
-                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0B1215] text-[#22D3EE]">
-                          <Sparkles className="h-3.5 w-3.5" />
-                        </div>
+                        <BrandIcon
+                          brand={
+                            resolveBrandId(msg.provider) ??
+                            resolveBrandId(provider) ??
+                            'custom'
+                          }
+                          framed
+                          size={16}
+                          containerClassName="h-7 w-7 shrink-0 rounded-full"
+                        />
                       )}
                       <div
                         className={`max-w-[85%] rounded-2xl px-4 py-3 ${
                           isUser
-                            ? 'bg-[#0D9488] text-white'
-                            : 'border border-[#DCE4E2] bg-white text-[#0F1C20]'
+                            ? 'bg-[#0F5C5C] text-white'
+                            : 'border border-[#E5E7EB] bg-white text-[#0A1210]'
                         }`}
                       >
                         <div
@@ -1152,7 +1165,7 @@ export function ChatModule({
                         ) : (
                           <>
                             <MarkdownMessage content={msg.content} />
-                            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#DCE4E2]/70 pt-2">
+                            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#E5E7EB]/70 pt-2">
                               <span className="mr-1 text-[10.5px] font-medium text-[#647980]">
                                 Exportar:
                               </span>
@@ -1179,7 +1192,7 @@ export function ChatModule({
                                         keyId,
                                       )
                                     }
-                                    className="inline-flex items-center gap-1 rounded-md border border-[#DCE4E2] bg-[#F4F7F6]/80 px-2 py-0.5 text-[10.5px] font-medium text-[#43565C] transition-colors hover:border-[#0D9488] hover:bg-[#F0FDFA] hover:text-[#0F766E] disabled:opacity-50"
+                                    className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-[#F8FAFA]/80 px-2 py-0.5 text-[10.5px] font-medium text-[#43565C] transition-colors hover:border-[#0F5C5C] hover:bg-[#EFF7F6] hover:text-[#0B4747] disabled:opacity-50"
                                   >
                                     {busy ? (
                                       <Loader2 className="h-3 w-3 animate-spin" />
@@ -1197,7 +1210,7 @@ export function ChatModule({
                       {isUser && activeThread?.scope === 'master' && (
                         <div
                           title={authorLabel}
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#101A1E] text-[10px] font-semibold text-[#FCD34D]"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#111D1A] text-[10px] font-semibold text-[#FCD34D]"
                         >
                           {getInitials(authorLabel)}
                         </div>
@@ -1211,10 +1224,10 @@ export function ChatModule({
                 const src = item.image.dataUrl ?? item.image.imageUrl ?? '';
                 return (
                   <div key={item.id} className="flex gap-3">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0B1215] text-[#F59E0B]">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0A1210] text-[#F59E0B]">
                       <ImageIcon className="h-3.5 w-3.5" />
                     </div>
-                    <div className="max-w-md space-y-2 rounded-2xl border border-[#DCE4E2] bg-white p-3">
+                    <div className="max-w-md space-y-2 rounded-2xl border border-[#E5E7EB] bg-white p-3">
                       <div className="text-[11px] font-medium text-[#43565C]">
                         {item.image.modelId} · {item.prompt}
                       </div>
@@ -1222,7 +1235,7 @@ export function ChatModule({
                         <img
                           src={src}
                           alt={item.prompt}
-                          className="w-full rounded-xl border border-[#DCE4E2]"
+                          className="w-full rounded-xl border border-[#E5E7EB]"
                         />
                       )}
                       <div className="flex items-center gap-2">
@@ -1230,7 +1243,7 @@ export function ChatModule({
                           <a
                             href={src}
                             download={`quetzalcoatl-${item.id}.png`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4E2] px-2.5 py-1 text-[11px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] px-2.5 py-1 text-[11px] font-medium text-[#0A1210] hover:border-[#0F5C5C]"
                           >
                             <Download className="h-3 w-3" />
                             Descargar
@@ -1245,10 +1258,10 @@ export function ChatModule({
                             setCopiedImgId(item.id);
                             window.setTimeout(() => setCopiedImgId(null), 1500);
                           }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4E2] px-2.5 py-1 text-[11px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] px-2.5 py-1 text-[11px] font-medium text-[#0A1210] hover:border-[#0F5C5C]"
                         >
                           {copiedImgId === item.id ? (
-                            <Check className="h-3 w-3 text-[#0D9488]" />
+                            <Check className="h-3 w-3 text-[#0F5C5C]" />
                           ) : (
                             <Copy className="h-3 w-3" />
                           )}
@@ -1262,7 +1275,7 @@ export function ChatModule({
 
               {sending && (
                 <div className="flex items-center gap-2.5 text-[12.5px] text-[#43565C]">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0B1215] text-[#22D3EE]">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0A1210] text-[#22D3EE]">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   </div>
                   <span>
@@ -1295,9 +1308,9 @@ export function ChatModule({
           </div>
 
           {/* Composer */}
-          <div className="border-t border-[#DCE4E2]/80 bg-[#F4F7F6]/60 px-5 py-3">
+          <div className="border-t border-[#E5E7EB]/80 bg-[#F8FAFA]/60 px-5 py-3">
             {citeOpen && (
-              <div className="mx-auto mb-2 max-w-3xl rounded-xl border border-[#DCE4E2] bg-white p-2.5">
+              <div className="mx-auto mb-2 max-w-3xl rounded-xl border border-[#E5E7EB] bg-white p-2.5">
                 <div className="flex items-center gap-2">
                   <Search className="h-3.5 w-3.5 text-[#647980]" />
                   <input
@@ -1310,20 +1323,20 @@ export function ChatModule({
                       }
                     }}
                     placeholder="Buscar en CONTEXT.md, ADRs o investigaciones..."
-                    className="min-w-0 flex-1 text-[12px] text-[#0F1C20] focus:outline-none"
+                    className="min-w-0 flex-1 text-[12px] text-[#0A1210] focus:outline-none"
                   />
                   <button
                     type="button"
                     disabled={citing}
                     onClick={() => void handleSearchCitations()}
-                    className="rounded-lg bg-[#0D9488] px-2.5 py-1 text-[11px] font-medium text-white"
+                    className="rounded-lg bg-[#0F5C5C] px-2.5 py-1 text-[11px] font-medium text-white"
                   >
                     {citing ? 'Buscando...' : 'Buscar'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setCiteOpen(false)}
-                    className="rounded p-1 text-[#647980] hover:bg-[#F4F7F6]"
+                    className="rounded p-1 text-[#647980] hover:bg-[#F8FAFA]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1335,9 +1348,9 @@ export function ChatModule({
                         key={m.id}
                         type="button"
                         onClick={() => insertCitation(m)}
-                        className="block w-full rounded-lg border border-[#DCE4E2] bg-[#F4F7F6]/70 px-2.5 py-1.5 text-left text-[11.5px] hover:border-[#0D9488]"
+                        className="block w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFA]/70 px-2.5 py-1.5 text-left text-[11.5px] hover:border-[#0F5C5C]"
                       >
-                        <div className="font-mono text-[10.5px] font-medium text-[#0F766E]">
+                        <div className="font-mono text-[10.5px] font-medium text-[#0B4747]">
                           @{m.sourcePath}
                         </div>
                         <div className="line-clamp-1 text-[#43565C]">
@@ -1350,9 +1363,9 @@ export function ChatModule({
               </div>
             )}
 
-            <div className="mx-auto max-w-3xl rounded-2xl border border-[#DCE4E2] bg-white p-2.5 shadow-[0_8px_24px_-18px_rgba(11,18,21,0.2)] focus-within:border-[#0D9488]">
+            <div className="mx-auto max-w-3xl rounded-2xl border border-[#E5E7EB] bg-white p-2.5 shadow-[0_8px_24px_-18px_rgba(11,18,21,0.2)] focus-within:border-[#0F5C5C]">
               {docNotice && (
-                <div className="mb-2 inline-flex items-center gap-1.5 rounded-lg border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-1 text-[11px] font-medium text-[#0F766E]">
+                <div className="mb-2 inline-flex items-center gap-1.5 rounded-lg border border-[#B8DADA] bg-[#EFF7F6] px-2.5 py-1 text-[11px] font-medium text-[#0B4747]">
                   <Check className="h-3 w-3" />
                   {docNotice}
                 </div>
@@ -1394,27 +1407,34 @@ export function ChatModule({
 
               {attachedExtContexts.length > 0 && (
                 <div className="mb-2 flex flex-wrap gap-1.5">
-                  {attachedExtContexts.map((ext) => (
-                    <span
-                      key={ext.id}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-1 text-[11px] font-medium text-[#0F766E]"
-                    >
-                      <Plug className="h-3 w-3 shrink-0" />
-                      <span>{ext.label}</span>
-                      <button
-                        type="button"
-                        aria-label={`Quitar ${ext.label}`}
-                        onClick={() =>
-                          setAttachedExtContexts((prev) =>
-                            prev.filter((item) => item.id !== ext.id),
-                          )
-                        }
-                        className="rounded p-0.5 hover:bg-white/80"
+                  {attachedExtContexts.map((ext) => {
+                    const extBrand = resolveBrandId(ext.id.split('-')[0]);
+                    return (
+                      <span
+                        key={ext.id}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#B8DADA] bg-[#EFF7F6] px-2.5 py-1 text-[11px] font-medium text-[#0B4747]"
                       >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  ))}
+                        {extBrand ? (
+                          <BrandIcon brand={extBrand} size={14} />
+                        ) : (
+                          <Plug className="h-3 w-3 shrink-0" />
+                        )}
+                        <span>{ext.label}</span>
+                        <button
+                          type="button"
+                          aria-label={`Quitar ${ext.label}`}
+                          onClick={() =>
+                            setAttachedExtContexts((prev) =>
+                              prev.filter((item) => item.id !== ext.id),
+                            )
+                          }
+                          className="rounded p-0.5 hover:bg-white/80"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1438,7 +1458,7 @@ export function ChatModule({
                       ? 'Escribe al Chat Maestro del equipo... (Enter envía, Shift+Enter salto de línea)'
                       : 'Escribe tu mensaje... (Enter envía, Shift+Enter salto de línea)'
                 }
-                className="w-full resize-none bg-transparent px-1.5 text-[13px] text-[#0F1C20] placeholder:text-[#647980] focus:outline-none"
+                className="w-full resize-none bg-transparent px-1.5 text-[13px] text-[#0A1210] placeholder:text-[#647980] focus:outline-none"
               />
               <div className="mt-1.5 flex items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1447,7 +1467,7 @@ export function ChatModule({
                     disabled={extractingDoc}
                     onClick={() => fileInputRef.current?.click()}
                     title="Adjuntar Word, Excel, CSV, PowerPoint o PDF (máx. 10 MB)"
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4E2] px-2 py-1 text-[11px] font-medium text-[#43565C] transition-colors hover:border-[#0D9488] hover:text-[#0F766E] disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] px-2 py-1 text-[11px] font-medium text-[#43565C] transition-colors hover:border-[#0F5C5C] hover:text-[#0B4747] disabled:opacity-50"
                   >
                     {extractingDoc ? (
                       <Loader2 className="h-3 w-3 animate-spin" />
@@ -1461,8 +1481,8 @@ export function ChatModule({
                     onClick={() => setCiteOpen((v) => !v)}
                     className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
                       citeOpen
-                        ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
-                        : 'border-[#DCE4E2] text-[#43565C] hover:text-[#0F1C20]'
+                        ? 'border-[#0F5C5C] bg-[#EFF7F6] text-[#0B4747]'
+                        : 'border-[#E5E7EB] text-[#43565C] hover:text-[#0A1210]'
                     }`}
                   >
                     @ Contexto
@@ -1473,7 +1493,7 @@ export function ChatModule({
                     className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
                       imageMode
                         ? 'border-[#F59E0B] bg-[#FFFBEB] text-[#92400E]'
-                        : 'border-[#DCE4E2] text-[#43565C] hover:text-[#0F1C20]'
+                        : 'border-[#E5E7EB] text-[#43565C] hover:text-[#0A1210]'
                     }`}
                   >
                     <ImageIcon className="h-3 w-3" />
@@ -1486,12 +1506,12 @@ export function ChatModule({
                       disabled={runningExt !== null}
                       onClick={() => void runExtensionFetch(chip)}
                       title={`Traer datos reales con ${chip.cmd}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#99F6E4] bg-[#F0FDFA] px-2 py-1 text-[11px] font-medium text-[#0F766E] transition-colors hover:bg-[#CCFBF1]/70 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#B8DADA] bg-[#EFF7F6] px-2 py-1 text-[11px] font-medium text-[#0B4747] transition-colors hover:bg-[#CCFBF1]/70 disabled:opacity-50"
                     >
                       {runningExt === chip.id ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
                       ) : (
-                        <Plug className="h-3 w-3" />
+                        <BrandIcon brand={chip.id} size={14} />
                       )}
                       {chip.label}
                     </button>
@@ -1500,7 +1520,7 @@ export function ChatModule({
                     <button
                       type="button"
                       onClick={onNavigateToExtensions}
-                      className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#C2CECB] px-2 py-1 text-[11px] text-[#647980] hover:border-[#0D9488] hover:text-[#0F766E]"
+                      className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#C2CECB] px-2 py-1 text-[11px] text-[#647980] hover:border-[#0F5C5C] hover:text-[#0B4747]"
                     >
                       <Plug className="h-3 w-3" />
                       Extensiones
@@ -1518,7 +1538,7 @@ export function ChatModule({
                     !activeThread
                   }
                   onClick={() => void handleSend()}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 text-[12px] font-medium text-white transition-colors hover:bg-[#0F766E] disabled:opacity-50"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#0F5C5C] px-3.5 text-[12px] font-medium text-white transition-colors hover:bg-[#0B4747] disabled:opacity-50"
                 >
                   {sending ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1535,19 +1555,19 @@ export function ChatModule({
 
       {docModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/45 p-5 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1210]/45 p-5 backdrop-blur-[2px]"
           onClick={() => setDocModalOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Crear documento Office o PDF"
-            className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#DCE4E2] bg-white shadow-2xl"
+            className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <header className="flex items-center justify-between border-b border-[#DCE4E2] bg-[#F4F7F6]/80 px-5 py-3.5">
+            <header className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#F8FAFA]/80 px-5 py-3.5">
               <div>
-                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
                   Crear documento
                 </h2>
                 <p className="text-[11.5px] text-[#647980]">
@@ -1578,7 +1598,7 @@ export function ChatModule({
               className="space-y-4 p-5"
             >
               <div>
-                <label className="mb-1.5 block text-[12px] font-medium text-[#0F1C20]">
+                <label className="mb-1.5 block text-[12px] font-medium text-[#0A1210]">
                   Formato
                 </label>
                 <div className="grid grid-cols-4 gap-2">
@@ -1596,8 +1616,8 @@ export function ChatModule({
                       onClick={() => setDocFormat(item.id)}
                       className={`rounded-xl border px-2.5 py-2 text-center transition-colors ${
                         docFormat === item.id
-                          ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
-                          : 'border-[#DCE4E2] bg-white text-[#43565C] hover:border-[#99F6E4]'
+                          ? 'border-[#0F5C5C] bg-[#EFF7F6] text-[#0B4747]'
+                          : 'border-[#E5E7EB] bg-white text-[#43565C] hover:border-[#B8DADA]'
                       }`}
                     >
                       <div className="text-[12px] font-semibold">{item.label}</div>
@@ -1611,30 +1631,30 @@ export function ChatModule({
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-[12px] font-medium text-[#0F1C20]">
+                  <label className="mb-1 block text-[12px] font-medium text-[#0A1210]">
                     Título
                   </label>
                   <input
                     required
                     value={docTitle}
                     onChange={(e) => setDocTitle(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-[#DCE4E2] bg-[#F4F7F6]/60 px-3 text-[12.5px] text-[#0F1C20] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                    className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFA]/60 px-3 text-[12.5px] text-[#0A1210] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[12px] font-medium text-[#0F1C20]">
+                  <label className="mb-1 block text-[12px] font-medium text-[#0A1210]">
                     Subtítulo (opcional)
                   </label>
                   <input
                     value={docSubtitle}
                     onChange={(e) => setDocSubtitle(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-[#DCE4E2] bg-[#F4F7F6]/60 px-3 text-[12.5px] text-[#0F1C20] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                    className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFA]/60 px-3 text-[12.5px] text-[#0A1210] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-[12px] font-medium text-[#0F1C20]">
+                <label className="mb-1 block text-[12px] font-medium text-[#0A1210]">
                   Contenido (Markdown, tablas o listas)
                 </label>
                 <textarea
@@ -1643,7 +1663,7 @@ export function ChatModule({
                   value={docMarkdown}
                   onChange={(e) => setDocMarkdown(e.target.value)}
                   placeholder={'# Resumen\n\n- Hallazgo 1\n- Hallazgo 2'}
-                  className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6]/60 p-3 font-mono text-[12px] text-[#0F1C20] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA]/60 p-3 font-mono text-[12px] text-[#0A1210] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
                 />
               </div>
 
@@ -1651,14 +1671,14 @@ export function ChatModule({
                 <button
                   type="button"
                   onClick={() => setDocModalOpen(false)}
-                  className="h-9 rounded-xl border border-[#DCE4E2] bg-white px-4 text-[12px] font-medium text-[#43565C] hover:text-[#0F1C20]"
+                  className="h-9 rounded-xl border border-[#E5E7EB] bg-white px-4 text-[12px] font-medium text-[#43565C] hover:text-[#0A1210]"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={exportingKey === 'modal-generate'}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 text-[12px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0F5C5C] px-4 text-[12px] font-medium text-white hover:bg-[#0B4747] disabled:opacity-50"
                 >
                   {exportingKey === 'modal-generate' ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />

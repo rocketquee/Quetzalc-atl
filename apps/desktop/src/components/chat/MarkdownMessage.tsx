@@ -19,8 +19,8 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   }
 
   return (
-    <div className="my-2.5 overflow-hidden rounded-xl border border-white/10 bg-[#0B1215] text-[#E6F1F0]">
-      <div className="flex items-center justify-between border-b border-white/10 bg-[#101A1E] px-3 py-1.5 text-[10.5px] text-[#98ACB0]">
+    <div className="my-2.5 overflow-hidden rounded-xl border border-white/10 bg-[#0A1210] text-[#E6F1F0]">
+      <div className="flex items-center justify-between border-b border-white/10 bg-[#111D1A] px-3 py-1.5 text-[10.5px] text-[#98ACB0]">
         <span className="font-mono uppercase tracking-wide">
           {language || 'code'}
         </span>
@@ -60,14 +60,14 @@ function renderInline(text: string): ReactNode[] {
       nodes.push(
         <code
           key={key++}
-          className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[11.5px] text-[#0F766E]"
+          className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[11.5px] text-[#0B4747]"
         >
           {token.slice(1, -1)}
         </code>,
       );
     } else if (token.startsWith('**') && token.endsWith('**')) {
       nodes.push(
-        <strong key={key++} className="font-semibold text-[#0F1C20]">
+        <strong key={key++} className="font-semibold text-[#0A1210]">
           {token.slice(2, -2)}
         </strong>,
       );
@@ -84,7 +84,7 @@ function renderInline(text: string): ReactNode[] {
             href={href}
             target="_blank"
             rel="noreferrer"
-            className="text-[#0D9488] underline underline-offset-2 hover:text-[#0F766E]"
+            className="text-[#0F5C5C] underline underline-offset-2 hover:text-[#0B4747]"
           >
             {label}
           </a>,
@@ -158,22 +158,22 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
       blocks.push(
         <div
           key={blockKey++}
-          className="my-2.5 overflow-x-auto rounded-xl border border-[#DCE4E2]"
+          className="my-2.5 overflow-x-auto rounded-xl border border-[#E5E7EB]"
         >
           <table className="w-full border-collapse text-left text-[12px]">
-            <thead className="bg-[#F4F7F6] text-[#0F1C20]">
+            <thead className="bg-[#F8FAFA] text-[#0A1210]">
               <tr>
                 {headers.map((h, idx) => (
                   <th
                     key={idx}
-                    className="border-b border-[#DCE4E2] px-3 py-2 font-semibold"
+                    className="border-b border-[#E5E7EB] px-3 py-2 font-semibold"
                   >
                     {renderInline(h)}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#DCE4E2]/70 bg-white">
+            <tbody className="divide-y divide-[#E5E7EB]/70 bg-white">
               {rows.map((r, rIdx) => (
                 <tr key={rIdx}>
                   {headers.map((_, cIdx) => (
@@ -197,10 +197,10 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
       const text = headingMatch[2] ?? '';
       const cls =
         level === 1
-          ? 'mt-3 mb-1.5 font-display text-[16px] font-semibold text-[#0F1C20]'
+          ? 'mt-3 mb-1.5 font-display text-[16px] font-semibold text-[#0A1210]'
           : level === 2
-            ? 'mt-2.5 mb-1 font-display text-[14.5px] font-semibold text-[#0F1C20]'
-            : 'mt-2 mb-1 font-display text-[13.5px] font-semibold text-[#0F1C20]';
+            ? 'mt-2.5 mb-1 font-display text-[14.5px] font-semibold text-[#0A1210]'
+            : 'mt-2 mb-1 font-display text-[13.5px] font-semibold text-[#0A1210]';
       blocks.push(
         <div key={blockKey++} className={cls}>
           {renderInline(text)}

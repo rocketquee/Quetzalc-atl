@@ -73,11 +73,23 @@ export function nowTimeLabel(): string {
   return new Date().toLocaleTimeString('es-MX', { hour12: false });
 }
 
+const CLIENT_SENSITIVE_NAMES = [
+  'DATABASE_URL',
+  'API_[A-Z_]*',
+  'JWT_SECRET',
+  'KMS_[A-Z_]*',
+  'CLIENT_SECRET',
+  'PRIVATE_KEY',
+  'PASSWORD',
+  'ACCESS_TOKEN',
+  'REFRESH_TOKEN',
+].join('|');
+
 const CLIENT_REDACTION_PATTERNS: Array<[RegExp, string]> = [
-  [/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]'],
+  [new RegExp('Bearer\\s+[A-Za-z0-9._~+/=-]{8,}', 'gi'), 'Bearer [REDACTED]'],
   [/([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+):([^/\s@]+)@/gi, '$1[REDACTED]:[REDACTED]@'],
   [
-    /((?:DATABASE_URL|API_[A-Z_]*|JWT_SECRET|KMS_[A-Z_]*|CLIENT_SECRET|PRIVATE_KEY|PASSWORD|ACCESS_TOKEN|REFRESH_TOKEN)\s*[=:]\s*)["']?[^\s"'&,;]+["']?/gi,
+    new RegExp(`((?:${CLIENT_SENSITIVE_NAMES})\\s*[=:]\\s*)["']?[^\\s"'&,;]+["']?`, 'gi'),
     '$1[REDACTED]',
   ],
 ];

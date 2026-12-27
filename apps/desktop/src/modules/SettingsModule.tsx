@@ -4,12 +4,12 @@ import {
   Copy,
   Key,
   Keyboard,
-  Server,
   SlidersHorizontal,
   UserMinus,
   UserPlus,
   Users,
 } from 'lucide-react';
+import { BrandIcon } from '../components/brand/BrandIcon.tsx';
 import type {
   InvitationSummary,
   WorkspaceMember,
@@ -97,11 +97,11 @@ export function SettingsModule({
     <div className="qtz-enter h-full overflow-y-auto px-6 py-6">
       <div className="mx-auto max-w-[1440px] space-y-6">
         <div>
-          <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
+          <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0A1210]">
             Configuración
           </h1>
           <p className="mt-1 text-[13px] text-[#43565C]">
-            Gestión del workspace, invitaciones <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0F766E]">QTZ-XXXX-XXXX</code>, integraciones y preferencias de interfaz
+            Gestión del workspace, invitaciones <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0B4747]">QTZ-XXXX-XXXX</code>, integraciones y preferencias de interfaz
           </p>
         </div>
 
@@ -116,11 +116,11 @@ export function SettingsModule({
           {/* Card 1: Workspace & Invitations */}
           <section className="qtz-glass-card space-y-4 rounded-2xl p-5">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0D9488]">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EFF7F6] text-[#0F5C5C]">
                 <Key className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
                   Workspace e invitaciones QTZ
                 </h2>
                 <p className="text-[11.5px] text-[#647980]">
@@ -134,7 +134,7 @@ export function SettingsModule({
                 <select
                   value={invRole}
                   onChange={(e) => setInvRole(e.target.value as 'member' | 'admin')}
-                  className="rounded-xl border border-[#DCE4E2] bg-white px-2.5 py-2 text-[12px]"
+                  className="rounded-xl border border-[#E5E7EB] bg-white px-2.5 py-2 text-[12px]"
                 >
                   <option value="member">member</option>
                   <option value="admin">admin</option>
@@ -145,7 +145,7 @@ export function SettingsModule({
                   max={100}
                   value={maxUses}
                   onChange={(e) => setMaxUses(Number(e.target.value))}
-                  className="w-20 rounded-xl border border-[#DCE4E2] bg-white px-2.5 py-2 text-[12px]"
+                  className="w-20 rounded-xl border border-[#E5E7EB] bg-white px-2.5 py-2 text-[12px]"
                   title="Usos máximos"
                 />
                 <input
@@ -154,12 +154,12 @@ export function SettingsModule({
                   max={720}
                   value={expiresInHours}
                   onChange={(e) => setExpiresInHours(Number(e.target.value))}
-                  className="w-20 rounded-xl border border-[#DCE4E2] bg-white px-2.5 py-2 text-[12px]"
+                  className="w-20 rounded-xl border border-[#E5E7EB] bg-white px-2.5 py-2 text-[12px]"
                   title="Expira en horas"
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F5C5C] px-3.5 py-2 text-[12px] font-medium text-white hover:bg-[#0B4747]"
                 >
                   <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
                   Generar
@@ -172,14 +172,14 @@ export function SettingsModule({
             )}
 
             {lastCreatedCode && (
-              <div className="flex items-center justify-between rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3.5 py-2.5">
-                <code className="font-mono text-[13px] font-semibold text-[#0F1C20]">
+              <div className="flex items-center justify-between rounded-xl border border-[#B8DADA] bg-[#EFF7F6] px-3.5 py-2.5">
+                <code className="font-mono text-[13px] font-semibold text-[#0A1210]">
                   {lastCreatedCode}
                 </code>
                 <button
                   type="button"
                   onClick={() => void navigator.clipboard?.writeText(lastCreatedCode)}
-                  className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0F766E]"
+                  className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0B4747]"
                 >
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                   Copiar
@@ -188,14 +188,14 @@ export function SettingsModule({
             )}
 
             {isAdmin && invitations.length > 0 && (
-              <ul className="divide-y divide-[#DCE4E2]/80 rounded-xl border border-[#DCE4E2] bg-white/80">
+              <ul className="divide-y divide-[#E5E7EB]/80 rounded-xl border border-[#E5E7EB] bg-white/80">
                 {invitations.map((inv) => (
                   <li
                     key={inv.id}
                     className="flex items-center justify-between px-3.5 py-2 text-[11.5px]"
                   >
                     <span>
-                      <code className="font-mono font-semibold text-[#0F1C20]">
+                      <code className="font-mono font-semibold text-[#0A1210]">
                         {inv.codeHint}
                       </code>{' '}
                       <span className="text-[#647980]">
@@ -226,7 +226,7 @@ export function SettingsModule({
                 <Users className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
                   Miembros y roles ({members.length})
                 </h2>
                 <p className="text-[11.5px] text-[#647980]">
@@ -235,14 +235,14 @@ export function SettingsModule({
               </div>
             </div>
 
-            <ul className="divide-y divide-[#DCE4E2]/80 rounded-xl border border-[#DCE4E2] bg-white/80">
+            <ul className="divide-y divide-[#E5E7EB]/80 rounded-xl border border-[#E5E7EB] bg-white/80">
               {members.map((m) => (
                 <li
                   key={m.userId}
                   className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-[12px]"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 truncate font-medium text-[#0F1C20]">
+                    <div className="flex items-center gap-2 truncate font-medium text-[#0A1210]">
                       <span className="truncate">{m.displayName}</span>
                       <span className="rounded-md bg-[#EBF1EF] px-1.5 py-0.5 text-[10px] capitalize text-[#43565C]">
                         {m.role}
@@ -270,11 +270,22 @@ export function SettingsModule({
           {/* Card 3: GitHub & Render Integrations */}
           <section className="qtz-glass-card space-y-4 rounded-2xl p-5">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFFBEB] text-[#D97706]">
-                <Server className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <div className="flex -space-x-1.5">
+                <BrandIcon
+                  brand="github"
+                  framed
+                  size={16}
+                  containerClassName="h-8 w-8 rounded-lg"
+                />
+                <BrandIcon
+                  brand="render"
+                  framed
+                  size={15}
+                  containerClassName="h-8 w-8 rounded-lg"
+                />
+              </div>
               <div>
-                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
                   Integraciones GitHub y Render
                 </h2>
                 <p className="text-[11.5px] text-[#647980]">
@@ -284,17 +295,20 @@ export function SettingsModule({
             </div>
 
             <div className="space-y-3 text-[12px]">
-              <div className="flex items-center justify-between rounded-xl border border-[#DCE4E2] bg-white/85 px-3.5 py-2.5">
-                <div>
-                  <div className="text-[11px] text-[#647980]">API Control Plane</div>
-                  <code className="font-mono text-[11.5px] text-[#0F1C20]">
-                    {getDisplayApiTarget()}
-                  </code>
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white/85 px-3.5 py-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <BrandIcon brand="render" size={16} />
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[#647980]">API Control Plane</div>
+                    <code className="block truncate font-mono text-[11.5px] text-[#0A1210]">
+                      {getDisplayApiTarget()}
+                    </code>
+                  </div>
                 </div>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ${
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ${
                     healthState === 'live'
-                      ? 'bg-[#F0FDFA] text-[#0F766E]'
+                      ? 'bg-[#EFF7F6] text-[#0B4747]'
                       : 'bg-[#FFFBEB] text-[#92400E]'
                   }`}
                 >
@@ -304,12 +318,13 @@ export function SettingsModule({
                 </span>
               </div>
 
-              <div className="space-y-1.5 rounded-xl border border-[#DCE4E2] bg-white/85 px-3.5 py-2.5">
-                <div className="text-[11px] text-[#647980]">
+              <div className="space-y-1.5 rounded-xl border border-[#E5E7EB] bg-white/85 px-3.5 py-2.5">
+                <div className="flex items-center gap-1.5 text-[11px] text-[#647980]">
+                  <BrandIcon brand="github" size={16} />
                   Webhook URL para tu GitHub App
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <code className="truncate font-mono text-[11px] text-[#0F1C20]">
+                  <code className="truncate font-mono text-[11px] text-[#0A1210]">
                     {webhookUrl}
                   </code>
                   <button
@@ -319,7 +334,7 @@ export function SettingsModule({
                       setCopiedWebhook(true);
                       setTimeout(() => setCopiedWebhook(false), 1600);
                     }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0B1215] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0D9488]"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0A1210] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0F5C5C]"
                   >
                     {copiedWebhook ? (
                       <Check className="h-3 w-3" aria-hidden="true" />
@@ -336,11 +351,11 @@ export function SettingsModule({
           {/* Card 4: UI Preferences */}
           <section className="qtz-glass-card space-y-4 rounded-2xl p-5">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F4F7F6] text-[#0F1C20]">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F8FAFA] text-[#0A1210]">
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
                   Preferencias de interfaz
                 </h2>
                 <p className="text-[11.5px] text-[#647980]">
@@ -350,16 +365,16 @@ export function SettingsModule({
             </div>
 
             <div className="space-y-2">
-              <div className="text-[12px] font-medium text-[#0F1C20]">
+              <div className="text-[12px] font-medium text-[#0A1210]">
                 Densidad del workspace
               </div>
-              <div className="inline-flex w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-1 text-[12px]">
+              <div className="inline-flex w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] p-1 text-[12px]">
                 <button
                   type="button"
                   onClick={() => onUiDensityChange('comfortable')}
                   className={`flex-1 rounded-lg py-1.5 font-medium transition-colors ${
                     uiDensity === 'comfortable'
-                      ? 'bg-white text-[#0F1C20] shadow-sm'
+                      ? 'bg-white text-[#0A1210] shadow-sm'
                       : 'text-[#647980]'
                   }`}
                 >
@@ -370,7 +385,7 @@ export function SettingsModule({
                   onClick={() => onUiDensityChange('compact')}
                   className={`flex-1 rounded-lg py-1.5 font-medium transition-colors ${
                     uiDensity === 'compact'
-                      ? 'bg-white text-[#0F1C20] shadow-sm'
+                      ? 'bg-white text-[#0A1210] shadow-sm'
                       : 'text-[#647980]'
                   }`}
                 >
@@ -379,20 +394,20 @@ export function SettingsModule({
               </div>
             </div>
 
-            <div className="space-y-2 rounded-xl border border-[#DCE4E2] bg-white/80 p-3.5 text-[12px]">
-              <div className="flex items-center gap-1.5 font-medium text-[#0F1C20]">
-                <Keyboard className="h-3.5 w-3.5 text-[#0D9488]" aria-hidden="true" />
+            <div className="space-y-2 rounded-xl border border-[#E5E7EB] bg-white/80 p-3.5 text-[12px]">
+              <div className="flex items-center gap-1.5 font-medium text-[#0A1210]">
+                <Keyboard className="h-3.5 w-3.5 text-[#0F5C5C]" aria-hidden="true" />
                 Atajos de teclado
               </div>
               <div className="flex items-center justify-between text-[#43565C]">
                 <span>Paleta de búsqueda rápida</span>
-                <kbd className="rounded border border-[#DCE4E2] bg-[#F4F7F6] px-1.5 py-0.5 font-mono text-[10.5px]">
+                <kbd className="rounded border border-[#E5E7EB] bg-[#F8FAFA] px-1.5 py-0.5 font-mono text-[10.5px]">
                   Ctrl + K
                 </kbd>
               </div>
               <div className="flex items-center justify-between text-[#43565C]">
                 <span>Alternar terminal acoplable</span>
-                <kbd className="rounded border border-[#DCE4E2] bg-[#F4F7F6] px-1.5 py-0.5 font-mono text-[10.5px]">
+                <kbd className="rounded border border-[#E5E7EB] bg-[#F8FAFA] px-1.5 py-0.5 font-mono text-[10.5px]">
                   Ctrl + `
                 </kbd>
               </div>

@@ -36,7 +36,7 @@ interface Props {
 const KIND_META: Record<ResearchKind, { label: string; badge: string }> = {
   finding: {
     label: 'Hallazgo',
-    badge: 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]',
+    badge: 'border-[#B8DADA] bg-[#EFF7F6] text-[#0B4747]',
   },
   adr: {
     label: 'ADR',
@@ -48,7 +48,7 @@ const KIND_META: Record<ResearchKind, { label: string; badge: string }> = {
   },
   rfc: {
     label: 'RFC',
-    badge: 'border-[#DCE4E2] bg-[#F4F7F6] text-[#0F1C20]',
+    badge: 'border-[#E5E7EB] bg-[#F8FAFA] text-[#0A1210]',
   },
 };
 
@@ -221,17 +221,17 @@ export function ResearchModule({
         {/* Header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
+            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0A1210]">
               Base de conocimiento e investigaciones
             </h1>
             <p className="mt-1 text-[13px] text-[#43565C]">
-              Hallazgos, benchmarks y RFCs indexados en <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0F766E]">pgvector</code> y listos para reutilizar en Chat o Prompt Studio
+              Hallazgos, benchmarks y RFCs indexados en <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0B4747]">pgvector</code> y listos para reutilizar en Chat o Prompt Studio
             </p>
           </div>
           <button
             type="button"
             onClick={() => openNew()}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0D9488] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] hover:bg-[#0F766E]"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F5C5C] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] hover:bg-[#0B4747]"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Nueva investigación
@@ -240,7 +240,7 @@ export function ResearchModule({
 
         {/* Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#DCE4E2] bg-white/75 p-1 backdrop-blur-sm">
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white/75 p-1 backdrop-blur-sm">
             {(['all', 'finding', 'adr', 'benchmark', 'rfc'] as const).map((k) => (
               <button
                 key={k}
@@ -248,8 +248,8 @@ export function ResearchModule({
                 onClick={() => setKindFilter(k)}
                 className={`rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors tabular-nums ${
                   kindFilter === k
-                    ? 'bg-[#0B1215] text-white'
-                    : 'text-[#43565C] hover:text-[#0F1C20]'
+                    ? 'bg-[#0A1210] text-white'
+                    : 'text-[#43565C] hover:text-[#0A1210]'
                 }`}
               >
                 {k === 'all' ? 'Todas' : KIND_META[k].label} ({counts[k] ?? 0})
@@ -257,7 +257,7 @@ export function ResearchModule({
             ))}
           </div>
 
-          <div className="flex min-w-[230px] items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white/80 px-3 py-2 focus-within:border-[#0D9488]">
+          <div className="flex min-w-[230px] items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white/80 px-3 py-2 focus-within:border-[#0F5C5C]">
             <Search className="h-4 w-4 shrink-0 text-[#647980]" aria-hidden="true" />
             <input
               type="text"
@@ -279,11 +279,11 @@ export function ResearchModule({
         {filtered.length === 0 ? (
           <div className="qtz-glass-card space-y-5 rounded-2xl p-6">
             <div className="flex items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F0FDFA] text-[#0D9488]">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EFF7F6] text-[#0F5C5C]">
                 <Sparkles className="h-5 w-5" aria-hidden="true" />
               </span>
               <div>
-                <h2 className="font-display text-[16px] font-semibold text-[#0F1C20]">
+                <h2 className="font-display text-[16px] font-semibold text-[#0A1210]">
                   Empieza tu base de conocimiento con una plantilla
                 </h2>
                 <p className="mt-0.5 text-[12.5px] text-[#43565C]">
@@ -297,17 +297,17 @@ export function ResearchModule({
                   key={tpl.title}
                   type="button"
                   onClick={() => openNew(tpl)}
-                  className="flex flex-col items-start gap-2 rounded-xl border border-[#DCE4E2] bg-white/90 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-[#0D9488]"
+                  className="flex flex-col items-start gap-2 rounded-xl border border-[#E5E7EB] bg-white/90 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-[#0F5C5C]"
                 >
                   <span
                     className={`rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${KIND_META[tpl.kind].badge}`}
                   >
                     {KIND_META[tpl.kind].label}
                   </span>
-                  <div className="font-display text-[13.5px] font-semibold text-[#0F1C20]">
+                  <div className="font-display text-[13.5px] font-semibold text-[#0A1210]">
                     {tpl.title}
                   </div>
-                  <div className="text-[11px] font-medium text-[#0F766E]">
+                  <div className="text-[11px] font-medium text-[#0B4747]">
                     Usar plantilla →
                   </div>
                 </button>
@@ -345,7 +345,7 @@ export function ResearchModule({
                       </span>
                     </div>
 
-                    <h3 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                    <h3 className="font-display text-[15px] font-semibold text-[#0A1210]">
                       {entry.title}
                     </h3>
                     <p className="line-clamp-4 whitespace-pre-line text-[12.5px] leading-relaxed text-[#43565C]">
@@ -365,7 +365,7 @@ export function ResearchModule({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE4E2]/80 pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB]/80 pt-3">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
@@ -374,7 +374,7 @@ export function ResearchModule({
                             `Basado en la investigación "${entry.title}":\n${entry.contentMarkdown}`,
                           )
                         }
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#F0FDFA] px-2.5 py-1 text-[11px] font-medium text-[#0F766E] hover:bg-[#CCFBF1]"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#EFF7F6] px-2.5 py-1 text-[11px] font-medium text-[#0B4747] hover:bg-[#CCFBF1]"
                       >
                         <Wand2 className="h-3 w-3" aria-hidden="true" />
                         Prompt Studio
@@ -399,7 +399,7 @@ export function ResearchModule({
                           type="button"
                           onClick={() => openEdit(entry)}
                           title="Editar"
-                          className="rounded-lg p-1.5 text-[#647980] hover:bg-[#F4F7F6] hover:text-[#0F1C20]"
+                          className="rounded-lg p-1.5 text-[#647980] hover:bg-[#F8FAFA] hover:text-[#0A1210]"
                         >
                           <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -424,22 +424,22 @@ export function ResearchModule({
       {/* Create / Edit Modal */}
       {showEditor && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/50 p-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1210]/50 p-6 backdrop-blur-[2px]"
           onClick={() => setShowEditor(false)}
         >
           <form
             onSubmit={handleSubmit}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl border border-[#DCE4E2] bg-white p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-[17px] font-semibold text-[#0F1C20]">
+              <h3 className="font-display text-[17px] font-semibold text-[#0A1210]">
                 {editingId ? 'Editar investigación' : 'Nueva investigación'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowEditor(false)}
-                className="rounded-lg p-1 text-[#647980] hover:bg-[#F4F7F6]"
+                className="rounded-lg p-1 text-[#647980] hover:bg-[#F8FAFA]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -451,12 +451,12 @@ export function ResearchModule({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Título del hallazgo, benchmark o RFC"
-                className="rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 text-[13px] sm:col-span-2"
+                className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 text-[13px] sm:col-span-2"
               />
               <select
                 value={kind}
                 onChange={(e) => setKind(e.target.value as ResearchKind)}
-                className="rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-2.5 py-2 text-[12.5px]"
+                className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12.5px]"
               >
                 <option value="finding">Hallazgo</option>
                 <option value="adr">ADR</option>
@@ -471,7 +471,7 @@ export function ResearchModule({
               value={contentMarkdown}
               onChange={(e) => setContentMarkdown(e.target.value)}
               placeholder="Escribe hallazgos, comparativas o conclusiones en Markdown..."
-              className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-3 font-mono text-[12px]"
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] p-3 font-mono text-[12px]"
             />
 
             <textarea
@@ -479,14 +479,14 @@ export function ResearchModule({
               value={sourcesInput}
               onChange={(e) => setSourcesInput(e.target.value)}
               placeholder="Fuentes o URLs (una por línea, opcional)"
-              className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-2.5 font-mono text-[11.5px]"
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] p-2.5 font-mono text-[11.5px]"
             />
 
             <div className="grid gap-3 sm:grid-cols-3">
               <select
                 value={linkedChangesetId}
                 onChange={(e) => setLinkedChangesetId(e.target.value)}
-                className="rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-2.5 py-2 text-[12px]"
+                className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12px]"
               >
                 <option value="">Sin ChangeSet</option>
                 {changesets.map((cs) => (
@@ -498,7 +498,7 @@ export function ResearchModule({
               <select
                 value={linkedDecisionCode}
                 onChange={(e) => setLinkedDecisionCode(e.target.value)}
-                className="rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-2.5 py-2 text-[12px]"
+                className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12px]"
               >
                 <option value="">Sin ADR</option>
                 {decisions.map((d) => (
@@ -511,7 +511,7 @@ export function ResearchModule({
                 value={tagsText}
                 onChange={(e) => setTagsText(e.target.value)}
                 placeholder="Etiquetas (coma)"
-                className="rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 text-[12px]"
+                className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 text-[12px]"
               />
             </div>
 
@@ -519,14 +519,14 @@ export function ResearchModule({
               <button
                 type="button"
                 onClick={() => setShowEditor(false)}
-                className="rounded-xl border border-[#DCE4E2] bg-white px-4 py-2 text-[12px] font-medium"
+                className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-2 text-[12px] font-medium"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-xl bg-[#0D9488] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+                className="rounded-xl bg-[#0F5C5C] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0B4747] disabled:opacity-50"
               >
                 {saving
                   ? 'Guardando...'
