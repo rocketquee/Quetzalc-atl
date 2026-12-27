@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   ExternalLink,
   Loader2,
-  Plug,
   RefreshCw,
   ShieldCheck,
   Unplug,
@@ -14,6 +13,7 @@ import {
   type UserIntegrationSummary,
 } from '@quetzalcoatl/contracts';
 import { api, generateBrowserPkcePair } from '../lib/api.ts';
+import { BrandIcon, type BrandId } from '../components/brand/BrandIcon.tsx';
 import { isTauriRuntime } from '../lib/keychain.ts';
 import {
   openBrowserAndWaitCallback,
@@ -236,14 +236,14 @@ export function ExtensionsModule({
       <div className="mx-auto max-w-[1280px] space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
+            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0A1210]">
               Extensiones e integraciones
             </h1>
             <p className="mt-1 text-[13px] text-[#43565C]">
               Conecta Google Workspace, GitHub, Notion y Slack con tokens cifrados (AES-256-GCM) por usuario y úsalos desde el Chat.
             </p>
           </div>
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-3 py-1 text-[11.5px] font-medium text-[#0F766E]">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#B8DADA] bg-[#EFF7F6] px-3 py-1 text-[11.5px] font-medium text-[#0B4747]">
             <ShieldCheck className="h-3.5 w-3.5" />
             OAuth incremental · Aislado por usuario
           </div>
@@ -272,17 +272,14 @@ export function ExtensionsModule({
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <span
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                          connected
-                            ? 'bg-[#F0FDFA] text-[#0D9488]'
-                            : 'bg-[#EBF1EF] text-[#43565C]'
-                        }`}
-                      >
-                        <Plug className="h-4.5 w-4.5" />
-                      </span>
+                      <BrandIcon
+                        brand={provider}
+                        framed
+                        size={22}
+                        containerClassName="h-10 w-10 shrink-0"
+                      />
                       <div>
-                        <h2 className="font-display text-[15.5px] font-semibold text-[#0F1C20]">
+                        <h2 className="font-display text-[15.5px] font-semibold text-[#0A1210]">
                           {meta.name}
                         </h2>
                         <p className="text-[12px] text-[#647980]">
@@ -294,8 +291,8 @@ export function ExtensionsModule({
                     <span
                       className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
                         connected
-                          ? 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]'
-                          : 'border-[#DCE4E2] bg-white text-[#647980]'
+                          ? 'border-[#B8DADA] bg-[#EFF7F6] text-[#0B4747]'
+                          : 'border-[#E5E7EB] bg-white text-[#647980]'
                       }`}
                     >
                       {connected ? (
@@ -306,7 +303,7 @@ export function ExtensionsModule({
                   </div>
 
                   {connected && info?.accountLabel && (
-                    <div className="rounded-xl border border-[#DCE4E2] bg-[#F4F7F6]/70 px-3 py-2 text-[12px] text-[#0F1C20]">
+                    <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFA]/70 px-3 py-2 text-[12px] text-[#0A1210]">
                       Cuenta vinculada: <strong>{info.accountLabel}</strong>
                     </div>
                   )}
@@ -319,17 +316,29 @@ export function ExtensionsModule({
                       <div className="flex flex-wrap gap-1.5">
                         {GOOGLE_WORKSPACE_SCOPE_PRESETS.map((preset) => {
                           const active = selectedScopes.includes(preset.scope);
+                          const scopeBrand: BrandId = preset.id.startsWith('gmail')
+                            ? 'gmail'
+                            : preset.id.startsWith('drive')
+                              ? 'google_drive'
+                              : preset.id.startsWith('calendar')
+                                ? 'google_calendar'
+                                : preset.id.startsWith('docs')
+                                  ? 'google_docs'
+                                  : preset.id.startsWith('sheets')
+                                    ? 'google_sheets'
+                                    : 'google';
                           return (
                             <button
                               key={preset.id}
                               type="button"
                               onClick={() => toggleScope(preset.scope)}
-                              className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
                                 active
-                                  ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
-                                  : 'border-[#DCE4E2] bg-white text-[#647980]'
+                                  ? 'border-[#0F5C5C] bg-[#EFF7F6] text-[#0B4747]'
+                                  : 'border-[#E5E7EB] bg-white text-[#647980]'
                               }`}
                             >
+                              <BrandIcon brand={scopeBrand} size={14} />
                               {preset.label}
                             </button>
                           );
@@ -350,7 +359,7 @@ export function ExtensionsModule({
                             }))
                           }
                           placeholder={meta.placeholder}
-                          className="h-9 w-full rounded-xl border border-[#DCE4E2] bg-white px-3 font-mono text-[12px] text-[#0F1C20] focus:border-[#0D9488] focus:outline-none"
+                          className="h-9 w-full rounded-xl border border-[#E5E7EB] bg-white px-3 font-mono text-[12px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
                         />
                       </div>
                     )
@@ -360,7 +369,7 @@ export function ExtensionsModule({
                     <div
                       className={`rounded-lg border px-3 py-2 text-[11.5px] ${
                         testMsg.ok
-                          ? 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]'
+                          ? 'border-[#B8DADA] bg-[#EFF7F6] text-[#0B4747]'
                           : 'border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]'
                       }`}
                     >
@@ -369,14 +378,14 @@ export function ExtensionsModule({
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#DCE4E2]/70 pt-3">
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E5E7EB]/70 pt-3">
                   {connected && (
                     <>
                       <button
                         type="button"
                         disabled={busyProvider !== null}
                         onClick={() => void handleTest(provider)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#DCE4E2] bg-white px-3 text-[11.5px] font-medium text-[#0F1C20] hover:border-[#0D9488] disabled:opacity-50"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-[11.5px] font-medium text-[#0A1210] hover:border-[#0F5C5C] disabled:opacity-50"
                       >
                         {busyProvider === `test-${provider}` ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -402,7 +411,7 @@ export function ExtensionsModule({
                       type="button"
                       disabled={busyProvider !== null}
                       onClick={() => void handleConnectGoogle()}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0D9488] px-3.5 text-[11.5px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F5C5C] px-3.5 text-[11.5px] font-medium text-white hover:bg-[#0B4747] disabled:opacity-50"
                     >
                       {busyProvider === 'google_workspace' ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -424,7 +433,7 @@ export function ExtensionsModule({
                             >,
                           )
                         }
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0D9488] px-3.5 text-[11.5px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F5C5C] px-3.5 text-[11.5px] font-medium text-white hover:bg-[#0B4747] disabled:opacity-50"
                       >
                         {busyProvider === provider && (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />

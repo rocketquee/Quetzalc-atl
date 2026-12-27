@@ -260,18 +260,18 @@ export function CalendarModule({
       <div className="mx-auto max-w-[1440px] space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
+            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0A1210]">
               Calendario y notas
             </h1>
             <p className="mt-1 text-[13px] text-[#43565C]">
-              Agenda mensual sincronizada con Kanban, notas rápidas del equipo y exportación <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0F766E]">.ics</code>
+              Agenda mensual sincronizada con Kanban, notas rápidas del equipo y exportación <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0B4747]">.ics</code>
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => downloadIcs(tasks)}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white/85 px-3.5 text-[13px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white/85 px-3.5 text-[13px] font-medium text-[#0A1210] hover:border-[#0F5C5C]"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               Exportar .ics
@@ -282,7 +282,7 @@ export function CalendarModule({
                 setNewDate(selectedDay ?? todayIso);
                 setShowAdd(true);
               }}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0D9488] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] hover:bg-[#0F766E]"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F5C5C] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] hover:bg-[#0B4747]"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               Nuevo hito / nota
@@ -294,7 +294,7 @@ export function CalendarModule({
           {/* Interactive Monthly Mini-Calendar */}
           <section className="qtz-glass-card rounded-2xl p-5 xl:col-span-5">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-display text-[15px] font-semibold capitalize text-[#0F1C20]">
+              <h2 className="font-display text-[15px] font-semibold capitalize text-[#0A1210]">
                 {monthLabel}
               </h2>
               <div className="flex items-center gap-1">
@@ -313,7 +313,7 @@ export function CalendarModule({
                 <button
                   type="button"
                   onClick={() => setSelectedDay(null)}
-                  className="rounded-lg px-2 py-1 text-[11px] font-medium text-[#0F766E] hover:bg-[#F0FDFA]"
+                  className="rounded-lg px-2 py-1 text-[11px] font-medium text-[#0B4747] hover:bg-[#EFF7F6]"
                 >
                   Ver todo
                 </button>
@@ -357,10 +357,10 @@ export function CalendarModule({
                     }
                     className={`flex h-10 flex-col items-center justify-center rounded-xl font-mono text-[12px] tabular-nums transition-colors ${
                       isSelected
-                        ? 'bg-[#0D9488] font-semibold text-white'
+                        ? 'bg-[#0F5C5C] font-semibold text-white'
                         : isToday
-                          ? 'border border-[#0D9488] bg-[#F0FDFA] font-semibold text-[#0F766E]'
-                          : 'text-[#0F1C20] hover:bg-[#EBF1EF]'
+                          ? 'border border-[#0F5C5C] bg-[#EFF7F6] font-semibold text-[#0B4747]'
+                          : 'text-[#0A1210] hover:bg-[#EBF1EF]'
                     }`}
                   >
                     <span>{cell.day}</span>
@@ -369,7 +369,7 @@ export function CalendarModule({
                         {hasTask && (
                           <span
                             className={`h-1 w-1 rounded-full ${
-                              isSelected ? 'bg-white' : 'bg-[#0D9488]'
+                              isSelected ? 'bg-white' : 'bg-[#0F5C5C]'
                             }`}
                           />
                         )}
@@ -386,9 +386,9 @@ export function CalendarModule({
                 );
               })}
             </div>
-            <div className="mt-4 flex items-center gap-4 border-t border-[#DCE4E2]/70 pt-3 text-[11px] text-[#647980]">
+            <div className="mt-4 flex items-center gap-4 border-t border-[#E5E7EB]/70 pt-3 text-[11px] text-[#647980]">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#0D9488]" /> Hito Kanban
+                <span className="h-2 w-2 rounded-full bg-[#0F5C5C]" /> Hito Kanban
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> Nota rápida
@@ -398,22 +398,22 @@ export function CalendarModule({
 
           {/* Agenda + Notes */}
           <section className="qtz-glass-card flex flex-col overflow-hidden rounded-2xl xl:col-span-4">
-            <header className="flex items-center justify-between border-b border-[#DCE4E2]/80 px-5 py-3.5">
-              <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+            <header className="flex items-center justify-between border-b border-[#E5E7EB]/80 px-5 py-3.5">
+              <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
                 {selectedDay ? `Agenda · ${selectedDay}` : 'Próximos hitos y notas'}
               </h2>
               {selectedDay && (
                 <button
                   type="button"
                   onClick={() => setSelectedDay(null)}
-                  className="text-[11px] text-[#0F766E] hover:underline"
+                  className="text-[11px] text-[#0B4747] hover:underline"
                 >
                   Limpiar día
                 </button>
               )}
             </header>
 
-            <div className="divide-y divide-[#DCE4E2]/70">
+            <div className="divide-y divide-[#E5E7EB]/70">
               {scheduled.length === 0 && filteredNotes.length === 0 ? (
                 <div className="px-5 py-10 text-center text-[12.5px] text-[#647980]">
                   Sin hitos ni notas para esta fecha. Pulsa «Nuevo hito / nota» para agendar.
@@ -423,14 +423,14 @@ export function CalendarModule({
                   {scheduled.map((task) => (
                     <div
                       key={task.id}
-                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[#F0FDFA]/50"
+                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[#EFF7F6]/50"
                     >
                       <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F0FDFA] text-[#0D9488]">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#EFF7F6] text-[#0F5C5C]">
                           <CalendarIcon className="h-4 w-4" aria-hidden="true" />
                         </span>
                         <div className="min-w-0">
-                          <div className="truncate text-[12.5px] font-medium text-[#0F1C20]">
+                          <div className="truncate text-[12.5px] font-medium text-[#0A1210]">
                             {task.title}
                           </div>
                           <div className="text-[11px] text-[#647980]">
@@ -438,7 +438,7 @@ export function CalendarModule({
                           </div>
                         </div>
                       </div>
-                      <span className="shrink-0 rounded-md bg-[#EBF1EF] px-2 py-0.5 font-mono text-[10.5px] text-[#0F1C20] tabular-nums">
+                      <span className="shrink-0 rounded-md bg-[#EBF1EF] px-2 py-0.5 font-mono text-[10.5px] text-[#0A1210] tabular-nums">
                         {task.dueDate}
                       </span>
                     </div>
@@ -449,7 +449,7 @@ export function CalendarModule({
                       className="flex items-start justify-between gap-3 bg-[#FFFBEB]/50 px-4 py-3"
                     >
                       <div className="min-w-0">
-                        <div className="text-[12.5px] text-[#0F1C20]">{note.text}</div>
+                        <div className="text-[12.5px] text-[#0A1210]">{note.text}</div>
                         <div className="mt-0.5 font-mono text-[10.5px] text-[#92400E] tabular-nums">
                           Nota · {note.date}
                         </div>
@@ -471,14 +471,14 @@ export function CalendarModule({
           {/* Skill Google Calendar Side Card */}
           <aside className="qtz-glass-card flex flex-col gap-4 rounded-2xl p-5 xl:col-span-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+              <h3 className="font-display text-[15px] font-semibold text-[#0A1210]">
                 Skill Google Calendar
               </h3>
               <span
                 className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium ${
                   skill?.enabled
-                    ? 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]'
-                    : 'border-[#DCE4E2] bg-[#F4F7F6] text-[#647980]'
+                    ? 'border-[#B8DADA] bg-[#EFF7F6] text-[#0B4747]'
+                    : 'border-[#E5E7EB] bg-[#F8FAFA] text-[#647980]'
                 }`}
               >
                 {skill?.enabled ? 'Conectado' : 'Desactivado'}
@@ -486,7 +486,7 @@ export function CalendarModule({
             </div>
             <p className="text-[12px] leading-relaxed text-[#43565C]">
               Conector opcional (apagado por defecto) con permiso mínimo{' '}
-              <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[11px] text-[#0F1C20]">
+              <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[11px] text-[#0A1210]">
                 {GOOGLE_CALENDAR_MIN_SCOPE.split('/').pop()}
               </code>{' '}
               ejecutado por <code className="font-mono">pg-boss</code>.
@@ -497,7 +497,7 @@ export function CalendarModule({
                 type="button"
                 disabled={busy}
                 onClick={() => void handleToggleSkill()}
-                className="w-full rounded-xl border border-[#DCE4E2] bg-white px-3.5 py-2 text-[12.5px] font-medium text-[#0F1C20] hover:border-[#0D9488] disabled:opacity-50"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-[12.5px] font-medium text-[#0A1210] hover:border-[#0F5C5C] disabled:opacity-50"
               >
                 {skill?.enabled ? 'Desactivar skill' : 'Activar skill opcional'}
               </button>
@@ -505,7 +505,7 @@ export function CalendarModule({
                 type="button"
                 disabled={busy || !skill?.enabled}
                 onClick={() => void handleSyncNow()}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-3.5 py-2 text-[12.5px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F5C5C] px-3.5 py-2 text-[12.5px] font-medium text-white hover:bg-[#0B4747] disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
                 Sincronizar ahora
@@ -513,7 +513,7 @@ export function CalendarModule({
             </div>
 
             {message && (
-              <div className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3 py-2 text-[11.5px] text-[#0F766E]">
+              <div className="rounded-xl border border-[#B8DADA] bg-[#EFF7F6] px-3 py-2 text-[11.5px] text-[#0B4747]">
                 {message}
               </div>
             )}
@@ -534,33 +534,33 @@ export function CalendarModule({
       {/* Add Milestone / Note Modal */}
       {showAdd && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/50 p-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1210]/50 p-6 backdrop-blur-[2px]"
           onClick={() => setShowAdd(false)}
         >
           <form
             onSubmit={handleCreateItem}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-[#DCE4E2] bg-white p-6 shadow-2xl"
+            className="w-full max-w-md space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-[16px] font-semibold text-[#0F1C20]">
+              <h3 className="font-display text-[16px] font-semibold text-[#0A1210]">
                 Nuevo hito o nota
               </h3>
               <button
                 type="button"
                 onClick={() => setShowAdd(false)}
-                className="rounded-lg p-1 text-[#647980] hover:bg-[#F4F7F6]"
+                className="rounded-lg p-1 text-[#647980] hover:bg-[#F8FAFA]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="inline-flex w-full rounded-xl bg-[#F4F7F6] p-1 text-[12px]">
+            <div className="inline-flex w-full rounded-xl bg-[#F8FAFA] p-1 text-[12px]">
               <button
                 type="button"
                 onClick={() => setAddMode('milestone')}
                 className={`flex-1 rounded-lg py-1.5 font-medium ${
-                  addMode === 'milestone' ? 'bg-white text-[#0F1C20] shadow-sm' : 'text-[#647980]'
+                  addMode === 'milestone' ? 'bg-white text-[#0A1210] shadow-sm' : 'text-[#647980]'
                 }`}
               >
                 Hito (sincronizado Kanban)
@@ -569,7 +569,7 @@ export function CalendarModule({
                 type="button"
                 onClick={() => setAddMode('note')}
                 className={`flex-1 rounded-lg py-1.5 font-medium ${
-                  addMode === 'note' ? 'bg-white text-[#0F1C20] shadow-sm' : 'text-[#647980]'
+                  addMode === 'note' ? 'bg-white text-[#0A1210] shadow-sm' : 'text-[#647980]'
                 }`}
               >
                 Nota rápida
@@ -586,28 +586,28 @@ export function CalendarModule({
                   ? 'Ej. Lanzar release v0.3'
                   : 'Escribe una nota del día...'
               }
-              className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 text-[13px]"
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 text-[13px]"
             />
             <input
               required
               type="date"
               value={newDate}
               onChange={(e) => setNewDate(e.target.value)}
-              className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[12px]"
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[12px]"
             />
 
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowAdd(false)}
-                className="rounded-xl border border-[#DCE4E2] bg-white px-4 py-2 text-[12px] font-medium"
+                className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-2 text-[12px] font-medium"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-xl bg-[#0D9488] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+                className="rounded-xl bg-[#0F5C5C] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0B4747] disabled:opacity-50"
               >
                 {saving ? 'Guardando...' : 'Guardar'}
               </button>

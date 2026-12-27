@@ -793,8 +793,8 @@ export function App() {
     healthState === 'live'
       ? {
           label: `Render Live · ${healthLatencyMs ?? 0} ms`,
-          classes: 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]',
-          dot: 'bg-[#0D9488]',
+          classes: 'border-[#B8DADA] bg-[#EFF7F6] text-[#0B4747]',
+          dot: 'bg-[#0F5C5C]',
         }
       : wakeState.status === 'waking'
         ? {
@@ -823,10 +823,10 @@ export function App() {
   return (
     <div
       data-density={uiDensity}
-      className="qtz-atmosphere flex h-screen w-full overflow-hidden text-[#0F1C20]"
+      className="qtz-atmosphere flex h-screen w-full overflow-hidden text-[#0A1210]"
     >
       {/* Obsidian Sidebar with subtle codex stepped-fret ambient texture */}
-      <aside className="qtz-codex-bg flex w-[252px] shrink-0 flex-col border-r border-white/10 bg-[#0B1215] text-[#F2F7F6]">
+      <aside className="qtz-codex-bg flex w-[252px] shrink-0 flex-col border-r border-white/10 bg-[#0A1210] text-[#F2F7F6]">
         <div className="border-b border-white/10 px-4 py-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -849,7 +849,7 @@ export function App() {
                 value={workspaceId}
                 onChange={(e) => setSelectedWorkspaceId(e.target.value)}
                 aria-label="Seleccionar workspace"
-                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#101A1E] px-2.5 py-1.5 text-[12px] font-medium text-[#F2F7F6] focus:border-[#0D9488] focus:outline-none"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#111D1A] px-2.5 py-1.5 text-[12px] font-medium text-[#F2F7F6] focus:border-[#0F5C5C] focus:outline-none"
               >
                 {session.memberships.map((m) => (
                   <option key={m.workspaceId} value={m.workspaceId}>
@@ -858,7 +858,7 @@ export function App() {
                 ))}
               </select>
             ) : (
-              <div className="min-w-0 flex-1 truncate rounded-xl border border-white/10 bg-[#101A1E] px-2.5 py-1.5 text-[12px] font-medium text-[#F2F7F6]">
+              <div className="min-w-0 flex-1 truncate rounded-xl border border-white/10 bg-[#111D1A] px-2.5 py-1.5 text-[12px] font-medium text-[#F2F7F6]">
                 {activeMembership.workspaceName}
               </div>
             )}
@@ -867,7 +867,7 @@ export function App() {
               onClick={() => setShowJoinOtherWorkspace(true)}
               title="Canjear código de invitación"
               aria-label="Canjear código de invitación"
-              className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#101A1E] px-2 text-[#98ACB0] transition-colors hover:border-[#0D9488] hover:text-white"
+              className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#111D1A] px-2 text-[#98ACB0] transition-colors hover:border-[#0F5C5C] hover:text-white"
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -907,7 +907,7 @@ export function App() {
                       className={`flex h-9 w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] ${
                         active
                           ? 'qtz-sidebar-active'
-                          : 'text-[#98ACB0] hover:bg-[#17252B] hover:text-[#F2F7F6]'
+                          : 'text-[#98ACB0] hover:bg-[#182925] hover:text-[#F2F7F6]'
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
@@ -940,7 +940,7 @@ export function App() {
         </nav>
 
         <div className="border-t border-white/10 p-3">
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#101A1E] px-3 py-2">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#111D1A] px-3 py-2">
             <div className="min-w-0">
               <div className="truncate text-[12px] font-medium text-[#F2F7F6]">
                 {session.user.displayName}
@@ -954,7 +954,7 @@ export function App() {
               onClick={() => void handleLogout()}
               title="Cerrar sesión"
               aria-label="Cerrar sesión"
-              className="rounded-lg p-1.5 text-[#98ACB0] transition-colors hover:bg-[#17252B] hover:text-[#FDA4AF]"
+              className="rounded-lg p-1.5 text-[#98ACB0] transition-colors hover:bg-[#182925] hover:text-[#FDA4AF]"
             >
               <LogOut className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
@@ -966,16 +966,16 @@ export function App() {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="qtz-glass-topbar flex h-14 shrink-0 items-center justify-between gap-3 px-5">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="truncate font-display text-[14.5px] font-semibold text-[#0F1C20]">
+            <span className="truncate font-display text-[14.5px] font-semibold text-[#0A1210]">
               {activeNavLabel}
             </span>
             <button
               type="button"
               onClick={() => setShowContextModal(true)}
               title="Ver CONTEXT.md activo"
-              className="hidden items-center gap-1.5 rounded-full border border-[#DCE4E2] bg-white/80 px-2.5 py-0.5 font-mono text-[11px] text-[#43565C] transition-colors hover:border-[#0D9488] hover:text-[#0F1C20] sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white/80 px-2.5 py-0.5 font-mono text-[11px] text-[#43565C] transition-colors hover:border-[#0F5C5C] hover:text-[#0A1210] sm:inline-flex"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#0D9488]" aria-hidden="true" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#0F5C5C]" aria-hidden="true" />
               {context?.contextVersionId ?? 'v0.2.0'}
             </button>
           </div>
@@ -983,13 +983,13 @@ export function App() {
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            className="hidden h-9 w-72 items-center justify-between rounded-xl border border-[#DCE4E2] bg-white/75 px-3 text-[12.5px] text-[#647980] transition-colors hover:border-[#0D9488] hover:text-[#0F1C20] md:flex"
+            className="hidden h-9 w-72 items-center justify-between rounded-xl border border-[#E5E7EB] bg-white/75 px-3 text-[12.5px] text-[#647980] transition-colors hover:border-[#0F5C5C] hover:text-[#0A1210] md:flex"
           >
             <span className="flex items-center gap-2">
               <Search className="h-3.5 w-3.5" aria-hidden="true" />
               Buscar...
             </span>
-            <kbd className="rounded border border-[#DCE4E2] bg-[#F4F7F6] px-1.5 py-0.5 font-mono text-[10px] text-[#43565C]">
+            <kbd className="rounded border border-[#E5E7EB] bg-[#F8FAFA] px-1.5 py-0.5 font-mono text-[10px] text-[#43565C]">
               Ctrl K
             </kbd>
           </button>
@@ -1012,8 +1012,8 @@ export function App() {
               aria-pressed={terminalDockOpen}
               className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-medium transition-colors ${
                 terminalDockOpen
-                  ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
-                  : 'border-[#DCE4E2] bg-white/80 text-[#43565C] hover:text-[#0F1C20]'
+                  ? 'border-[#0F5C5C] bg-[#EFF7F6] text-[#0B4747]'
+                  : 'border-[#E5E7EB] bg-white/80 text-[#43565C] hover:text-[#0A1210]'
               }`}
             >
               <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1030,14 +1030,14 @@ export function App() {
               aria-pressed={execDrawerOpen}
               className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-medium transition-colors ${
                 execDrawerOpen
-                  ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
-                  : 'border-[#DCE4E2] bg-white/80 text-[#43565C] hover:text-[#0F1C20]'
+                  ? 'border-[#0F5C5C] bg-[#EFF7F6] text-[#0B4747]'
+                  : 'border-[#E5E7EB] bg-white/80 text-[#43565C] hover:text-[#0A1210]'
               }`}
             >
               <History className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden xl:inline">Runs</span>
               {runningCount > 0 && (
-                <span className="rounded-full bg-[#0D9488] px-1.5 text-[10px] text-white tabular-nums">
+                <span className="rounded-full bg-[#0F5C5C] px-1.5 text-[10px] text-white tabular-nums">
                   {runningCount}
                 </span>
               )}
@@ -1049,7 +1049,7 @@ export function App() {
                 onClick={() => setNotifOpen((v) => !v)}
                 aria-label="Notificaciones y alertas"
                 aria-expanded={notifOpen}
-                className="relative flex h-8 w-8 items-center justify-center rounded-xl border border-[#DCE4E2] bg-white/80 text-[#43565C] hover:text-[#0F1C20]"
+                className="relative flex h-8 w-8 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white/80 text-[#43565C] hover:text-[#0A1210]"
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
                 {openWarnings.length > 0 && (
@@ -1060,9 +1060,9 @@ export function App() {
               </button>
 
               {notifOpen && (
-                <div className="absolute top-10 right-0 z-30 w-80 overflow-hidden rounded-2xl border border-[#DCE4E2] bg-white shadow-2xl">
-                  <div className="flex items-center justify-between border-b border-[#DCE4E2] px-4 py-2.5">
-                    <span className="text-[12.5px] font-semibold text-[#0F1C20]">
+                <div className="absolute top-10 right-0 z-30 w-80 overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-[#E5E7EB] px-4 py-2.5">
+                    <span className="text-[12.5px] font-semibold text-[#0A1210]">
                       Alertas abiertas ({openWarnings.length})
                     </span>
                     <button
@@ -1071,12 +1071,12 @@ export function App() {
                         setNotifOpen(false);
                         setActiveNav('governance');
                       }}
-                      className="text-[11px] font-medium text-[#0F766E] hover:underline"
+                      className="text-[11px] font-medium text-[#0B4747] hover:underline"
                     >
                       Ver todas
                     </button>
                   </div>
-                  <div className="max-h-64 divide-y divide-[#DCE4E2] overflow-y-auto">
+                  <div className="max-h-64 divide-y divide-[#E5E7EB] overflow-y-auto">
                     {openWarnings.length === 0 ? (
                       <div className="px-4 py-6 text-center text-[12px] text-[#647980]">
                         Sin alertas pendientes.
@@ -1084,7 +1084,7 @@ export function App() {
                     ) : (
                       openWarnings.slice(0, 5).map((w) => (
                         <div key={w.id} className="px-4 py-2.5 text-[12px]">
-                          <div className="font-medium text-[#0F1C20]">{w.title}</div>
+                          <div className="font-medium text-[#0A1210]">{w.title}</div>
                           <div className="mt-0.5 line-clamp-2 text-[11px] text-[#647980]">
                             {w.description}
                           </div>
@@ -1106,8 +1106,8 @@ export function App() {
               aria-pressed={dockOpen}
               className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2 text-[12px] font-medium transition-colors ${
                 dockOpen
-                  ? 'border-[#0D9488] bg-[#F0FDFA] text-[#0F766E]'
-                  : 'border-[#DCE4E2] bg-white/80 text-[#43565C] hover:text-[#0F1C20]'
+                  ? 'border-[#0F5C5C] bg-[#EFF7F6] text-[#0B4747]'
+                  : 'border-[#E5E7EB] bg-white/80 text-[#43565C] hover:text-[#0A1210]'
               }`}
             >
               <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1117,7 +1117,7 @@ export function App() {
               type="button"
               onClick={() => setActiveNav('settings')}
               title={session.user.displayName}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0B1215] text-[11px] font-semibold text-[#22D3EE]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0A1210] text-[11px] font-semibold text-[#22D3EE]"
             >
               {userInitials(session.user.displayName)}
             </button>
@@ -1434,30 +1434,30 @@ export function App() {
 
       {showContextModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/45 p-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1210]/45 p-6 backdrop-blur-[2px]"
           onClick={() => setShowContextModal(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Contexto Maestro"
-            className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-2xl border border-[#DCE4E2] bg-white shadow-2xl"
+            className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#DCE4E2] px-5 py-3.5">
-              <div className="font-display text-[14px] font-semibold text-[#0F1C20]">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-3.5">
+              <div className="font-display text-[14px] font-semibold text-[#0A1210]">
                 Contexto Maestro — {context?.contextVersionId}
               </div>
               <button
                 type="button"
                 onClick={() => setShowContextModal(false)}
                 aria-label="Cerrar modal"
-                className="rounded-lg p-1 text-[#647980] hover:bg-[#F4F7F6]"
+                className="rounded-lg p-1 text-[#647980] hover:bg-[#F8FAFA]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <pre className="flex-1 overflow-auto p-5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-[#0F1C20]">
+            <pre className="flex-1 overflow-auto p-5 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-[#0A1210]">
               {context?.rawContent}
             </pre>
           </div>

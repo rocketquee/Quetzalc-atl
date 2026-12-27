@@ -136,8 +136,8 @@ export function CommandPalette({
                   }}
                   className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors ${
                     selected
-                      ? 'bg-[#F0FDFA] text-[#0F1C20]'
-                      : 'text-[#43565C] hover:bg-[#F4F7F6]'
+                      ? 'bg-[#EFF7F6] text-[#0A1210]'
+                      : 'text-[#43565C] hover:bg-[#F8FAFA]'
                   }`}
                 >
                   <div className="min-w-0">
@@ -156,7 +156,7 @@ export function CommandPalette({
                     )}
                   </div>
                   {selected && (
-                    <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-[#0D9488]" aria-hidden="true" />
+                    <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-[#0F5C5C]" aria-hidden="true" />
                   )}
                 </button>
               );

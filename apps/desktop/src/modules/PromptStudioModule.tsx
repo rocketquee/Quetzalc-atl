@@ -20,6 +20,8 @@ import type {
   WorkspaceModelsResponse,
 } from '@quetzalcoatl/contracts';
 import { api, loadUserModelPref, saveUserModelPref } from '../lib/api.ts';
+import { BrandIcon, resolveBrandId } from '../components/brand/BrandIcon.tsx';
+import { QuetzalcoatlLogo } from '../components/brand/BrandMarks.tsx';
 
 interface Props {
   workspaceId: string;
@@ -178,28 +180,37 @@ export function PromptStudioModule({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {modelCatalog && modelCatalog.availableModels.length > 0 && (
-              <select
-                aria-label="Modelo activo en Prompt Studio"
-                value={selectedModelKey}
-                onChange={(e) => {
-                  setSelectedModelKey(e.target.value);
-                  const [prov, mod] = e.target.value.split('::');
-                  if (prov && mod) {
-                    saveUserModelPref(userId, {
-                      provider: prov as AIProvider,
-                      modelId: mod,
-                    });
-                  }
-                }}
-                className="max-w-[220px] truncate rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-1 text-[10.5px] font-medium text-[var(--text-primary)]"
-              >
-                <option value="">Auto (llave activa)</option>
-                {modelCatalog.availableModels.map((m) => (
-                  <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
-                    {m.provider.toUpperCase()} · {m.label}
-                  </option>
-                ))}
-              </select>
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--surface-subtle)] pl-2 pr-1">
+                {(() => {
+                  const provKey = selectedModelKey.split('::')[0];
+                  const activeBrand = resolveBrandId(provKey);
+                  return activeBrand ? (
+                    <BrandIcon brand={activeBrand} size={16} />
+                  ) : null;
+                })()}
+                <select
+                  aria-label="Modelo activo en Prompt Studio"
+                  value={selectedModelKey}
+                  onChange={(e) => {
+                    setSelectedModelKey(e.target.value);
+                    const [prov, mod] = e.target.value.split('::');
+                    if (prov && mod) {
+                      saveUserModelPref(userId, {
+                        provider: prov as AIProvider,
+                        modelId: mod,
+                      });
+                    }
+                  }}
+                  className="max-w-[200px] truncate bg-transparent py-1 pr-1.5 text-[10.5px] font-medium text-[var(--text-primary)] focus:outline-none"
+                >
+                  <option value="">Auto (llave activa)</option>
+                  {modelCatalog.availableModels.map((m) => (
+                    <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
+                      {m.provider.toUpperCase()} · {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             )}
             <span className="rounded-full border border-[var(--border-default)] bg-[var(--surface-subtle)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
               AI Gateway + plantilla determinista
@@ -243,17 +254,35 @@ export function PromptStudioModule({
 
               <label className="space-y-1 text-xs font-medium text-[var(--text-secondary)]">
                 <span>IA destino</span>
-                <select
-                  value={targetAi}
-                  onChange={(e) => setTargetAi(e.target.value as PromptTargetAi)}
-                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
-                >
-                  {TARGET_AIS.map((ai) => (
-                    <option key={ai.id} value={ai.id}>
-                      {ai.label}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--surface-canvas)] pl-2.5 pr-1">
+                  {targetAi === 'antigravity' ? (
+                    <QuetzalcoatlLogo className="h-[18px] w-[18px] shrink-0" variant="dark" />
+                  ) : (
+                    <BrandIcon
+                      brand={
+                        targetAi === 'claude'
+                          ? 'claude'
+                          : targetAi === 'gpt'
+                            ? 'openai'
+                            : targetAi === 'gemini'
+                              ? 'gemini'
+                              : 'openrouter'
+                      }
+                      size={18}
+                    />
+                  )}
+                  <select
+                    value={targetAi}
+                    onChange={(e) => setTargetAi(e.target.value as PromptTargetAi)}
+                    className="w-full bg-transparent py-2 pr-1 text-xs text-[var(--text-primary)] focus:outline-none"
+                  >
+                    {TARGET_AIS.map((ai) => (
+                      <option key={ai.id} value={ai.id}>
+                        {ai.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </label>
             </div>
 

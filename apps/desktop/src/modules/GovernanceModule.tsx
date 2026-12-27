@@ -177,7 +177,7 @@ export function GovernanceModule({
         {/* Header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
+            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0A1210]">
               Gobernanza y ADRs
             </h1>
             <p className="mt-1 text-[13px] text-[#43565C]">
@@ -189,15 +189,15 @@ export function GovernanceModule({
               type="button"
               disabled={checking}
               onClick={() => void runQuickGovernanceCheck()}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white/85 px-3.5 text-[13px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white/85 px-3.5 text-[13px] font-medium text-[#0A1210] hover:border-[#0F5C5C]"
             >
-              <ShieldCheck className="h-4 w-4 text-[#0D9488]" aria-hidden="true" />
+              <ShieldCheck className="h-4 w-4 text-[#0F5C5C]" aria-hidden="true" />
               {checking ? 'Verificando...' : 'Chequeo rápido'}
             </button>
             <button
               type="button"
               onClick={() => setShowAdrModal(true)}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0D9488] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] hover:bg-[#0F766E]"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F5C5C] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] hover:bg-[#0B4747]"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               Registrar ADR
@@ -212,7 +212,7 @@ export function GovernanceModule({
               <div className="text-[12px] font-medium text-[#43565C]">
                 Alertas críticas
               </div>
-              <div className="mt-1 font-mono text-[26px] font-semibold text-[#0F1C20] tabular-nums">
+              <div className="mt-1 font-mono text-[26px] font-semibold text-[#0A1210] tabular-nums">
                 {criticalCount}
               </div>
             </div>
@@ -220,7 +220,7 @@ export function GovernanceModule({
               className={`flex h-10 w-10 items-center justify-center rounded-full ${
                 criticalCount > 0
                   ? 'bg-[#FFF1F2] text-[#BE123C]'
-                  : 'bg-[#F0FDFA] text-[#0D9488]'
+                  : 'bg-[#EFF7F6] text-[#0F5C5C]'
               }`}
             >
               <ShieldAlert className="h-5 w-5" aria-hidden="true" />
@@ -232,7 +232,7 @@ export function GovernanceModule({
               <div className="text-[12px] font-medium text-[#43565C]">
                 ADRs aprobados
               </div>
-              <div className="mt-1 font-mono text-[26px] font-semibold text-[#0F1C20] tabular-nums">
+              <div className="mt-1 font-mono text-[26px] font-semibold text-[#0A1210] tabular-nums">
                 {approvedAdrs}/{decisions.length}
               </div>
             </div>
@@ -246,7 +246,7 @@ export function GovernanceModule({
               <div className="text-[12px] font-medium text-[#43565C]">
                 Reglas de protección activas
               </div>
-              <div className="mt-1 font-mono text-[26px] font-semibold text-[#0F1C20] tabular-nums">
+              <div className="mt-1 font-mono text-[26px] font-semibold text-[#0A1210] tabular-nums">
                 {Math.max(protectedPaths.length, 6)}
               </div>
             </div>
@@ -266,13 +266,13 @@ export function GovernanceModule({
         {quickReport && (
           <section className="qtz-glass-card rounded-2xl p-5">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-display text-[14px] font-semibold text-[#0F1C20]">
+              <h2 className="font-display text-[14px] font-semibold text-[#0A1210]">
                 Diagnóstico de gobernanza ({quickReport.checkedAt})
               </h2>
               <button
                 type="button"
                 onClick={() => setQuickReport(null)}
-                className="text-[11px] text-[#647980] hover:text-[#0F1C20]"
+                className="text-[11px] text-[#647980] hover:text-[#0A1210]"
               >
                 Ocultar
               </button>
@@ -283,11 +283,11 @@ export function GovernanceModule({
                   key={item.label}
                   className={`rounded-xl border p-3.5 text-[12px] ${
                     item.ok
-                      ? 'border-[#99F6E4] bg-[#F0FDFA]'
+                      ? 'border-[#B8DADA] bg-[#EFF7F6]'
                       : 'border-[#FDE68A] bg-[#FFFBEB]'
                   }`}
                 >
-                  <div className="font-semibold text-[#0F1C20]">{item.label}</div>
+                  <div className="font-semibold text-[#0A1210]">{item.label}</div>
                   <p className="mt-1 text-[11.5px] text-[#43565C]">{item.detail}</p>
                 </div>
               ))}
@@ -299,8 +299,8 @@ export function GovernanceModule({
         <div className="grid gap-5 xl:grid-cols-12">
           {/* Warnings Column */}
           <section className="qtz-glass-card flex flex-col overflow-hidden rounded-2xl xl:col-span-6">
-            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE4E2]/80 px-5 py-3.5">
-              <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB]/80 px-5 py-3.5">
+              <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
                 Advertencias activas ({filteredWarnings.length})
               </h2>
               <div className="flex flex-wrap gap-1">
@@ -311,8 +311,8 @@ export function GovernanceModule({
                     onClick={() => setFilter(sev)}
                     className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
                       filter === sev
-                        ? 'bg-[#0B1215] text-white'
-                        : 'bg-[#F4F7F6] text-[#43565C] hover:text-[#0F1C20]'
+                        ? 'bg-[#0A1210] text-white'
+                        : 'bg-[#F8FAFA] text-[#43565C] hover:text-[#0A1210]'
                     }`}
                   >
                     {sev === 'all'
@@ -327,11 +327,11 @@ export function GovernanceModule({
               </div>
             </header>
 
-            <div className="divide-y divide-[#DCE4E2]/70">
+            <div className="divide-y divide-[#E5E7EB]/70">
               {filteredWarnings.length === 0 ? (
                 <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-                  <ShieldCheck className="h-8 w-8 text-[#0D9488]" aria-hidden="true" />
-                  <div className="mt-3 font-display text-[15px] font-semibold text-[#0F1C20]">
+                  <ShieldCheck className="h-8 w-8 text-[#0F5C5C]" aria-hidden="true" />
+                  <div className="mt-3 font-display text-[15px] font-semibold text-[#0A1210]">
                     Sin advertencias activas para este filtro
                   </div>
                   <p className="mt-1 max-w-sm text-[12px] text-[#43565C]">
@@ -340,7 +340,7 @@ export function GovernanceModule({
                   <button
                     type="button"
                     onClick={() => void runQuickGovernanceCheck()}
-                    className="mt-4 rounded-xl bg-[#0D9488] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E]"
+                    className="mt-4 rounded-xl bg-[#0F5C5C] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0B4747]"
                   >
                     Ejecutar chequeo rápido de gobernanza
                   </button>
@@ -361,7 +361,7 @@ export function GovernanceModule({
                           )}
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[13px] font-semibold text-[#0F1C20]">
+                              <span className="text-[13px] font-semibold text-[#0A1210]">
                                 {w.title}
                               </span>
                               {w.changesetId && (
@@ -379,7 +379,7 @@ export function GovernanceModule({
                                     key={file}
                                     type="button"
                                     onClick={() => onInspectDiff(file)}
-                                    className="rounded border border-[#DCE4E2] bg-[#F4F7F6] px-1.5 py-0.5 font-mono text-[10px] text-[#0F1C20] hover:border-[#0D9488]"
+                                    className="rounded border border-[#E5E7EB] bg-[#F8FAFA] px-1.5 py-0.5 font-mono text-[10px] text-[#0A1210] hover:border-[#0F5C5C]"
                                   >
                                     {file}
                                   </button>
@@ -389,7 +389,7 @@ export function GovernanceModule({
                           </div>
                         </div>
                         {w.status === 'reviewed' ? (
-                          <span className="shrink-0 rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-0.5 text-[10.5px] font-medium text-[#0F766E]">
+                          <span className="shrink-0 rounded-full border border-[#B8DADA] bg-[#EFF7F6] px-2.5 py-0.5 text-[10.5px] font-medium text-[#0B4747]">
                             Revisada
                           </span>
                         ) : (
@@ -397,7 +397,7 @@ export function GovernanceModule({
                             type="button"
                             disabled={blockedForMember}
                             onClick={() => void handleReview(w)}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#DCE4E2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#0F1C20] hover:border-[#0D9488] disabled:opacity-50"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#0A1210] hover:border-[#0F5C5C] disabled:opacity-50"
                           >
                             {blockedForMember && <Lock className="h-3 w-3" aria-hidden="true" />}
                             {blockedForMember ? 'Solo admin' : 'Revisada'}
@@ -413,20 +413,20 @@ export function GovernanceModule({
 
           {/* ADRs Column */}
           <section className="qtz-glass-card flex flex-col overflow-hidden rounded-2xl xl:col-span-6">
-            <header className="flex items-center justify-between border-b border-[#DCE4E2]/80 px-5 py-3.5">
-              <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+            <header className="flex items-center justify-between border-b border-[#E5E7EB]/80 px-5 py-3.5">
+              <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
                 Registro de Decisiones (ADRs) ({decisions.length})
               </h2>
               <button
                 type="button"
                 onClick={() => setShowAdrModal(true)}
-                className="text-[12px] font-medium text-[#0F766E] hover:underline"
+                className="text-[12px] font-medium text-[#0B4747] hover:underline"
               >
                 + Nuevo ADR
               </button>
             </header>
 
-            <div className="divide-y divide-[#DCE4E2]/70">
+            <div className="divide-y divide-[#E5E7EB]/70">
               {decisions.length === 0 ? (
                 <div className="px-6 py-12 text-center text-[12.5px] text-[#647980]">
                   Aún no hay ADRs registrados. Documenta decisiones técnicas con su contexto y consecuencias.
@@ -436,14 +436,14 @@ export function GovernanceModule({
                   <article
                     key={d.id}
                     onClick={() => setSelectedAdr(d)}
-                    className="cursor-pointer space-y-2 p-4 transition-colors hover:bg-[#F0FDFA]/50"
+                    className="cursor-pointer space-y-2 p-4 transition-colors hover:bg-[#EFF7F6]/50"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[11.5px] font-semibold text-[#0F766E]">
+                        <span className="font-mono text-[11.5px] font-semibold text-[#0B4747]">
                           {d.code}
                         </span>
-                        <span className="text-[13px] font-semibold text-[#0F1C20]">
+                        <span className="text-[13px] font-semibold text-[#0A1210]">
                           {d.title}
                         </span>
                       </div>
@@ -451,7 +451,7 @@ export function GovernanceModule({
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                             d.status === 'approved'
-                              ? 'bg-[#F0FDFA] text-[#0F766E]'
+                              ? 'bg-[#EFF7F6] text-[#0B4747]'
                               : d.status === 'superseded'
                                 ? 'bg-[#EBF1EF] text-[#647980]'
                                 : 'bg-[#FFFBEB] text-[#92400E]'
@@ -469,7 +469,7 @@ export function GovernanceModule({
                               ? 'bg-[#FFF1F2] text-[#BE123C]'
                               : d.impact === 'medium'
                                 ? 'bg-[#FFFBEB] text-[#92400E]'
-                                : 'bg-[#F0FDFA] text-[#0F766E]'
+                                : 'bg-[#EFF7F6] text-[#0B4747]'
                           }`}
                         >
                           Impacto {d.impact === 'high' ? 'Alto' : d.impact === 'medium' ? 'Medio' : 'Bajo'}
@@ -482,7 +482,7 @@ export function GovernanceModule({
                         {d.affectedFiles.slice(0, 3).map((file) => (
                           <code
                             key={file}
-                            className="rounded bg-[#F4F7F6] px-1.5 py-0.5 font-mono text-[10px] text-[#43565C]"
+                            className="rounded bg-[#F8FAFA] px-1.5 py-0.5 font-mono text-[10px] text-[#43565C]"
                           >
                             {file}
                           </code>
@@ -494,7 +494,7 @@ export function GovernanceModule({
                           target="_blank"
                           rel="noreferrer"
                           onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 font-medium text-[#0F766E] hover:underline"
+                          className="inline-flex items-center gap-1 font-medium text-[#0B4747] hover:underline"
                         >
                           PR <ExternalLink className="h-3 w-3" aria-hidden="true" />
                         </a>
@@ -511,22 +511,22 @@ export function GovernanceModule({
       {/* Create ADR Modal */}
       {showAdrModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/50 p-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1210]/50 p-6 backdrop-blur-[2px]"
           onClick={() => setShowAdrModal(false)}
         >
           <form
             onSubmit={handleCreateDecision}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-2xl border border-[#DCE4E2] bg-white p-6 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-[17px] font-semibold text-[#0F1C20]">
+              <h3 className="font-display text-[17px] font-semibold text-[#0A1210]">
                 Registrar decisión de arquitectura (ADR)
               </h3>
               <button
                 type="button"
                 onClick={() => setShowAdrModal(false)}
-                className="rounded-lg p-1 text-[#647980] hover:bg-[#F4F7F6]"
+                className="rounded-lg p-1 text-[#647980] hover:bg-[#F8FAFA]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -538,12 +538,12 @@ export function GovernanceModule({
                 value={decTitle}
                 onChange={(e) => setDecTitle(e.target.value)}
                 placeholder="Título del ADR"
-                className="rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 text-[13px] sm:col-span-2"
+                className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 text-[13px] sm:col-span-2"
               />
               <select
                 value={decImpact}
                 onChange={(e) => setDecImpact(e.target.value as DecisionImpact)}
-                className="rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-2.5 py-2 text-[12.5px]"
+                className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12.5px]"
               >
                 <option value="high">Impacto: Alto</option>
                 <option value="medium">Impacto: Medio</option>
@@ -555,7 +555,7 @@ export function GovernanceModule({
               <select
                 value={decStatus}
                 onChange={(e) => setDecStatus(e.target.value as AdrStatusLabel)}
-                className="rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-2.5 py-2 text-[12.5px]"
+                className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12.5px]"
               >
                 <option value="proposed">Estado: Propuesto</option>
                 <option value="accepted">Estado: Aceptado</option>
@@ -565,7 +565,7 @@ export function GovernanceModule({
                 value={decChangeset}
                 onChange={(e) => setDecChangeset(e.target.value)}
                 placeholder="ChangeSet (ej. CS-102)"
-                className="rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[12px]"
+                className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[12px]"
               />
             </div>
 
@@ -574,7 +574,7 @@ export function GovernanceModule({
               value={decContext}
               onChange={(e) => setDecContext(e.target.value)}
               placeholder="Contexto: ¿qué problema o restricción motiva este ADR?"
-              className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-3 text-[12.5px]"
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] p-3 text-[12.5px]"
             />
             <textarea
               required
@@ -582,34 +582,34 @@ export function GovernanceModule({
               value={decDecision}
               onChange={(e) => setDecDecision(e.target.value)}
               placeholder="Decisión tomada..."
-              className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-3 text-[12.5px]"
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] p-3 text-[12.5px]"
             />
             <textarea
               rows={2}
               value={decConsequences}
               onChange={(e) => setDecConsequences(e.target.value)}
               placeholder="Consecuencias y trade-offs esperados..."
-              className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-3 text-[12.5px]"
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] p-3 text-[12.5px]"
             />
             <input
               value={decFiles}
               onChange={(e) => setDecFiles(e.target.value)}
               placeholder="Archivos afectados (separados por coma)"
-              className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[11.5px]"
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[11.5px]"
             />
 
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowAdrModal(false)}
-                className="rounded-xl border border-[#DCE4E2] bg-white px-4 py-2 text-[12px] font-medium"
+                className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-2 text-[12px] font-medium"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-xl bg-[#0D9488] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+                className="rounded-xl bg-[#0F5C5C] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0B4747] disabled:opacity-50"
               >
                 {saving ? 'Guardando...' : 'Guardar ADR'}
               </button>
@@ -621,31 +621,31 @@ export function GovernanceModule({
       {/* ADR Detail Viewer */}
       {selectedAdr && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/50 p-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1210]/50 p-6 backdrop-blur-[2px]"
           onClick={() => setSelectedAdr(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl space-y-4 rounded-2xl border border-[#DCE4E2] bg-white p-6 shadow-2xl"
+            className="w-full max-w-xl space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="font-mono text-[12px] font-semibold text-[#0F766E]">
+                <div className="font-mono text-[12px] font-semibold text-[#0B4747]">
                   {selectedAdr.code}
                 </div>
-                <h3 className="font-display text-[18px] font-semibold text-[#0F1C20]">
+                <h3 className="font-display text-[18px] font-semibold text-[#0A1210]">
                   {selectedAdr.title}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedAdr(null)}
-                className="rounded-lg p-1 text-[#647980] hover:bg-[#F4F7F6]"
+                className="rounded-lg p-1 text-[#647980] hover:bg-[#F8FAFA]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#F4F7F6] p-4 font-sans text-[13px] leading-relaxed text-[#0F1C20]">
+            <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl bg-[#F8FAFA] p-4 font-sans text-[13px] leading-relaxed text-[#0A1210]">
               {selectedAdr.summary}
             </pre>
             {selectedAdr.affectedFiles.length > 0 && (
@@ -658,7 +658,7 @@ export function GovernanceModule({
                       onInspectDiff(file);
                       setSelectedAdr(null);
                     }}
-                    className="rounded-lg border border-[#DCE4E2] bg-white px-2 py-1 font-mono text-[11px] text-[#0F766E] hover:border-[#0D9488]"
+                    className="rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 font-mono text-[11px] text-[#0B4747] hover:border-[#0F5C5C]"
                   >
                     {file}
                   </button>

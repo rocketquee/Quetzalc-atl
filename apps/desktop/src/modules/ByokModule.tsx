@@ -34,6 +34,7 @@ import {
   type ProviderWorkspacePrefs,
 } from '../lib/providers-catalog.ts';
 import { ProviderMark } from '../components/brand/BrandMarks.tsx';
+import { BrandIcon, resolveBrandId } from '../components/brand/BrandIcon.tsx';
 
 interface Props {
   workspaceId: string;
@@ -391,14 +392,14 @@ export function ByokModule({
     if (!enabled) {
       return {
         label: 'Desactivado',
-        classes: 'border-[#DCE4E2] bg-[#F4F7F6] text-[#647980]',
+        classes: 'border-[#E5E7EB] bg-[#F8FAFA] text-[#647980]',
       };
     }
     if (probe) {
       if (probe.status === 'connected') {
         return {
           label: probe.label,
-          classes: 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]',
+          classes: 'border-[#B8DADA] bg-[#EFF7F6] text-[#0B4747]',
         };
       }
       if (probe.status === 'auth_error') {
@@ -427,7 +428,7 @@ export function ByokModule({
     if (hasSecret) {
       return {
         label: 'Llave lista',
-        classes: 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E]',
+        classes: 'border-[#B8DADA] bg-[#EFF7F6] text-[#0B4747]',
       };
     }
     return {
@@ -442,17 +443,17 @@ export function ByokModule({
         {/* Header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
+            <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0A1210]">
               Proveedores y API Keys (BYOK)
             </h1>
             <p className="mt-1 text-[13px] text-[#43565C]">
-              Catálogo unificado de LLMs en la nube, modelos locales e infraestructura. Tus llaves se cifran con <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0F766E]">AES-256-GCM</code> o se quedan en el OS Keychain.
+              Catálogo unificado de LLMs en la nube, modelos locales e infraestructura. Tus llaves se cifran con <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-[#0B4747]">AES-256-GCM</code> o se quedan en el OS Keychain.
             </p>
           </div>
           <button
             type="button"
             onClick={() => setShowCustomModal(true)}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0D9488] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] transition-colors hover:bg-[#0F766E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488]"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F5C5C] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] transition-colors hover:bg-[#0B4747] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5C5C]"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Agregar proveedor personalizado
@@ -462,8 +463,8 @@ export function ByokModule({
         {/* Precedence strip */}
         <div className="qtz-glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-[12px] text-[#43565C]">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-[#0F1C20]">Precedencia activa:</span>
-            <code className="rounded-md bg-[#F0FDFA] px-2 py-0.5 font-mono text-[11px] text-[#0F766E]">
+            <span className="font-medium text-[#0A1210]">Precedencia activa:</span>
+            <code className="rounded-md bg-[#EFF7F6] px-2 py-0.5 font-mono text-[11px] text-[#0B4747]">
               local_keychain
             </code>
             <span>→</span>
@@ -489,7 +490,7 @@ export function ByokModule({
 
         {/* Filter bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#DCE4E2] bg-white/75 p-1 backdrop-blur-sm">
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white/75 p-1 backdrop-blur-sm">
             {CATEGORY_TABS.map((tab) => {
               const active = categoryFilter === tab.id;
               return (
@@ -499,8 +500,8 @@ export function ByokModule({
                   onClick={() => setCategoryFilter(tab.id)}
                   className={`rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors ${
                     active
-                      ? 'bg-[#0B1215] text-white'
-                      : 'text-[#43565C] hover:text-[#0F1C20]'
+                      ? 'bg-[#0A1210] text-white'
+                      : 'text-[#43565C] hover:text-[#0A1210]'
                   }`}
                 >
                   {tab.label}
@@ -509,14 +510,14 @@ export function ByokModule({
             })}
           </div>
 
-          <div className="flex min-w-[240px] items-center gap-2 rounded-xl border border-[#DCE4E2] bg-white/80 px-3 py-2 focus-within:border-[#0D9488]">
+          <div className="flex min-w-[240px] items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white/80 px-3 py-2 focus-within:border-[#0F5C5C]">
             <Search className="h-4 w-4 shrink-0 text-[#647980]" aria-hidden="true" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar proveedor o servicio..."
-              className="w-full bg-transparent text-[13px] text-[#0F1C20] placeholder-[#647980] focus:outline-none"
+              className="w-full bg-transparent text-[13px] text-[#0A1210] placeholder-[#647980] focus:outline-none"
             />
           </div>
         </div>
@@ -561,7 +562,7 @@ export function ByokModule({
                       <ProviderMark provider={item.brandId} className="h-10 w-10 shrink-0" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <h2 className="truncate font-display text-[15px] font-semibold text-[#0F1C20]">
+                          <h2 className="truncate font-display text-[15px] font-semibold text-[#0A1210]">
                             {item.name}
                           </h2>
                           <span className="shrink-0 rounded-md bg-[#EBF1EF] px-1.5 py-0.5 text-[10px] font-medium text-[#43565C]">
@@ -600,7 +601,7 @@ export function ByokModule({
                         aria-label={`Activar ${item.name}`}
                         onClick={() => onToggleProvider(item.id)}
                         className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                          enabled ? 'bg-[#0D9488]' : 'bg-[#C2CECB]'
+                          enabled ? 'bg-[#0F5C5C]' : 'bg-[#C2CECB]'
                         }`}
                       >
                         <span
@@ -647,7 +648,7 @@ export function ByokModule({
                       <select
                         value={selectedModel}
                         onChange={(e) => onUpdateDefaultModel(item.id, e.target.value)}
-                        className="w-full rounded-lg border border-[#DCE4E2] bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-[#0F1C20] focus:border-[#0D9488] focus:outline-none"
+                        className="w-full rounded-lg border border-[#E5E7EB] bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
                       >
                         {item.models.map((m) => (
                           <option key={m} value={m}>
@@ -663,12 +664,12 @@ export function ByokModule({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 border-t border-[#DCE4E2]/80 pt-3">
+                <div className="flex items-center gap-2 border-t border-[#E5E7EB]/80 pt-3">
                   <button
                     type="button"
                     disabled={isTesting}
                     onClick={() => void handleTestBuiltIn(item)}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DCE4E2] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#0F1C20] transition-colors hover:border-[#0D9488] hover:text-[#0F766E] disabled:opacity-50"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#0A1210] transition-colors hover:border-[#0F5C5C] hover:text-[#0B4747] disabled:opacity-50"
                   >
                     {isTesting ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -687,7 +688,7 @@ export function ByokModule({
                           backendByokId: item.backendByokId,
                         })
                       }
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0B1215] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#0D9488]"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0A1210] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#0F5C5C]"
                     >
                       <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                       {hasSecret ? 'Editar' : 'Configurar'}
@@ -719,7 +720,7 @@ export function ByokModule({
                       <ProviderMark provider="custom" className="h-10 w-10 shrink-0" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <h2 className="truncate font-display text-[15px] font-semibold text-[#0F1C20]">
+                          <h2 className="truncate font-display text-[15px] font-semibold text-[#0A1210]">
                             {cfg.name}
                           </h2>
                           <span className="rounded-md bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-medium text-[#92400E]">
@@ -756,12 +757,12 @@ export function ByokModule({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 border-t border-[#DCE4E2]/80 pt-3">
+                <div className="flex items-center gap-2 border-t border-[#E5E7EB]/80 pt-3">
                   <button
                     type="button"
                     disabled={isTesting}
                     onClick={() => void handleTestCustom(cfg)}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DCE4E2] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#0A1210] hover:border-[#0F5C5C]"
                   >
                     {isTesting ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -779,7 +780,7 @@ export function ByokModule({
                         isCustom: true,
                       })
                     }
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1215] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#0D9488]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0A1210] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#0F5C5C]"
                   >
                     <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                     Llave
@@ -792,8 +793,8 @@ export function ByokModule({
 
         {/* Saved Server Vault & Keychain Table */}
         <section className="qtz-glass-card overflow-hidden rounded-2xl">
-          <div className="flex items-center justify-between border-b border-[#DCE4E2]/80 px-5 py-3.5">
-            <h2 className="font-display text-[14px] font-semibold text-[#0F1C20]">
+          <div className="flex items-center justify-between border-b border-[#E5E7EB]/80 px-5 py-3.5">
+            <h2 className="font-display text-[14px] font-semibold text-[#0A1210]">
               Llaves registradas en la bóveda ({keys.length})
             </h2>
             <span className="text-[11px] text-[#647980]">
@@ -805,7 +806,7 @@ export function ByokModule({
               Aún no hay llaves en la bóveda del workspace. Pulsa «Configurar» en cualquier proveedor LLM.
             </div>
           ) : (
-            <div className="divide-y divide-[#DCE4E2]/70">
+            <div className="divide-y divide-[#E5E7EB]/70">
               {keys.map((k) => (
                 <div
                   key={k.id}
@@ -813,11 +814,11 @@ export function ByokModule({
                 >
                   <div className="flex flex-wrap items-center gap-2.5">
                     <ProviderMark provider={k.provider} className="h-7 w-7" />
-                    <span className="font-semibold text-[#0F1C20]">{k.label}</span>
-                    <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[10.5px] text-[#0F1C20]">
+                    <span className="font-semibold text-[#0A1210]">{k.label}</span>
+                    <code className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[10.5px] text-[#0A1210]">
                       {k.maskedPreview}
                     </code>
-                    <span className="rounded-full bg-[#F0FDFA] px-2 py-0.5 text-[10.5px] font-medium text-[#0F766E]">
+                    <span className="rounded-full bg-[#EFF7F6] px-2 py-0.5 text-[10.5px] font-medium text-[#0B4747]">
                       {k.storageMode === 'server_vault' ? 'Bóveda KMS' : 'OS Keychain'} · {k.scope}
                     </span>
                   </div>
@@ -839,22 +840,36 @@ export function ByokModule({
       {/* Configure Secret Modal */}
       {configTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/50 p-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1210]/50 p-6 backdrop-blur-[2px]"
           onClick={() => setConfigTarget(null)}
         >
           <form
             onSubmit={handleSaveSecret}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-[#DCE4E2] bg-white p-6 shadow-2xl"
+            className="w-full max-w-md space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xl"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-[16px] font-semibold text-[#0F1C20]">
-                Configurar {configTarget.name}
-              </h3>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <BrandIcon
+                  brand={
+                    configTarget.isCustom
+                      ? 'custom'
+                      : resolveBrandId(
+                          configTarget.backendByokId ?? configTarget.id,
+                        ) ?? 'custom'
+                  }
+                  framed
+                  size={20}
+                  containerClassName="h-9 w-9 shrink-0"
+                />
+                <h3 className="truncate font-display text-[16px] font-semibold text-[#0A1210]">
+                  Configurar {configTarget.name}
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setConfigTarget(null)}
-                className="rounded-lg p-1 text-[#647980] hover:bg-[#F4F7F6]"
+                className="rounded-lg p-1 text-[#647980] hover:bg-[#F8FAFA]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -873,7 +888,7 @@ export function ByokModule({
                       setStorageMode(next);
                       if (next === 'local_keychain') setScope('personal');
                     }}
-                    className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-2.5 py-2 text-[12px]"
+                    className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12px]"
                   >
                     <option value="server_vault">Bóveda KMS (servidor)</option>
                     <option value="local_keychain">Solo OS Keychain</option>
@@ -887,7 +902,7 @@ export function ByokModule({
                     value={scope}
                     onChange={(e) => setScope(e.target.value as ByokScope)}
                     disabled={storageMode === 'local_keychain' || !canManageWorkspace}
-                    className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-2.5 py-2 text-[12px] disabled:opacity-60"
+                    className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12px] disabled:opacity-60"
                   >
                     <option value="personal">Personal</option>
                     {canManageWorkspace && storageMode === 'server_vault' && (
@@ -897,7 +912,7 @@ export function ByokModule({
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3 py-2 text-[11.5px] text-[#0F766E]">
+              <div className="rounded-xl border border-[#B8DADA] bg-[#EFF7F6] px-3 py-2 text-[11.5px] text-[#0B4747]">
                 Se guardará únicamente en el <strong>OS Keychain</strong> local (nunca en texto plano ni en el servidor).
               </div>
             )}
@@ -910,7 +925,7 @@ export function ByokModule({
                 type="text"
                 value={secretLabel}
                 onChange={(e) => setSecretLabel(e.target.value)}
-                className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 text-[12.5px] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 text-[12.5px] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
               />
             </div>
 
@@ -924,7 +939,7 @@ export function ByokModule({
                 onChange={(e) => setSecretValue(e.target.value)}
                 placeholder="Pega tu llave aquí"
                 autoComplete="off"
-                className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[12px] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[12px] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
               />
             </div>
 
@@ -932,14 +947,14 @@ export function ByokModule({
               <button
                 type="button"
                 onClick={() => setConfigTarget(null)}
-                className="rounded-xl border border-[#DCE4E2] bg-white px-4 py-2 text-[12px] font-medium text-[#0F1C20]"
+                className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-2 text-[12px] font-medium text-[#0A1210]"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={savingSecret}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F5C5C] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0B4747] disabled:opacity-50"
               >
                 <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                 {savingSecret ? 'Guardando...' : 'Guardar seguro'}
@@ -952,22 +967,22 @@ export function ByokModule({
       {/* Add Custom Provider Modal */}
       {showCustomModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1215]/50 p-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1210]/50 p-6 backdrop-blur-[2px]"
           onClick={() => setShowCustomModal(false)}
         >
           <form
             onSubmit={handleCreateCustom}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg space-y-4 rounded-2xl border border-[#DCE4E2] bg-white p-6 shadow-2xl"
+            className="w-full max-w-lg space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-[16px] font-semibold text-[#0F1C20]">
+              <h3 className="font-display text-[16px] font-semibold text-[#0A1210]">
                 Agregar proveedor personalizado
               </h3>
               <button
                 type="button"
                 onClick={() => setShowCustomModal(false)}
-                className="rounded-lg p-1 text-[#647980] hover:bg-[#F4F7F6]"
+                className="rounded-lg p-1 text-[#647980] hover:bg-[#F8FAFA]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -984,7 +999,7 @@ export function ByokModule({
                   value={customName}
                   onChange={(e) => setCustomName(e.target.value)}
                   placeholder="Ej. Together AI / vLLM"
-                  className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 text-[12.5px] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 text-[12.5px] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
                 />
               </div>
               <div className="space-y-1">
@@ -995,7 +1010,7 @@ export function ByokModule({
                   value={customDefaultModel}
                   onChange={(e) => setCustomDefaultModel(e.target.value)}
                   placeholder="meta-llama/Llama-3.3-70B"
-                  className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[11.5px] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[11.5px] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
                 />
               </div>
             </div>
@@ -1007,7 +1022,7 @@ export function ByokModule({
                 value={customBaseUrl}
                 onChange={(e) => setCustomBaseUrl(e.target.value)}
                 placeholder="https://api.tu-proveedor.com/v1"
-                className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[12px] focus:border-[#0D9488] focus:bg-white focus:outline-none"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[12px] focus:border-[#0F5C5C] focus:bg-white focus:outline-none"
               />
             </div>
 
@@ -1019,7 +1034,7 @@ export function ByokModule({
                 <select
                   value={customAuthType}
                   onChange={(e) => setCustomAuthType(e.target.value as CustomAuthType)}
-                  className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-2.5 py-2 text-[12px]"
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-2.5 py-2 text-[12px]"
                 >
                   <option value="bearer">Bearer Token</option>
                   <option value="x-api-key">Header x-api-key</option>
@@ -1036,7 +1051,7 @@ export function ByokModule({
                     value={customHeaderName}
                     onChange={(e) => setCustomHeaderName(e.target.value)}
                     placeholder="X-Custom-Auth"
-                    className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[12px]"
+                    className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[12px]"
                   />
                 </div>
               )}
@@ -1052,7 +1067,7 @@ export function ByokModule({
                   value={customSecret}
                   onChange={(e) => setCustomSecret(e.target.value)}
                   autoComplete="off"
-                  className="w-full rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] px-3 py-2 font-mono text-[12px]"
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] px-3 py-2 font-mono text-[12px]"
                 />
               </div>
             )}
@@ -1061,13 +1076,13 @@ export function ByokModule({
               <button
                 type="button"
                 onClick={() => setShowCustomModal(false)}
-                className="rounded-xl border border-[#DCE4E2] bg-white px-4 py-2 text-[12px] font-medium text-[#0F1C20]"
+                className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-2 text-[12px] font-medium text-[#0A1210]"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#0D9488] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0F766E]"
+                className="rounded-xl bg-[#0F5C5C] px-4 py-2 text-[12px] font-medium text-white hover:bg-[#0B4747]"
               >
                 Registrar proveedor
               </button>

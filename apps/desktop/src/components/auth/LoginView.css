@@ -1,31 +1,19 @@
 .qtz-login-root {
   color-scheme: light;
-  --obs: #0b1215;
-  --jade: #0d9488;
-  --jade-d: #0f766e;
-  --turq: #06b6d4;
+  --obs: #0a1210;
+  --teal: #0f5c5c;
+  --teal-hover: #0b4747;
   --oro: #f59e0b;
-  --bg: #f6f9f9;
+  --bg: #ffffff;
   --card: #ffffff;
-  --ink: #0b1215;
-  --mute: #5b6b70;
-  --line: #dde6e7;
+  --ink: #0a1210;
+  --mute: #5c6b68;
+  --line: #e2e8e6;
 
   min-height: 100vh;
-  font: 15px/1.5 "DM Sans", system-ui, sans-serif;
+  font: 15px/1.5 "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--ink);
-}
-
-@media (prefers-color-scheme: dark) {
-  .qtz-login-root {
-    color-scheme: dark;
-    --bg: #0f1a1e;
-    --card: #142227;
-    --ink: #ecf5f4;
-    --mute: #93a8ac;
-    --line: #263a40;
-  }
 }
 
 .qtz-login-root *,
@@ -40,7 +28,7 @@
 
 .qtz-login-root h1,
 .qtz-login-root h2 {
-  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   letter-spacing: -0.025em;
   line-height: 1.15;
   margin: 0;
@@ -61,7 +49,7 @@
 }
 
 .qtz-login-root :focus-visible {
-  outline: 2px solid var(--turq);
+  outline: 2px solid var(--teal);
   outline-offset: 2px;
 }
 
@@ -69,13 +57,19 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   min-height: 100vh;
+  background: var(--bg);
 }
 
 .qtz-login-root .brand {
   position: relative;
   overflow: hidden;
-  background: var(--obs);
-  color: #eaf6f5;
+  background-color: var(--obs);
+  background-image: radial-gradient(
+    circle at 50% 48%,
+    rgba(15, 92, 92, 0.22) 0%,
+    rgba(10, 18, 16, 0) 64%
+  );
+  color: #edf5f3;
   padding: 44px 52px;
   display: flex;
   flex-direction: column;
@@ -87,9 +81,9 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  opacity: 0.13;
-  -webkit-mask: linear-gradient(215deg, #000, transparent 68%);
-  mask: linear-gradient(215deg, #000, transparent 68%);
+  opacity: 0.08;
+  -webkit-mask: linear-gradient(215deg, #000, transparent 72%);
+  mask: linear-gradient(215deg, #000, transparent 72%);
 }
 
 .qtz-login-root .brand > *:not(.fret) {
@@ -100,23 +94,35 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  font: 700 18px "Plus Jakarta Sans", system-ui, sans-serif;
+  font: 700 18px "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  color: #ffffff;
 }
 
-.qtz-login-root .hero {
-  align-self: center;
-  width: min(320px, 80%);
-  height: auto;
+.qtz-login-root .hero-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  padding: 20px 0;
+}
+
+.qtz-login-root .hero-img {
+  width: min(370px, 86%);
+  max-height: 46vh;
+  object-fit: contain;
+  user-select: none;
+  filter: drop-shadow(0 22px 38px rgba(0, 0, 0, 0.55));
 }
 
 .qtz-login-root .brand h1 {
   font-size: clamp(28px, 3vw, 42px);
   max-width: 13em;
   font-weight: 700;
+  color: #ffffff;
 }
 
 .qtz-login-root .brand p {
-  color: #9db7b9;
+  color: #9cb3ae;
   margin-top: 12px;
   max-width: 34em;
 }
@@ -125,18 +131,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 64px 24px;
+  padding: 64px 32px;
+  background: var(--bg);
 }
 
 .qtz-login-root .box {
   width: 100%;
-  max-width: 370px;
+  max-width: 380px;
 }
 
 .qtz-login-root .box h2 {
   font-size: 26px;
   font-weight: 700;
   margin-bottom: 6px;
+  color: var(--ink);
 }
 
 .qtz-login-root .sub {
@@ -147,25 +155,27 @@
 .qtz-login-root .tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  padding: 3px;
+  padding: 4px;
   margin-bottom: 28px;
-  border: 1px solid var(--line);
-  border-radius: 11px;
+  background: #f4f6f5;
+  border: 1px solid #e5e9e8;
+  border-radius: 12px;
 }
 
 .qtz-login-root .tabs button {
   border: 0;
   background: none;
-  padding: 7px;
+  padding: 8px;
   border-radius: 8px;
   color: var(--mute);
   font-weight: 500;
+  transition: color 0.15s, background 0.15s, box-shadow 0.15s;
 }
 
 .qtz-login-root .tabs [aria-selected="true"] {
-  background: var(--card);
+  background: #ffffff;
   color: var(--ink);
-  box-shadow: 0 1px 3px #0b121526;
+  box-shadow: 0 1px 3px rgba(10, 18, 16, 0.08);
 }
 
 .qtz-login-root .btn {
@@ -178,12 +188,14 @@
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--card);
+  color: var(--ink);
   font-weight: 600;
   transition: border-color 0.15s, background 0.15s;
 }
 
 .qtz-login-root .btn:hover:not(:disabled) {
-  border-color: var(--jade);
+  border-color: var(--teal);
+  background: #f7fafa;
 }
 
 .qtz-login-root .btn + .btn {
@@ -191,15 +203,15 @@
 }
 
 .qtz-login-root .btn.main {
-  background: var(--jade-d);
-  border-color: var(--jade-d);
-  color: #fff;
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
   margin-top: 18px;
 }
 
 .qtz-login-root .btn.main:hover:not(:disabled) {
-  background: #115e59;
-  border-color: #115e59;
+  background: var(--teal-hover);
+  border-color: var(--teal-hover);
 }
 
 .qtz-login-root .btn:disabled {
@@ -237,6 +249,7 @@
   display: block;
   font-size: 13px;
   font-weight: 500;
+  color: var(--ink);
   margin: 14px 0 6px;
 }
 
@@ -246,13 +259,15 @@
   padding: 0 13px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--card);
+  background: #ffffff;
+  color: var(--ink);
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .qtz-login-root .field:focus {
   outline: 0;
-  border-color: var(--jade);
-  box-shadow: 0 0 0 3px #0d948830;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px rgba(15, 92, 92, 0.14);
 }
 
 .qtz-login-root .link {
@@ -266,7 +281,7 @@
 }
 
 .qtz-login-root .link:hover:not(:disabled) {
-  color: var(--ink);
+  color: var(--teal);
 }
 
 .qtz-login-root .link:disabled {
@@ -297,16 +312,10 @@
   color: #be123c;
 }
 
-@media (prefers-color-scheme: dark) {
-  .qtz-login-root .msg.err {
-    color: #fda4af;
-  }
-}
-
 .qtz-login-root .mail {
   display: block;
   margin-bottom: 18px;
-  color: var(--jade);
+  color: var(--teal);
 }
 
 .qtz-login-root .flap {
@@ -348,13 +357,14 @@
   font-weight: 600;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--card);
+  background: #ffffff;
+  color: var(--ink);
 }
 
 .qtz-login-root .otp input:focus {
   outline: 0;
-  border-color: var(--jade);
-  box-shadow: 0 0 0 3px #0d948830;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px rgba(15, 92, 92, 0.14);
 }
 
 .qtz-login-root .row {
@@ -369,7 +379,7 @@
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: var(--card);
+  background: #f8fafa;
   color: var(--mute);
   font-size: 13px;
 }
@@ -386,7 +396,7 @@
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: var(--jade);
+  background: var(--teal);
   transition: width 0.4s ease;
 }
 
@@ -395,10 +405,10 @@
     grid-template-columns: 1fr;
   }
   .qtz-login-root .brand {
-    padding: 64px 24px 28px;
-    gap: 24px;
+    padding: 48px 24px 28px;
+    gap: 20px;
   }
-  .qtz-login-root .hero,
+  .qtz-login-root .hero-stage,
   .qtz-login-root .brand p {
     display: none;
   }

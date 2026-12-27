@@ -38,7 +38,7 @@ const DEMO_SERIES = [
 ];
 
 const AUDIT_COLORS: Record<'approved' | 'in_review' | 'blocked', string> = {
-  approved: '#0D9488',
+  approved: '#0F5C5C',
   in_review: '#F59E0B',
   blocked: '#E11D48',
 };
@@ -60,8 +60,8 @@ export function MetricsModule({ metrics, timeseries }: Props) {
       value: `${metrics.kpis.kanbanCompletionPct}%`,
       meta: `${metrics.kpis.totalTasks} tareas totales`,
       icon: CheckCircle2,
-      iconBg: 'bg-[#F0FDFA]',
-      tone: 'text-[#0D9488]',
+      iconBg: 'bg-[#EFF7F6]',
+      tone: 'text-[#0F5C5C]',
     },
     {
       label: 'ChangeSets auditados',
@@ -104,7 +104,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
     <div className="qtz-enter h-full overflow-y-auto px-6 py-6">
       <div className="mx-auto max-w-[1440px] space-y-6">
         <div>
-          <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0F1C20]">
+          <h1 className="font-display text-[24px] font-semibold tracking-tight text-[#0A1210]">
             Analytics y progreso
           </h1>
           <p className="mt-1 text-[13px] text-[#43565C]">
@@ -124,7 +124,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                   <div className="text-[12.5px] font-medium text-[#43565C]">
                     {kpi.label}
                   </div>
-                  <div className="font-mono text-[28px] font-semibold leading-none tracking-tight text-[#0F1C20] tabular-nums">
+                  <div className="font-mono text-[28px] font-semibold leading-none tracking-tight text-[#0A1210] tabular-nums">
                     {kpi.value}
                   </div>
                   <div className="text-[11.5px] text-[#647980]">{kpi.meta}</div>
@@ -143,7 +143,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+                <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
                   App usage y ejecuciones (últimos 7 días)
                 </h2>
                 {seriesMode === 'demo' && (
@@ -158,14 +158,14 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                   : 'Telemetría histórica desde usage_ledger, auditorías y ejecuciones sincronizadas'}
               </p>
             </div>
-            <div className="inline-flex rounded-xl border border-[#DCE4E2] bg-[#F4F7F6] p-0.5 text-[12px]">
+            <div className="inline-flex rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] p-0.5 text-[12px]">
               <button
                 type="button"
                 onClick={() => setSeriesMode('real')}
                 className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
                   seriesMode === 'real'
-                    ? 'bg-white text-[#0F1C20] shadow-sm'
-                    : 'text-[#647980] hover:text-[#0F1C20]'
+                    ? 'bg-white text-[#0A1210] shadow-sm'
+                    : 'text-[#647980] hover:text-[#0A1210]'
                 }`}
               >
                 Datos reales
@@ -175,8 +175,8 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                 onClick={() => setSeriesMode('demo')}
                 className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
                   seriesMode === 'demo'
-                    ? 'bg-white text-[#0F1C20] shadow-sm'
-                    : 'text-[#647980] hover:text-[#0F1C20]'
+                    ? 'bg-white text-[#0A1210] shadow-sm'
+                    : 'text-[#647980] hover:text-[#0A1210]'
                 }`}
               >
                 Demo
@@ -185,8 +185,8 @@ export function MetricsModule({ metrics, timeseries }: Props) {
           </div>
 
           {seriesMode === 'real' && !hasRealSeries ? (
-            <div className="flex h-[220px] flex-col items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F4F7F6]/70 px-6 text-center">
-              <p className="font-display text-[14px] font-semibold text-[#0F1C20]">
+            <div className="flex h-[220px] flex-col items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F8FAFA]/70 px-6 text-center">
+              <p className="font-display text-[14px] font-semibold text-[#0A1210]">
                 Sin telemetría histórica aún
               </p>
               <p className="mt-1 text-[12px] text-[#647980]">
@@ -195,7 +195,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
               <button
                 type="button"
                 onClick={() => setSeriesMode('demo')}
-                className="mt-3 rounded-xl border border-[#DCE4E2] bg-white px-3 py-1.5 text-[12px] font-medium text-[#0F1C20] hover:border-[#0D9488]"
+                className="mt-3 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-[12px] font-medium text-[#0A1210] hover:border-[#0F5C5C]"
               >
                 Previsualizar serie Demo
               </button>
@@ -221,7 +221,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                     cursor={{ fill: 'rgba(13,148,136,0.06)' }}
                     contentStyle={{
                       backgroundColor: 'rgba(255,255,255,0.96)',
-                      borderColor: '#DCE4E2',
+                      borderColor: '#E5E7EB',
                       borderRadius: '12px',
                       fontSize: '12px',
                     }}
@@ -230,7 +230,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                     dataKey="apiCalls"
                     name="API y auditorías"
                     stackId="ts"
-                    fill="#0D9488"
+                    fill="#0F5C5C"
                     radius={[0, 0, 0, 0]}
                     isAnimationActive={false}
                   />
@@ -238,7 +238,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                     dataKey="localRuns"
                     name="Skills y terminal"
                     stackId="ts"
-                    fill="#06B6D4"
+                    fill="#2A8C82"
                     radius={[6, 6, 0, 0]}
                     isAnimationActive={false}
                   />
@@ -250,12 +250,12 @@ export function MetricsModule({ metrics, timeseries }: Props) {
 
         <div className="grid gap-5 lg:grid-cols-12">
           <section className="qtz-glass-card rounded-2xl p-5 lg:col-span-8">
-            <h2 className="mb-4 font-display text-[15px] font-semibold text-[#0F1C20]">
+            <h2 className="mb-4 font-display text-[15px] font-semibold text-[#0A1210]">
               Distribución de tareas Kanban
             </h2>
             {totalKanbanCount === 0 ? (
-              <div className="flex h-[250px] flex-col items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F4F7F6]/70 px-6 text-center">
-                <p className="font-display text-[14px] font-semibold text-[#0F1C20]">
+              <div className="flex h-[250px] flex-col items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F8FAFA]/70 px-6 text-center">
+                <p className="font-display text-[14px] font-semibold text-[#0A1210]">
                   Sin tareas registradas aún
                 </p>
                 <p className="mt-1 text-[12px] text-[#647980]">
@@ -283,7 +283,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                       cursor={{ fill: 'rgba(13,148,136,0.06)' }}
                       contentStyle={{
                         backgroundColor: 'rgba(255,255,255,0.96)',
-                        borderColor: '#DCE4E2',
+                        borderColor: '#E5E7EB',
                         borderRadius: '12px',
                         fontSize: '12px',
                       }}
@@ -299,7 +299,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                           key={entry.column}
                           fill={
                             entry.column === 'done'
-                              ? '#0D9488'
+                              ? '#0F5C5C'
                               : entry.column === 'in_progress'
                                 ? '#06B6D4'
                                 : entry.column === 'in_audit'
@@ -316,11 +316,11 @@ export function MetricsModule({ metrics, timeseries }: Props) {
           </section>
 
           <section className="qtz-glass-card rounded-2xl p-5 lg:col-span-4">
-            <h2 className="mb-3 font-display text-[15px] font-semibold text-[#0F1C20]">
+            <h2 className="mb-3 font-display text-[15px] font-semibold text-[#0A1210]">
               Estado de auditorías
             </h2>
             {nonZeroAudit.length === 0 ? (
-              <div className="flex h-[210px] items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F4F7F6]/70 text-[12px] text-[#647980]">
+              <div className="flex h-[210px] items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F8FAFA]/70 text-[12px] text-[#647980]">
                 Sin auditorías registradas aún
               </div>
             ) : (
@@ -343,7 +343,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                     <Tooltip
                       contentStyle={{
                         backgroundColor: 'rgba(255,255,255,0.96)',
-                        borderColor: '#DCE4E2',
+                        borderColor: '#E5E7EB',
                         borderRadius: '12px',
                         fontSize: '12px',
                       }}
@@ -361,7 +361,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                     aria-hidden="true"
                   />
                   {item.label}:{' '}
-                  <strong className="font-mono text-[#0F1C20] tabular-nums">
+                  <strong className="font-mono text-[#0A1210] tabular-nums">
                     {item.count}
                   </strong>
                 </span>
@@ -373,7 +373,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
         <div className="grid gap-5 lg:grid-cols-2">
           <section className="qtz-glass-card rounded-2xl p-5">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="font-display text-[15px] font-semibold text-[#0F1C20]">
+              <h2 className="font-display text-[15px] font-semibold text-[#0A1210]">
                 Capacidad por proveedor BYOK
               </h2>
               {!hasProviderKeys && (
@@ -383,9 +383,9 @@ export function MetricsModule({ metrics, timeseries }: Props) {
               )}
             </div>
             {!hasProviderKeys ? (
-              <div className="flex h-[210px] flex-col items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F4F7F6]/70 px-6 text-center">
+              <div className="flex h-[210px] flex-col items-center justify-center rounded-xl border border-dashed border-[#C2CECB] bg-[#F8FAFA]/70 px-6 text-center">
                 <KeyRound className="h-6 w-6 text-[#D97706]" aria-hidden="true" />
-                <p className="mt-2 text-[13px] font-medium text-[#0F1C20]">
+                <p className="mt-2 text-[13px] font-medium text-[#0A1210]">
                   Aún no hay proveedores con llave activa
                 </p>
                 <p className="mt-1 text-[12px] text-[#647980]">
@@ -417,7 +417,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                       cursor={{ fill: 'rgba(6,182,212,0.08)' }}
                       contentStyle={{
                         backgroundColor: 'rgba(255,255,255,0.96)',
-                        borderColor: '#DCE4E2',
+                        borderColor: '#E5E7EB',
                         borderRadius: '12px',
                         fontSize: '12px',
                       }}
@@ -425,7 +425,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                     <Bar
                       dataKey="configuredKeys"
                       name="Llaves activas"
-                      fill="#06B6D4"
+                      fill="#2A8C82"
                       radius={[8, 8, 0, 0]}
                       isAnimationActive={false}
                     />
@@ -436,11 +436,11 @@ export function MetricsModule({ metrics, timeseries }: Props) {
           </section>
 
           <section className="qtz-glass-card overflow-hidden rounded-2xl">
-            <header className="border-b border-[#DCE4E2]/80 bg-[#F4F7F6]/70 px-5 py-3 font-display text-[14px] font-semibold text-[#0F1C20]">
+            <header className="border-b border-[#E5E7EB]/80 bg-[#F8FAFA]/70 px-5 py-3 font-display text-[14px] font-semibold text-[#0A1210]">
               Actividad por integrante
             </header>
             <table className="w-full text-left text-[12px]">
-              <thead className="border-b border-[#DCE4E2]/80 text-[#43565C]">
+              <thead className="border-b border-[#E5E7EB]/80 text-[#43565C]">
                 <tr>
                   <th className="px-5 py-2.5 font-medium">Integrante</th>
                   <th className="px-4 py-2.5 font-medium">Rol</th>
@@ -448,7 +448,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                   <th className="px-5 py-2.5 text-right font-medium">Acciones</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#DCE4E2]/70">
+              <tbody className="divide-y divide-[#E5E7EB]/70">
                 {metrics.memberActivity.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="px-5 py-8 text-center text-[#647980]">
@@ -457,8 +457,8 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                   </tr>
                 ) : (
                   metrics.memberActivity.map((m) => (
-                    <tr key={m.userId} className="hover:bg-[#F0FDFA]/50">
-                      <td className="px-5 py-2.5 font-medium text-[#0F1C20]">
+                    <tr key={m.userId} className="hover:bg-[#EFF7F6]/50">
+                      <td className="px-5 py-2.5 font-medium text-[#0A1210]">
                         {m.displayName}
                       </td>
                       <td className="px-4 py-2.5">
@@ -469,7 +469,7 @@ export function MetricsModule({ metrics, timeseries }: Props) {
                       <td className="px-4 py-2.5 text-right font-mono text-[#43565C] tabular-nums">
                         {m.tasksAssigned}
                       </td>
-                      <td className="px-5 py-2.5 text-right font-mono text-[#0F1C20] tabular-nums">
+                      <td className="px-5 py-2.5 text-right font-mono text-[#0A1210] tabular-nums">
                         {m.actionsCount}
                       </td>
                     </tr>
