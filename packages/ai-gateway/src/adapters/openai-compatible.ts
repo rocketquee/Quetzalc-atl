@@ -7,6 +7,7 @@ import {
   ThinkTagStreamFilter,
   usesMaxCompletionTokens,
 } from '../http-utils.js';
+import { rankAndFilterModels } from '../model-ranking.js';
 import { estimateModelCost } from '../pricing.js';
 import { parseSseDataLines } from '../sse.js';
 import {
@@ -273,13 +274,17 @@ export function createOpenAICompatibleAdapter(
         if (options?.strict) {
           throw new ProviderHttpError(cfg.id, res.status, cfg.displayName);
         }
-        return cfg.defaultModels;
+        return rankAndFilterModels(cfg.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
       const json = (await res.json()) as {
         data?: Array<{ id?: string; name?: string }>;
       };
       if (!Array.isArray(json.data) || json.data.length === 0) {
-        return cfg.defaultModels;
+        return rankAndFilterModels(cfg.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
       const seen = new Set<string>();
       const out: ModelDescriptor[] = [];
@@ -296,9 +301,11 @@ export function createOpenAICompatibleAdapter(
           modality: 'chat',
           supportsPromptCaching: cfg.id === 'openai',
         });
-        if (out.length >= 120) break;
+        if (out.length >= 500) break;
       }
-      return out.length > 0 ? out : cfg.defaultModels;
+      const baseList = out.length > 0 ? out : cfg.defaultModels;
+      return rankAndFilterModels(baseList, { includeAll: options?.includeAll })
+        .models;
     },
 
     async *streamCompletion(

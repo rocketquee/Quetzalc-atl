@@ -191,6 +191,7 @@ export const SyncProviderModelsRequestSchema = z.object({
   baseUrl: z.string().min(1).max(500).optional(),
   protocol: AIProtocolSchema.optional(),
   extraHeaders: z.record(z.string().max(256)).optional(),
+  includeAll: z.boolean().optional(),
 });
 export type SyncProviderModelsRequest = z.infer<
   typeof SyncProviderModelsRequestSchema
@@ -202,6 +203,9 @@ export const SyncProviderModelsResponseSchema = z.object({
   syncedAt: z.string(),
   latencyMs: z.number().int().nonnegative(),
   count: z.number().int().nonnegative(),
+  totalCount: z.number().int().nonnegative().optional(),
+  filteredOutCount: z.number().int().nonnegative().optional(),
+  recommendedModelId: z.string().nullable().optional(),
 });
 export type SyncProviderModelsResponse = z.infer<
   typeof SyncProviderModelsResponseSchema

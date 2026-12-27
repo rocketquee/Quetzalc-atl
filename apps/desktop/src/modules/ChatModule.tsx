@@ -76,6 +76,7 @@ interface Props {
   providers: ProviderInfo[];
   modelCatalog: WorkspaceModelsResponse | null;
   customProviders?: CustomProviderRecord[];
+  externalSyncedModels?: Record<string, CatalogModel[]>;
   integrations?: UserIntegrationSummary[];
   onNavigateToByok: () => void;
   onNavigateToExtensions?: () => void;
@@ -120,6 +121,7 @@ export function ChatModule({
   providers,
   modelCatalog,
   customProviders = [],
+  externalSyncedModels = {},
   integrations = [],
   onNavigateToByok,
   onNavigateToExtensions,
@@ -245,6 +247,7 @@ export function ChatModule({
 
   const selectableModels = useMemo(() => {
     const synced = syncedModelsByProvider[provider] ?? [];
+    const extSynced = externalSyncedModels[provider] ?? [];
     const fromCatalog = (modelCatalog?.availableModels ?? []).filter(
       (m) => m.provider === provider,
     );
@@ -252,7 +255,7 @@ export function ChatModule({
       combinedProviders.find((p) => p.id === provider)?.defaultModels ?? [];
     const merged: Array<{ id: string; label: string }> = [];
     const seen = new Set<string>();
-    for (const m of [...synced, ...fromCatalog, ...fromList]) {
+    for (const m of [...synced, ...extSynced, ...fromCatalog, ...fromList]) {
       if (!m?.id || seen.has(m.id)) continue;
       seen.add(m.id);
       merged.push({ id: m.id, label: m.label || m.id });
@@ -260,6 +263,7 @@ export function ChatModule({
     return merged.length > 0 ? merged : [{ id: modelId, label: modelId }];
   }, [
     syncedModelsByProvider,
+    externalSyncedModels,
     modelCatalog,
     combinedProviders,
     provider,

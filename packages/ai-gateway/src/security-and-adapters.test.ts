@@ -5,6 +5,7 @@ import {
   createAdapterFromDefinition,
   MultiAIRouter,
   normalizeBaseUrl,
+  rankAndFilterModels,
   sanitizeCustomHeaders,
   SsrfBlockedError,
   stripThinkTags,
@@ -224,5 +225,110 @@ describe('NVIDIA NIM, reasoning extraction, token normalization, and Ollama adap
     const res = await ollama.validateKey('', mockFetch);
     expect(res.valid).toBe(true);
     expect(res.levels).toEqual({ authNetwork: 'ok', inference: 'ok' });
+  });
+});
+
+describe('Model capability ranking and non-chat noise filtering', () => {
+  it('filters out non-chat noise models by default and keeps them when includeAll is true', () => {
+    const raw = [
+      { id: 'nvidia/nv-embedqa-e5-v5', label: 'NV Embed', modality: 'chat' as const },
+      { id: 'meta/llama-guard-3-8b', label: 'Llama Guard', modality: 'chat' as const },
+      { id: 'openai/whisper-1', label: 'Whisper', modality: 'chat' as const },
+      { id: 'text-embedding-3-large', label: 'Text Embedding', modality: 'chat' as const },
+      { id: 'omni-moderation-latest', label: 'Moderation', modality: 'chat' as const },
+      { id: 'tts-1', label: 'TTS', modality: 'chat' as const },
+      { id: 'dall-e-3', label: 'DALL-E 3', modality: 'image' as const },
+      { id: 'meta/llama-3.3-70b-instruct', label: 'Llama 3.3 70B', modality: 'chat' as const },
+      { id: 'deepseek-ai/deepseek-r1', label: 'DeepSeek R1', modality: 'chat' as const },
+    ];
+
+    const filtered = rankAndFilterModels(raw);
+    expect(filtered.totalCount).toBe(9);
+    expect(filtered.filteredOutCount).toBe(7);
+    expect(filtered.models.map((m) => m.id)).toEqual([
+      'deepseek-ai/deepseek-r1',
+      'meta/llama-3.3-70b-instruct',
+    ]);
+    expect(filtered.recommendedModelId).toBe('deepseek-ai/deepseek-r1');
+
+    const all = rankAndFilterModels(raw, { includeAll: true });
+    expect(all.totalCount).toBe(9);
+    expect(all.filteredOutCount).toBe(0);
+    expect(all.models).toHaveLength(9);
+    expect(all.recommendedModelId).toBe('deepseek-ai/deepseek-r1');
+  });
+
+  it('ranks flagship and reasoning models above balanced and lightweight models across providers', () => {
+    // NVIDIA NIM
+    const nvidia = rankAndFilterModels([
+      { id: 'meta/llama-3.1-8b-instruct', label: '8B', modality: 'chat' as const },
+      { id: 'deepseek-ai/deepseek-r1-distill-llama-8b', label: 'R1 Distill 8B', modality: 'chat' as const },
+      { id: 'nvidia/llama-3.1-nemotron-70b-instruct', label: 'Nemotron 70B', modality: 'chat' as const },
+      { id: 'meta/llama-3.3-70b-instruct', label: 'Llama 3.3 70B', modality: 'chat' as const },
+      { id: 'deepseek-ai/deepseek-r1', label: 'DeepSeek R1', modality: 'chat' as const },
+      { id: 'nvidia/llama-3.1-nemotron-ultra-253b-v1', label: 'Nemotron Ultra 253B', modality: 'chat' as const },
+    ]);
+    const nvidiaIds = nvidia.models.map((m) => m.id);
+    expect(nvidiaIds[0]).toBe('nvidia/llama-3.1-nemotron-ultra-253b-v1');
+    expect(nvidiaIds.indexOf('deepseek-ai/deepseek-r1')).toBeLessThan(
+      nvidiaIds.indexOf('meta/llama-3.3-70b-instruct'),
+    );
+    expect(nvidiaIds.indexOf('meta/llama-3.3-70b-instruct')).toBeLessThan(
+      nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-70b-instruct'),
+    );
+    expect(
+      nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-70b-instruct'),
+    ).toBeLessThan(nvidiaIds.indexOf('meta/llama-3.1-8b-instruct'));
+    expect(
+      nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-70b-instruct'),
+    ).toBeLessThan(
+      nvidiaIds.indexOf('deepseek-ai/deepseek-r1-distill-llama-8b'),
+    );
+    expect(nvidia.recommendedModelId).toBe(nvidiaIds[0]);
+
+    // OpenAI
+    const openai = rankAndFilterModels([
+      { id: 'gpt-4.1-nano', label: 'GPT-4.1 nano', modality: 'chat' as const },
+      { id: 'gpt-4o-mini', label: 'GPT-4o mini', modality: 'chat' as const },
+      { id: 'gpt-4o', label: 'GPT-4o', modality: 'multimodal' as const },
+      { id: 'gpt-4.1', label: 'GPT-4.1', modality: 'multimodal' as const },
+      { id: 'o3', label: 'o3', modality: 'chat' as const },
+      { id: 'gpt-5', label: 'GPT-5', modality: 'multimodal' as const },
+    ]);
+    expect(openai.models.map((m) => m.id)).toEqual([
+      'gpt-5',
+      'o3',
+      'gpt-4.1',
+      'gpt-4o',
+      'gpt-4o-mini',
+      'gpt-4.1-nano',
+    ]);
+    expect(openai.recommendedModelId).toBe('gpt-5');
+
+    // Gemini
+    const gemini = rankAndFilterModels([
+      { id: 'gemini-2.0-flash-lite', label: '2.0 Flash Lite', modality: 'multimodal' as const },
+      { id: 'gemini-2.5-flash', label: '2.5 Flash', modality: 'multimodal' as const },
+      { id: 'gemini-2.5-pro', label: '2.5 Pro', modality: 'multimodal' as const },
+    ]);
+    expect(gemini.models.map((m) => m.id)).toEqual([
+      'gemini-2.5-pro',
+      'gemini-2.5-flash',
+      'gemini-2.0-flash-lite',
+    ]);
+    expect(gemini.recommendedModelId).toBe('gemini-2.5-pro');
+
+    // Anthropic
+    const anthropic = rankAndFilterModels([
+      { id: 'claude-3-5-haiku-20241022', label: 'Haiku', modality: 'chat' as const },
+      { id: 'claude-sonnet-4-20250514', label: 'Sonnet 4', modality: 'chat' as const },
+      { id: 'claude-opus-4-20250514', label: 'Opus 4', modality: 'chat' as const },
+    ]);
+    expect(anthropic.models.map((m) => m.id)).toEqual([
+      'claude-opus-4-20250514',
+      'claude-sonnet-4-20250514',
+      'claude-3-5-haiku-20241022',
+    ]);
+    expect(anthropic.recommendedModelId).toBe('claude-opus-4-20250514');
   });
 });

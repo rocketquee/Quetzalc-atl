@@ -19,6 +19,7 @@ import type {
   AIProvider,
   ByokScope,
   ByokStorageMode,
+  CatalogModel,
   CustomProviderRecord,
   MaskedProviderKey,
   WorkspaceModelsResponse,
@@ -54,6 +55,7 @@ interface Props {
   onDeleteCustomProvider: (providerId: string) => Promise<void>;
   onKeysChange: (keys: MaskedProviderKey[]) => void;
   onModelsRefresh: () => Promise<void>;
+  onSyncedProviderModels?: (providerId: string, models: CatalogModel[]) => void;
 }
 
 const CATEGORY_TABS: Array<{
@@ -102,6 +104,7 @@ export function ByokModule({
   onDeleteCustomProvider,
   onKeysChange,
   onModelsRefresh,
+  onSyncedProviderModels,
 }: Props) {
   const canManageWorkspace = role === 'owner' || role === 'admin';
 
@@ -112,7 +115,24 @@ export function ByokModule({
   const [testingId, setTestingId] = useState<string | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [syncedModels, setSyncedModels] = useState<Record<string, string[]>>({});
+  const [syncedMeta, setSyncedMeta] = useState<
+    Record<
+      string,
+      {
+        count: number;
+        totalCount: number;
+        filteredOutCount: number;
+        latencyMs: number;
+        recommendedModelId?: string | null;
+      }
+    >
+  >({});
   const [syncNotice, setSyncNotice] = useState<Record<string, string>>({});
+  const [syncError, setSyncError] = useState<Record<string, string>>({});
+  const [showAllModels, setShowAllModels] = useState<Record<string, boolean>>({});
+  const [manualModelEdit, setManualModelEdit] = useState<Record<string, boolean>>(
+    {},
+  );
   const [probeResults, setProbeResults] = useState<
     Record<string, ProviderProbeResult>
   >({});
@@ -192,50 +212,63 @@ export function ByokModule({
     e.preventDefault();
     if (!configTarget) return;
     const clean = secretValue.trim();
-    if (clean.length < 6) {
-      setGlobalError('Ingresa una credencial válida (mínimo 6 caracteres).');
+    const minLen =
+      configTarget.backendByokId || configTarget.isCustom ? 8 : 6;
+    if (clean.length < minLen) {
+      setGlobalError(
+        `Ingresa una API key válida (mínimo ${minLen} caracteres).`,
+      );
       return;
     }
 
+    const target = configTarget;
+    const currentStorageMode = storageMode;
+    const isNewKeyForProvider = !keys.some(
+      (k) =>
+        k.provider === (target.backendByokId ?? target.id) &&
+        k.status === 'active',
+    );
+
     setSavingSecret(true);
     setGlobalError(null);
+    let savedProviderForSync: AIProvider | null = null;
     try {
-      if (configTarget.isCustom) {
+      if (target.isCustom) {
         const res = await api.updateCustomProvider(
           workspaceId,
-          configTarget.id,
+          target.id,
           token,
           { apiKey: clean },
         );
         onUpdateCustomProvider(res.provider);
-        await onModelsRefresh();
-      } else if (configTarget.backendByokId) {
-        if (storageMode === 'local_keychain') {
-          await keychainSet(`byok:${configTarget.backendByokId}`, clean);
+        savedProviderForSync = res.provider.providerId;
+      } else if (target.backendByokId) {
+        if (currentStorageMode === 'local_keychain') {
+          await keychainSet(`byok:${target.backendByokId}`, clean);
           const { key } = await api.createKey(workspaceId, token, {
-            provider: configTarget.backendByokId,
+            provider: target.backendByokId,
             scope: 'personal',
             storageMode: 'local_keychain',
-            label: secretLabel.trim() || configTarget.name,
+            label: secretLabel.trim() || target.name,
             last4Hint: clean.slice(-4),
           });
           onKeysChange([...keys, key]);
         } else {
           const { key } = await api.createKey(workspaceId, token, {
-            provider: configTarget.backendByokId,
+            provider: target.backendByokId,
             scope,
             storageMode: 'server_vault',
-            label: secretLabel.trim() || configTarget.name,
+            label: secretLabel.trim() || target.name,
             apiKey: clean,
           });
           onKeysChange([...keys, key]);
         }
-        await onModelsRefresh();
+        savedProviderForSync = target.backendByokId;
       } else {
-        await keychainSet(`byok:ext:${configTarget.id}`, clean);
+        await keychainSet(`byok:ext:${target.id}`, clean);
         setLocalHintMap((prev) => ({
           ...prev,
-          [configTarget.id]: `...${clean.slice(-4)}`,
+          [target.id]: `...${clean.slice(-4)}`,
         }));
       }
       setConfigTarget(null);
@@ -244,8 +277,22 @@ export function ByokModule({
       setGlobalError(
         err instanceof Error ? err.message : 'No se pudo guardar la llave.',
       );
+      return;
     } finally {
       setSavingSecret(false);
+    }
+
+    if (!target.isCustom && !providerPrefs.enabled[target.id]) {
+      onToggleProvider(target.id);
+    }
+
+    if (savedProviderForSync) {
+      void onModelsRefresh().catch(() => {});
+      void handleSyncModels(target.id, savedProviderForSync, {
+        autoSelectBest: isNewKeyForProvider,
+        freshLocalKey:
+          currentStorageMode === 'local_keychain' ? clean : undefined,
+      });
     }
   }
 
@@ -397,32 +444,65 @@ export function ByokModule({
   async function handleSyncModels(
     id: string,
     providerId: AIProvider,
+    options?: {
+      includeAll?: boolean;
+      autoSelectBest?: boolean;
+      freshLocalKey?: string;
+    },
   ) {
     setSyncingId(id);
-    setGlobalError(null);
+    setSyncError((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    const includeAll = options?.includeAll ?? Boolean(showAllModels[id]);
     try {
-      const localSecret = await keychainGet(`byok:${providerId}`);
+      const localSecret =
+        options?.freshLocalKey ?? (await keychainGet(`byok:${providerId}`));
       const res = await api.syncProviderModels(
         workspaceId,
         token,
-        { provider: providerId },
+        { provider: providerId, includeAll },
         localSecret,
       );
+      const ids = res.models.map((m) => m.id);
       setSyncedModels((prev) => ({
         ...prev,
-        [id]: res.models.map((m) => m.id),
+        [id]: ids,
       }));
+      setSyncedMeta((prev) => ({
+        ...prev,
+        [id]: {
+          count: res.count,
+          totalCount: res.totalCount ?? res.count,
+          filteredOutCount: res.filteredOutCount ?? 0,
+          latencyMs: res.latencyMs,
+          recommendedModelId: res.recommendedModelId ?? ids[0] ?? null,
+        },
+      }));
+      onSyncedProviderModels?.(providerId, res.models);
+      const hiddenNote =
+        !includeAll && (res.filteredOutCount ?? 0) > 0
+          ? ` · ${res.filteredOutCount} ocultos (no-chat)`
+          : '';
       setSyncNotice((prev) => ({
         ...prev,
-        [id]: `${res.count} modelos sincronizados (${res.latencyMs} ms)`,
+        [id]: `${res.count} modelos disponibles (${res.latencyMs} ms)${hiddenNote}`,
       }));
-      await onModelsRefresh();
+      const bestModel = res.recommendedModelId ?? ids[0];
+      if (bestModel && options?.autoSelectBest) {
+        onUpdateDefaultModel(id, bestModel);
+      }
+      void onModelsRefresh().catch(() => {});
     } catch (err) {
-      setGlobalError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudieron sincronizar los modelos.',
-      );
+      setSyncError((prev) => ({
+        ...prev,
+        [id]:
+          err instanceof Error
+            ? err.message
+            : 'No se pudieron sincronizar los modelos.',
+      }));
     } finally {
       setSyncingId(null);
     }
@@ -486,7 +566,6 @@ export function ByokModule({
         extraHeaders,
       });
       onAddCustomProvider(res.provider);
-      await onModelsRefresh();
       setCustomName('');
       setCustomProtocol('openai-compatible');
       setCustomBaseUrl('');
@@ -495,6 +574,10 @@ export function ByokModule({
       setCustomSecret('');
       setCustomHeaders([]);
       setShowCustomModal(false);
+      void onModelsRefresh().catch(() => {});
+      void handleSyncModels(res.provider.providerId, res.provider.providerId, {
+        autoSelectBest: false,
+      });
     } catch (err) {
       setCustomError(
         err instanceof Error
@@ -792,53 +875,126 @@ export function ByokModule({
                     )}
                   </div>
 
-                  {enabled && item.backendByokId && (
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-[11px] font-medium text-[#43565C]">
-                          Modelo activo (editable)
-                        </label>
-                        <button
-                          type="button"
-                          disabled={isSyncing}
-                          onClick={() =>
-                            void handleSyncModels(item.id, item.backendByokId!)
-                          }
-                          className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#0F5C5C] hover:underline disabled:opacity-50"
-                        >
-                          {isSyncing ? (
-                            <Loader2
-                              className="h-3 w-3 animate-spin"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                          )}
-                          Sincronizar modelos
-                        </button>
-                      </div>
-                      <input
-                        type="text"
-                        list={`models-${item.id}`}
-                        value={selectedModel}
-                        onChange={(e) =>
-                          onUpdateDefaultModel(item.id, e.target.value)
-                        }
-                        placeholder="Escribe o elige un ID de modelo"
-                        className="w-full rounded-lg border border-[#E5E7EB] bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
-                      />
-                      <datalist id={`models-${item.id}`}>
-                        {modelOptions.map((m) => (
-                          <option key={m} value={m} />
-                        ))}
-                      </datalist>
-                      {syncNotice[item.id] && (
-                        <div className="text-[10.5px] text-[#0B4747]">
-                          {syncNotice[item.id]}
+                  {enabled && item.backendByokId && (() => {
+                    const isAll = Boolean(showAllModels[item.id]);
+                    const isManual = Boolean(manualModelEdit[item.id]);
+                    const meta = syncedMeta[item.id];
+                    const orderedOptions = selectedModel && !modelOptions.includes(selectedModel)
+                      ? [selectedModel, ...modelOptions]
+                      : modelOptions;
+                    const recommendedId = meta?.recommendedModelId ?? modelOptions[0];
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <label className="text-[11px] font-medium text-[#43565C]">
+                              Modelo activo
+                            </label>
+                            <span className="shrink-0 rounded-full bg-[#EFF7F6] px-1.5 py-0.5 text-[10px] font-medium text-[#0B4747] tabular-nums">
+                              {modelOptions.length} modelos disponibles
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isSyncing}
+                            onClick={() =>
+                              void handleSyncModels(item.id, item.backendByokId!)
+                            }
+                            className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-[#0F5C5C] hover:underline disabled:opacity-50"
+                          >
+                            {isSyncing ? (
+                              <Loader2
+                                className="h-3 w-3 animate-spin"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            Sincronizar
+                          </button>
                         </div>
-                      )}
-                    </div>
-                  )}
+
+                        {isManual ? (
+                          <input
+                            type="text"
+                            value={selectedModel}
+                            onChange={(e) =>
+                              onUpdateDefaultModel(item.id, e.target.value)
+                            }
+                            placeholder="Escribe un ID de modelo manual"
+                            className="w-full rounded-lg border border-[#E5E7EB] bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
+                          />
+                        ) : (
+                          <select
+                            value={selectedModel}
+                            onChange={(e) =>
+                              onUpdateDefaultModel(item.id, e.target.value)
+                            }
+                            className="w-full rounded-lg border border-[#E5E7EB] bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
+                          >
+                            {orderedOptions.map((m) => (
+                              <option key={m} value={m}>
+                                {m === recommendedId ? `${m} · Recomendado` : m}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#647980]">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
+                            <input
+                              type="checkbox"
+                              checked={isAll}
+                              onChange={(e) => {
+                                const nextAll = e.target.checked;
+                                setShowAllModels((prev) => ({
+                                  ...prev,
+                                  [item.id]: nextAll,
+                                }));
+                                if (hasSecret || !item.requiresSecret) {
+                                  void handleSyncModels(
+                                    item.id,
+                                    item.backendByokId!,
+                                    { includeAll: nextAll },
+                                  );
+                                }
+                              }}
+                              className="h-3 w-3 accent-[#0F5C5C]"
+                            />
+                            <span>
+                              Ver todos
+                              {!isAll && meta && meta.filteredOutCount > 0
+                                ? ` (+${meta.filteredOutCount})`
+                                : ''}
+                            </span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setManualModelEdit((prev) => ({
+                                ...prev,
+                                [item.id]: !isManual,
+                              }))
+                            }
+                            className="font-medium text-[#43565C] hover:text-[#0F5C5C] hover:underline"
+                          >
+                            {isManual ? 'Usar selector' : 'ID manual'}
+                          </button>
+                        </div>
+
+                        {syncNotice[item.id] && !syncError[item.id] && (
+                          <div className="text-[10.5px] text-[#0B4747]">
+                            {syncNotice[item.id]}
+                          </div>
+                        )}
+                        {syncError[item.id] && (
+                          <div className="text-[10.5px] text-[#BE123C]">
+                            Llave guardada, pero falló la carga de modelos: {syncError[item.id]}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {probe?.detail && (
                     <p className="text-[11px] text-[#647980]">{probe.detail}</p>
@@ -955,50 +1111,123 @@ export function ByokModule({
                     </span>
                   </div>
 
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-[11px] font-medium text-[#43565C]">
-                        Modelo activo (editable)
-                      </label>
-                      <button
-                        type="button"
-                        disabled={isSyncing}
-                        onClick={() =>
-                          void handleSyncModels(cfg.providerId, cfg.providerId)
-                        }
-                        className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#0F5C5C] hover:underline disabled:opacity-50"
-                      >
-                        {isSyncing ? (
-                          <Loader2
-                            className="h-3 w-3 animate-spin"
-                            aria-hidden="true"
+                  {(() => {
+                    const isAll = Boolean(showAllModels[cfg.providerId]);
+                    const isManual = Boolean(manualModelEdit[cfg.providerId]);
+                    const meta = syncedMeta[cfg.providerId];
+                    const orderedOptions = selectedModel && !modelOptions.includes(selectedModel)
+                      ? [selectedModel, ...modelOptions]
+                      : modelOptions;
+                    const recommendedId = meta?.recommendedModelId ?? modelOptions[0];
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <label className="text-[11px] font-medium text-[#43565C]">
+                              Modelo activo
+                            </label>
+                            <span className="shrink-0 rounded-full bg-[#EFF7F6] px-1.5 py-0.5 text-[10px] font-medium text-[#0B4747] tabular-nums">
+                              {modelOptions.length} modelos disponibles
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isSyncing}
+                            onClick={() =>
+                              void handleSyncModels(cfg.providerId, cfg.providerId)
+                            }
+                            className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-[#0F5C5C] hover:underline disabled:opacity-50"
+                          >
+                            {isSyncing ? (
+                              <Loader2
+                                className="h-3 w-3 animate-spin"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            Sincronizar
+                          </button>
+                        </div>
+
+                        {isManual ? (
+                          <input
+                            type="text"
+                            value={selectedModel}
+                            onChange={(e) =>
+                              onUpdateDefaultModel(cfg.providerId, e.target.value)
+                            }
+                            className="w-full rounded-lg border border-[#E5E7EB] bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
                           />
                         ) : (
-                          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                          <select
+                            value={selectedModel}
+                            onChange={(e) =>
+                              onUpdateDefaultModel(cfg.providerId, e.target.value)
+                            }
+                            className="w-full rounded-lg border border-[#E5E7EB] bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
+                          >
+                            {orderedOptions.map((m) => (
+                              <option key={m} value={m}>
+                                {m === recommendedId ? `${m} · Recomendado` : m}
+                              </option>
+                            ))}
+                          </select>
                         )}
-                        Sincronizar modelos
-                      </button>
-                    </div>
-                    <input
-                      type="text"
-                      list={`models-${cfg.id}`}
-                      value={selectedModel}
-                      onChange={(e) =>
-                        onUpdateDefaultModel(cfg.providerId, e.target.value)
-                      }
-                      className="w-full rounded-lg border border-[#E5E7EB] bg-white/90 px-2.5 py-1.5 font-mono text-[11px] text-[#0A1210] focus:border-[#0F5C5C] focus:outline-none"
-                    />
-                    <datalist id={`models-${cfg.id}`}>
-                      {modelOptions.map((m) => (
-                        <option key={m} value={m} />
-                      ))}
-                    </datalist>
-                    {syncNotice[cfg.providerId] && (
-                      <div className="text-[10.5px] text-[#0B4747]">
-                        {syncNotice[cfg.providerId]}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#647980]">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
+                            <input
+                              type="checkbox"
+                              checked={isAll}
+                              onChange={(e) => {
+                                const nextAll = e.target.checked;
+                                setShowAllModels((prev) => ({
+                                  ...prev,
+                                  [cfg.providerId]: nextAll,
+                                }));
+                                void handleSyncModels(
+                                  cfg.providerId,
+                                  cfg.providerId,
+                                  { includeAll: nextAll },
+                                );
+                              }}
+                              className="h-3 w-3 accent-[#0F5C5C]"
+                            />
+                            <span>
+                              Ver todos
+                              {!isAll && meta && meta.filteredOutCount > 0
+                                ? ` (+${meta.filteredOutCount})`
+                                : ''}
+                            </span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setManualModelEdit((prev) => ({
+                                ...prev,
+                                [cfg.providerId]: !isManual,
+                              }))
+                            }
+                            className="font-medium text-[#43565C] hover:text-[#0F5C5C] hover:underline"
+                          >
+                            {isManual ? 'Usar selector' : 'ID manual'}
+                          </button>
+                        </div>
+
+                        {syncNotice[cfg.providerId] && !syncError[cfg.providerId] && (
+                          <div className="text-[10.5px] text-[#0B4747]">
+                            {syncNotice[cfg.providerId]}
+                          </div>
+                        )}
+                        {syncError[cfg.providerId] && (
+                          <div className="text-[10.5px] text-[#BE123C]">
+                            Error al sincronizar modelos: {syncError[cfg.providerId]}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    );
+                  })()}
 
                   {probe?.detail && (
                     <p className="text-[11px] text-[#647980]">{probe.detail}</p>

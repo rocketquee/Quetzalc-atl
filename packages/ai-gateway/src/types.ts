@@ -73,6 +73,7 @@ export interface ValidateKeyOptions {
 
 export interface ListModelsOptions {
   strict?: boolean;
+  includeAll?: boolean;
   signal?: AbortSignal;
 }
 

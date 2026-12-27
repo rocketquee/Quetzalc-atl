@@ -400,8 +400,20 @@ async function apiFetch<T>(
           error?: string;
           code?: string;
           provider?: string;
+          details?: { fieldErrors?: Record<string, string[] | undefined> };
         };
         if (err.error) message = err.error;
+        if (
+          err.details?.fieldErrors &&
+          /^payload inválido/i.test(message)
+        ) {
+          const firstFieldEntry = Object.entries(err.details.fieldErrors).find(
+            ([, msgs]) => Array.isArray(msgs) && msgs.length > 0,
+          );
+          if (firstFieldEntry?.[1]?.[0]) {
+            message = `${firstFieldEntry[0]}: ${firstFieldEntry[1][0]}`;
+          }
+        }
         code = err.code;
         provider = err.provider;
       } catch {
@@ -1261,6 +1273,7 @@ export const api = {
       baseUrl?: string;
       protocol?: AIProtocol;
       extraHeaders?: Record<string, string>;
+      includeAll?: boolean;
     },
     localProviderKey?: string | null,
   ) {

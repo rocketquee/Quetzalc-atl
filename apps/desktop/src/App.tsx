@@ -26,6 +26,7 @@ import {
   AI_PROVIDERS,
   type AIProvider,
   type AuthSessionResponse,
+  type CatalogModel,
   type ChangeSetRecord,
   type ContextSnapshot,
   type CustomProviderRecord,
@@ -232,6 +233,16 @@ export function App() {
     defaultProviderPrefs(),
   );
   const [customProviders, setCustomProviders] = useState<CustomProviderRecord[]>(
+    [],
+  );
+  const [syncedModelsByProvider, setSyncedModelsByProvider] = useState<
+    Record<string, CatalogModel[]>
+  >({});
+
+  const handleSyncedProviderModels = useCallback(
+    (providerId: string, models: CatalogModel[]) => {
+      setSyncedModelsByProvider((prev) => ({ ...prev, [providerId]: models }));
+    },
     [],
   );
 
@@ -1290,6 +1301,7 @@ export function App() {
                   providers={providers}
                   modelCatalog={modelCatalog}
                   customProviders={customProviders}
+                  externalSyncedModels={syncedModelsByProvider}
                   integrations={integrations}
                   onNavigateToByok={() => setActiveNav('byok')}
                   onNavigateToExtensions={() => setActiveNav('extensions')}
@@ -1355,6 +1367,7 @@ export function App() {
                   onDeleteCustomProvider={handleDeleteCustomProvider}
                   onKeysChange={setKeys}
                   onModelsRefresh={loadWorkspaceData}
+                  onSyncedProviderModels={handleSyncedProviderModels}
                 />
               )}
               {activeNav === 'settings' && (

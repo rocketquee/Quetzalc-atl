@@ -28,3 +28,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS custom_providers_ws_provider_id_idx
 
 CREATE INDEX IF NOT EXISTS custom_providers_ws_idx
   ON custom_providers (workspace_id);
+
+ALTER TABLE workspaces
+  ALTER COLUMN allowed_providers
+  SET DEFAULT '["openai","nvidia","gemini","anthropic","groq","openrouter","deepseek","xai","mistral","perplexity","ollama","lmstudio"]'::jsonb;

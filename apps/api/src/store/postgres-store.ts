@@ -101,11 +101,41 @@ import type {
   UsageByProviderEntry,
 } from './types.js';
 
+export class StorePendingMigrationError extends Error {
+  readonly statusCode = 503;
+  readonly code = 'MIGRATION_PENDING';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'StorePendingMigrationError';
+  }
+}
+
+export function getPgErrorCode(err: unknown): string | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const record = err as { code?: unknown; cause?: unknown };
+  if (typeof record.code === 'string') return record.code;
+  if (record.cause && typeof record.cause === 'object') {
+    const causeCode = (record.cause as { code?: unknown }).code;
+    if (typeof causeCode === 'string') return causeCode;
+  }
+  return undefined;
+}
+
 export class PostgresDataStore implements DataStore {
   readonly mode = 'postgres' as const;
   private readonly pool: { end(): Promise<void> };
   private readonly db: QuetzalcoatlDb;
   private readonly fallbackContext = loadLocalContextSnapshot();
+  private warnedMissingCustomProviders = false;
+
+  private warnMissingCustomProvidersOnce(): void {
+    if (this.warnedMissingCustomProviders) return;
+    this.warnedMissingCustomProviders = true;
+    console.warn(
+      '[postgres] Tabla custom_providers pendiente de migración (0008_custom_providers.sql); devolviendo lista vacía hasta ejecutar pnpm db:migrate.',
+    );
+  }
 
   constructor(
     connectionString: string,
@@ -2564,58 +2594,84 @@ export class PostgresDataStore implements DataStore {
     userId: string,
     _role: WorkspaceRole,
   ): Promise<StoredCustomProvider[]> {
-    const rows = await this.db
-      .select()
-      .from(customProviders)
-      .where(eq(customProviders.workspaceId, workspaceId));
-    return rows
-      .filter((r) => r.scope === 'workspace' || r.ownerUserId === userId)
-      .map((r) => this.mapCustomProvider(r))
-      .sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+    try {
+      const rows = await this.db
+        .select()
+        .from(customProviders)
+        .where(eq(customProviders.workspaceId, workspaceId));
+      return rows
+        .filter((r) => r.scope === 'workspace' || r.ownerUserId === userId)
+        .map((r) => this.mapCustomProvider(r))
+        .sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+    } catch (err) {
+      if (getPgErrorCode(err) === '42P01') {
+        this.warnMissingCustomProvidersOnce();
+        return [];
+      }
+      throw err;
+    }
   }
 
   async getCustomProvider(
     workspaceId: string,
     providerId: string,
   ): Promise<StoredCustomProvider | null> {
-    const [row] = await this.db
-      .select()
-      .from(customProviders)
-      .where(
-        and(
-          eq(customProviders.workspaceId, workspaceId),
-          eq(customProviders.providerId, providerId),
-        ),
-      )
-      .limit(1);
-    return row ? this.mapCustomProvider(row) : null;
+    try {
+      const [row] = await this.db
+        .select()
+        .from(customProviders)
+        .where(
+          and(
+            eq(customProviders.workspaceId, workspaceId),
+            eq(customProviders.providerId, providerId),
+          ),
+        )
+        .limit(1);
+      return row ? this.mapCustomProvider(row) : null;
+    } catch (err) {
+      if (getPgErrorCode(err) === '42P01') {
+        this.warnMissingCustomProvidersOnce();
+        return null;
+      }
+      throw err;
+    }
   }
 
   async createCustomProvider(
     input: CreateCustomProviderStoreInput,
   ): Promise<StoredCustomProvider> {
-    const [row] = await this.db
-      .insert(customProviders)
-      .values({
-        workspaceId: input.workspaceId,
-        ownerUserId: input.ownerUserId,
-        scope: input.scope,
-        providerId: input.providerId,
-        name: input.name,
-        protocol: input.protocol,
-        baseUrl: input.baseUrl,
-        defaultModel: input.defaultModel,
-        requiresApiKey: input.requiresApiKey,
-        maskedPreview: input.maskedPreview,
-        envelopeJson: input.envelope,
-        extraHeadersJson: input.extraHeaders,
-        capabilitiesJson: input.capabilities,
-        priority: input.priority,
-        cachedModelsJson: input.cachedModels ?? [],
-      })
-      .returning();
-    if (!row) throw new Error('Failed to create custom provider');
-    return this.mapCustomProvider(row);
+    try {
+      const [row] = await this.db
+        .insert(customProviders)
+        .values({
+          workspaceId: input.workspaceId,
+          ownerUserId: input.ownerUserId,
+          scope: input.scope,
+          providerId: input.providerId,
+          name: input.name,
+          protocol: input.protocol,
+          baseUrl: input.baseUrl,
+          defaultModel: input.defaultModel,
+          requiresApiKey: input.requiresApiKey,
+          maskedPreview: input.maskedPreview,
+          envelopeJson: input.envelope,
+          extraHeadersJson: input.extraHeaders,
+          capabilitiesJson: input.capabilities,
+          priority: input.priority,
+          cachedModelsJson: input.cachedModels ?? [],
+        })
+        .returning();
+      if (!row) throw new Error('Failed to create custom provider');
+      return this.mapCustomProvider(row);
+    } catch (err) {
+      if (getPgErrorCode(err) === '42P01') {
+        this.warnMissingCustomProvidersOnce();
+        throw new StorePendingMigrationError(
+          'La tabla custom_providers aún no está migrada en PostgreSQL. Ejecuta pnpm db:migrate (migración 0008_custom_providers.sql).',
+        );
+      }
+      throw err;
+    }
   }
 
   async updateCustomProvider(
@@ -2641,19 +2697,39 @@ export class PostgresDataStore implements DataStore {
     if (patch.cachedModels !== undefined)
       setValues.cachedModelsJson = patch.cachedModels;
 
-    const [row] = await this.db
-      .update(customProviders)
-      .set(setValues)
-      .where(eq(customProviders.id, id))
-      .returning();
-    return row ? this.mapCustomProvider(row) : null;
+    try {
+      const [row] = await this.db
+        .update(customProviders)
+        .set(setValues)
+        .where(eq(customProviders.id, id))
+        .returning();
+      return row ? this.mapCustomProvider(row) : null;
+    } catch (err) {
+      if (getPgErrorCode(err) === '42P01') {
+        this.warnMissingCustomProvidersOnce();
+        throw new StorePendingMigrationError(
+          'La tabla custom_providers aún no está migrada en PostgreSQL. Ejecuta pnpm db:migrate (migración 0008_custom_providers.sql).',
+        );
+      }
+      throw err;
+    }
   }
 
   async deleteCustomProvider(id: string): Promise<boolean> {
-    const deleted = await this.db
-      .delete(customProviders)
-      .where(eq(customProviders.id, id))
-      .returning({ id: customProviders.id });
-    return deleted.length > 0;
+    try {
+      const deleted = await this.db
+        .delete(customProviders)
+        .where(eq(customProviders.id, id))
+        .returning({ id: customProviders.id });
+      return deleted.length > 0;
+    } catch (err) {
+      if (getPgErrorCode(err) === '42P01') {
+        this.warnMissingCustomProvidersOnce();
+        throw new StorePendingMigrationError(
+          'La tabla custom_providers aún no está migrada en PostgreSQL. Ejecuta pnpm db:migrate (migración 0008_custom_providers.sql).',
+        );
+      }
+      throw err;
+    }
   }
 }

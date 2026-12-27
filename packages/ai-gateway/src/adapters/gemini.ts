@@ -5,6 +5,7 @@ import {
   fetchWithTimeout,
   PROVIDER_TIMEOUTS_MS,
 } from '../http-utils.js';
+import { rankAndFilterModels } from '../model-ranking.js';
 import { estimateModelCost } from '../pricing.js';
 import { parseSseDataLines } from '../sse.js';
 import {
@@ -26,16 +27,16 @@ export const GEMINI_DEFAULT_BASE =
 
 export const GEMINI_DEFAULT_MODELS: ModelDescriptor[] = [
   {
-    id: 'gemini-2.5-flash',
-    label: 'Gemini 2.5 Flash',
+    id: 'gemini-2.5-pro',
+    label: 'Gemini 2.5 Pro',
     provider: 'gemini',
     brand: 'Google',
     modality: 'multimodal',
     supportsPromptCaching: true,
   },
   {
-    id: 'gemini-2.5-pro',
-    label: 'Gemini 2.5 Pro',
+    id: 'gemini-2.5-flash',
+    label: 'Gemini 2.5 Flash',
     provider: 'gemini',
     brand: 'Google',
     modality: 'multimodal',
@@ -255,7 +256,9 @@ export function createGeminiAdapter(
         if (options?.strict) {
           throw new ProviderHttpError(def.id, res.status, def.displayName);
         }
-        return def.defaultModels;
+        return rankAndFilterModels(def.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
       const json = (await res.json()) as {
         models?: Array<{
@@ -265,12 +268,15 @@ export function createGeminiAdapter(
         }>;
       };
       if (!Array.isArray(json.models) || json.models.length === 0) {
-        return def.defaultModels;
+        return rankAndFilterModels(def.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
       const out: ModelDescriptor[] = [];
       for (const m of json.models) {
         if (typeof m.name !== 'string') continue;
         if (
+          !options?.includeAll &&
           Array.isArray(m.supportedGenerationMethods) &&
           m.supportedGenerationMethods.length > 0 &&
           !m.supportedGenerationMethods.includes('generateContent')
@@ -286,9 +292,11 @@ export function createGeminiAdapter(
           modality: 'multimodal',
           supportsPromptCaching: true,
         });
-        if (out.length >= 60) break;
+        if (out.length >= 500) break;
       }
-      return out.length > 0 ? out : def.defaultModels;
+      const baseList = out.length > 0 ? out : def.defaultModels;
+      return rankAndFilterModels(baseList, { includeAll: options?.includeAll })
+        .models;
     },
 
     async *streamCompletion(

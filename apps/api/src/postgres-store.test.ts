@@ -8,9 +8,12 @@ import {
   WorkspaceWarningSchema,
 } from '@quetzalcoatl/contracts';
 import type {
+  customProviders,
   decisions,
   promptHistory,
+  providerKeys,
   warnings,
+  workspaces,
   QuetzalcoatlDb,
 } from '@quetzalcoatl/db';
 import { buildApp } from './app.js';
@@ -566,5 +569,480 @@ describe('PostgresDataStore governance & prompt history persistence', () => {
     expect(listPrompts.json().prompts).toHaveLength(1);
 
     await app.close();
+  });
+});
+
+type WorkspaceRow = typeof workspaces.$inferSelect;
+type ProviderKeyRow = typeof providerKeys.$inferSelect;
+type CustomProviderRow = typeof customProviders.$inferSelect;
+
+function createFakeByokDb(options?: {
+  simulateMissingCustomProvidersTable?: boolean;
+}) {
+  const workspaceRows: WorkspaceRow[] = [];
+  const providerKeyRows: ProviderKeyRow[] = [];
+  const customProviderRows: CustomProviderRow[] = [];
+  const missingCustom = Boolean(options?.simulateMissingCustomProvidersTable);
+
+  const missingTableError = () => {
+    const pgErr = new Error('relation "custom_providers" does not exist') as Error & {
+      code: string;
+    };
+    pgErr.code = '42P01';
+    const drizzleErr = new Error('Failed query') as Error & { cause: Error };
+    drizzleErr.cause = pgErr;
+    return drizzleErr;
+  };
+
+  function getBucket(tableName: string): Array<Record<string, unknown>> {
+    if (tableName === 'workspaces') {
+      return workspaceRows as unknown as Array<Record<string, unknown>>;
+    }
+    if (tableName === 'provider_keys') {
+      return providerKeyRows as unknown as Array<Record<string, unknown>>;
+    }
+    if (tableName === 'custom_providers') {
+      if (missingCustom) throw missingTableError();
+      return customProviderRows as unknown as Array<Record<string, unknown>>;
+    }
+    throw new Error(`Unexpected table in fake BYOK db: ${tableName}`);
+  }
+
+  function snakeToCamel(col: string): string {
+    return col.replace(/_([a-z])/g, (_, ch: string) => ch.toUpperCase());
+  }
+
+  function filterRows(
+    rows: Array<Record<string, unknown>>,
+    expr: SQL | undefined,
+  ): Array<Record<string, unknown>> {
+    if (!expr) return [...rows];
+    const query = dialect.sqlToQuery(expr);
+    const clauses = [
+      ...query.sql.matchAll(/"([a-z_]+)"\."([a-z_]+)"\s*=\s*\$(\d+)/g),
+    ];
+    return rows.filter((row) =>
+      clauses.every((match) => {
+        const colName = match[2];
+        const paramIdx = Number(match[3]) - 1;
+        if (!colName) return true;
+        return row[snakeToCamel(colName)] === query.params[paramIdx];
+      }),
+    );
+  }
+
+  const executor = {
+    select() {
+      return {
+        from(table: PgTable) {
+          const tableName = getTableName(table);
+          let whereExpr: SQL | undefined;
+          let limitCount: number | undefined;
+          const execute = () => {
+            try {
+              let result = filterRows(getBucket(tableName), whereExpr);
+              if (limitCount !== undefined) result = result.slice(0, limitCount);
+              return Promise.resolve(result);
+            } catch (err) {
+              return Promise.reject(err);
+            }
+          };
+          const builder = {
+            where(expr: SQL) {
+              whereExpr = expr;
+              return builder;
+            },
+            limit(count: number) {
+              limitCount = count;
+              return execute();
+            },
+            then<TResult1 = unknown, TResult2 = never>(
+              onfulfilled?:
+                | ((value: Array<Record<string, unknown>>) => TResult1 | PromiseLike<TResult1>)
+                | null,
+              onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+            ) {
+              return execute().then(onfulfilled, onrejected);
+            },
+          };
+          return builder;
+        },
+      };
+    },
+    insert(table: PgTable) {
+      const tableName = getTableName(table);
+      return {
+        values(input: Record<string, unknown>) {
+          return {
+            returning() {
+              try {
+                const now = new Date();
+                const bucket = getBucket(tableName);
+                let inserted: Record<string, unknown>;
+                if (tableName === 'provider_keys') {
+                  inserted = {
+                    id: randomUUID(),
+                    workspaceId: String(input.workspaceId),
+                    ownerUserId: (input.ownerUserId as string | null) ?? null,
+                    provider: String(input.provider),
+                    scope: String(input.scope ?? 'personal'),
+                    storageMode: String(input.storageMode ?? 'server_vault'),
+                    label: String(input.label),
+                    maskedPreview: String(input.maskedPreview),
+                    envelopeJson: input.envelopeJson ?? null,
+                    status: 'active',
+                    monthlyBudgetUsd:
+                      (input.monthlyBudgetUsd as string | null) ?? null,
+                    lastValidatedAt: null,
+                    createdAt: now,
+                  };
+                } else if (tableName === 'custom_providers') {
+                  inserted = {
+                    id: randomUUID(),
+                    workspaceId: String(input.workspaceId),
+                    ownerUserId: (input.ownerUserId as string | null) ?? null,
+                    scope: String(input.scope ?? 'personal'),
+                    providerId: String(input.providerId),
+                    name: String(input.name),
+                    protocol: String(input.protocol ?? 'openai-compatible'),
+                    baseUrl: String(input.baseUrl),
+                    defaultModel: String(input.defaultModel),
+                    requiresApiKey: Boolean(input.requiresApiKey),
+                    maskedPreview: (input.maskedPreview as string | null) ?? null,
+                    envelopeJson: input.envelopeJson ?? null,
+                    extraHeadersJson:
+                      (input.extraHeadersJson as Record<string, string>) ?? {},
+                    capabilitiesJson: input.capabilitiesJson,
+                    priority: Number(input.priority ?? 100),
+                    cachedModelsJson:
+                      (input.cachedModelsJson as CustomProviderRow['cachedModelsJson']) ??
+                      [],
+                    createdAt: now,
+                    updatedAt: now,
+                  };
+                } else {
+                  throw new Error(`Unexpected insert table: ${tableName}`);
+                }
+                bucket.push(inserted);
+                return Promise.resolve([inserted]);
+              } catch (err) {
+                return Promise.reject(err);
+              }
+            },
+          };
+        },
+      };
+    },
+    update(table: PgTable) {
+      const tableName = getTableName(table);
+      return {
+        set(patch: Record<string, unknown>) {
+          return {
+            where(expr: SQL) {
+              return {
+                returning() {
+                  try {
+                    const matched = filterRows(getBucket(tableName), expr);
+                    for (const row of matched) Object.assign(row, patch);
+                    return Promise.resolve(matched);
+                  } catch (err) {
+                    return Promise.reject(err);
+                  }
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+    delete(table: PgTable) {
+      const tableName = getTableName(table);
+      return {
+        where(expr: SQL) {
+          return {
+            returning() {
+              try {
+                const bucket = getBucket(tableName);
+                const matched = filterRows(bucket, expr);
+                for (const row of matched) {
+                  const idx = bucket.indexOf(row);
+                  if (idx >= 0) bucket.splice(idx, 1);
+                }
+                return Promise.resolve(matched);
+              } catch (err) {
+                return Promise.reject(err);
+              }
+            },
+          };
+        },
+      };
+    },
+  };
+
+  return {
+    db: executor as unknown as QuetzalcoatlDb,
+    workspaceRows,
+    providerKeyRows,
+    customProviderRows,
+  };
+}
+
+describe('PostgresDataStore NVIDIA NIM BYOK persistence & 42P01 resilience', () => {
+  it('saves, masks, validates, and syncs ranked NVIDIA models against PostgresDataStore', async () => {
+    const fake = createFakeByokDb();
+    const workspaceId = randomUUID();
+    const ownerId = randomUUID();
+    fake.workspaceRows.push({
+      id: workspaceId,
+      name: 'Quetzalcóatl Core',
+      slug: 'quetzalcoatl-core',
+      allowedProviders: ['openai', 'nvidia', 'gemini'],
+      monthlyBudgetUsd: null,
+      createdAt: new Date('2026-12-27T00:00:00.000Z'),
+    });
+
+    const store = new PostgresDataStore('postgres://unused', { db: fake.db });
+    vi.spyOn(store, 'isSessionActive').mockResolvedValue(true);
+    vi.spyOn(store, 'getActiveMembership').mockResolvedValue({
+      workspaceId,
+      workspaceName: 'Quetzalcóatl Core',
+      workspaceSlug: 'quetzalcoatl-core',
+      role: 'owner',
+      status: 'active',
+    });
+
+    const nvidiaModelsPayload = {
+      data: [
+        { id: 'nvidia/nv-embedqa-e5-v5' },
+        { id: 'meta/llama-guard-3-8b' },
+        { id: 'meta/llama-3.1-8b-instruct' },
+        { id: 'meta/llama-3.3-70b-instruct' },
+        { id: 'deepseek-ai/deepseek-r1' },
+        { id: 'nvidia/llama-3.1-nemotron-ultra-253b-v1' },
+      ],
+    };
+
+    const aiFetch = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/models')) {
+        return new Response(JSON.stringify(nvidiaModelsPayload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: 'OK' } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    const config = loadConfig({ NODE_ENV: 'test', ALLOW_DEV_AUTH: 'true' });
+    const { app } = await buildApp({
+      config,
+      store,
+      aiFetch,
+      enablePgBoss: false,
+    });
+    const token = signAccessToken(
+      {
+        sub: ownerId,
+        sid: randomUUID(),
+        email: 'owner@nvidia.test',
+        provider: 'google',
+      },
+      config.jwtSecret,
+    );
+
+    const mockNvidiaKey = ['nvapi-', 'pgtest', '1234567890abcdef'].join('');
+
+    // Invalid short API key must return 400 with Spanish message, never 500
+    const badRes = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/keys`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        provider: 'nvidia',
+        scope: 'personal',
+        storageMode: 'server_vault',
+        label: 'NVIDIA Bad',
+        apiKey: 'abc',
+      },
+    });
+    expect(badRes.statusCode).toBe(400);
+    expect(badRes.json().error).toMatch(/8 caracteres/i);
+
+    // Valid NVIDIA key save
+    const saveRes = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/keys`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        provider: 'nvidia',
+        scope: 'personal',
+        storageMode: 'server_vault',
+        label: 'NVIDIA Principal',
+        apiKey: mockNvidiaKey,
+      },
+    });
+    expect(saveRes.statusCode).toBe(201);
+    const savedKey = saveRes.json().key;
+    expect(savedKey.provider).toBe('nvidia');
+    expect(savedKey.maskedPreview).toBe('nvapi-...cdef');
+    expect(saveRes.body).not.toContain(mockNvidiaKey);
+    expect(saveRes.body).not.toContain('envelope');
+    expect(fake.providerKeyRows).toHaveLength(1);
+
+    // Read masked keys back from PostgresDataStore
+    const listRes = await app.inject({
+      method: 'GET',
+      url: `/api/workspaces/${workspaceId}/keys`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().keys).toHaveLength(1);
+    expect(listRes.json().keys[0].maskedPreview).toBe('nvapi-...cdef');
+    expect(listRes.body).not.toContain(mockNvidiaKey);
+
+    // Validate persisted encrypted key (2-level check)
+    const testRes = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/ai/keys/test`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { provider: 'nvidia' },
+    });
+    expect(testRes.statusCode).toBe(200);
+    expect(testRes.json().validation.valid).toBe(true);
+    expect(testRes.json().validation.levels).toEqual({
+      authNetwork: 'ok',
+      inference: 'ok',
+    });
+    expect(fake.providerKeyRows[0]?.lastValidatedAt).toBeInstanceOf(Date);
+
+    // Sync NVIDIA models: ranked & filtered by default
+    const syncFiltered = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/ai/models/sync`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { provider: 'nvidia' },
+    });
+    expect(syncFiltered.statusCode).toBe(200);
+    const filteredJson = syncFiltered.json();
+    expect(filteredJson.totalCount).toBe(6);
+    expect(filteredJson.filteredOutCount).toBe(2);
+    expect(filteredJson.recommendedModelId).toBe(
+      'nvidia/llama-3.1-nemotron-ultra-253b-v1',
+    );
+    expect(filteredJson.models.map((m: { id: string }) => m.id)).toEqual([
+      'nvidia/llama-3.1-nemotron-ultra-253b-v1',
+      'deepseek-ai/deepseek-r1',
+      'meta/llama-3.3-70b-instruct',
+      'meta/llama-3.1-8b-instruct',
+    ]);
+
+    // Sync with includeAll returns filtered non-chat models as well
+    const syncAll = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/ai/models/sync`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { provider: 'nvidia', includeAll: true },
+    });
+    expect(syncAll.statusCode).toBe(200);
+    expect(syncAll.json().count).toBe(6);
+    expect(syncAll.json().filteredOutCount).toBe(0);
+
+    await app.close();
+  });
+
+  it('keeps GET /ai/models healthy when custom_providers table is missing (42P01) and returns 503 on custom create', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const fake = createFakeByokDb({
+        simulateMissingCustomProvidersTable: true,
+      });
+      const workspaceId = randomUUID();
+      const ownerId = randomUUID();
+      fake.workspaceRows.push({
+        id: workspaceId,
+        name: 'Quetzalcóatl Core',
+        slug: 'quetzalcoatl-core',
+        allowedProviders: ['openai', 'nvidia'],
+        monthlyBudgetUsd: null,
+        createdAt: new Date('2026-12-27T00:00:00.000Z'),
+      });
+
+      const store = new PostgresDataStore('postgres://unused', { db: fake.db });
+      vi.spyOn(store, 'isSessionActive').mockResolvedValue(true);
+      vi.spyOn(store, 'getActiveMembership').mockResolvedValue({
+        workspaceId,
+        workspaceName: 'Quetzalcóatl Core',
+        workspaceSlug: 'quetzalcoatl-core',
+        role: 'owner',
+        status: 'active',
+      });
+
+      const config = loadConfig({ NODE_ENV: 'test', ALLOW_DEV_AUTH: 'true' });
+      const { app } = await buildApp({ config, store, enablePgBoss: false });
+      const token = signAccessToken(
+        {
+          sub: ownerId,
+          sid: randomUUID(),
+          email: 'owner@mig.test',
+          provider: 'google',
+        },
+        config.jwtSecret,
+      );
+
+      // Built-in NVIDIA key save + GET /ai/models MUST succeed even without migration 0008
+      const mockKey = ['nvapi-', 'nomig', '9876543210fedcba'].join('');
+      const saveRes = await app.inject({
+        method: 'POST',
+        url: `/api/workspaces/${workspaceId}/keys`,
+        headers: { authorization: `Bearer ${token}` },
+        payload: {
+          provider: 'nvidia',
+          scope: 'personal',
+          storageMode: 'server_vault',
+          label: 'NVIDIA Sin Migracion 0008',
+          apiKey: mockKey,
+        },
+      });
+      expect(saveRes.statusCode).toBe(201);
+
+      const modelsRes = await app.inject({
+        method: 'GET',
+        url: `/api/workspaces/${workspaceId}/ai/models`,
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(modelsRes.statusCode).toBe(200);
+      const nvidiaEntry = modelsRes
+        .json()
+        .providers.find((p: { provider: string }) => p.provider === 'nvidia');
+      expect(nvidiaEntry?.activeSource).toBe('personal_vault');
+
+      // Creating a custom provider MUST return 503 MIGRATION_PENDING instead of opaque 500
+      const customRes = await app.inject({
+        method: 'POST',
+        url: `/api/workspaces/${workspaceId}/ai/custom-providers`,
+        headers: { authorization: `Bearer ${token}` },
+        payload: {
+          name: 'Together AI',
+          protocol: 'openai-compatible',
+          baseUrl: 'https://api.together.xyz/v1',
+          defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+          scope: 'personal',
+        },
+      });
+      expect(customRes.statusCode).toBe(503);
+      expect(customRes.json().code).toBe('MIGRATION_PENDING');
+      expect(customRes.json().error).toMatch(/0008_custom_providers/);
+
+      await app.close();
+    } finally {
+      warnSpy.mockRestore();
+      errSpy.mockRestore();
+    }
   });
 });

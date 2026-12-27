@@ -6,6 +6,7 @@ import {
   PROVIDER_TIMEOUTS_MS,
   ThinkTagStreamFilter,
 } from '../http-utils.js';
+import { rankAndFilterModels } from '../model-ranking.js';
 import {
   ProviderHttpError,
   type AIProviderAdapter,
@@ -219,24 +220,31 @@ export function createOllamaAdapter(
         if (options?.strict) {
           throw new ProviderHttpError(def.id, res.status, def.displayName);
         }
-        return def.defaultModels;
+        return rankAndFilterModels(def.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
       const json = (await res.json()) as {
         models?: Array<{ name?: string }>;
       };
       if (!Array.isArray(json.models) || json.models.length === 0) {
-        return def.defaultModels;
+        return rankAndFilterModels(def.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
-      return json.models
+      const mapped = json.models
         .filter((m): m is { name: string } => typeof m.name === 'string')
+        .slice(0, 500)
         .map((m) => ({
           id: m.name,
           label: m.name,
           provider: def.id,
           brand: 'Ollama',
-          modality: 'chat',
+          modality: 'chat' as const,
           supportsPromptCaching: false,
         }));
+      return rankAndFilterModels(mapped, { includeAll: options?.includeAll })
+        .models;
     },
 
     async *streamCompletion(

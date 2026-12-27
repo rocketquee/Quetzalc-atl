@@ -5,6 +5,7 @@ import {
   fetchWithTimeout,
   PROVIDER_TIMEOUTS_MS,
 } from '../http-utils.js';
+import { rankAndFilterModels } from '../model-ranking.js';
 import { estimateModelCost } from '../pricing.js';
 import { parseSseDataLines } from '../sse.js';
 import {
@@ -232,27 +233,34 @@ export function createAnthropicAdapter(
         if (options?.strict) {
           throw new ProviderHttpError(def.id, res.status, def.displayName);
         }
-        return def.defaultModels;
+        return rankAndFilterModels(def.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
       const json = (await res.json()) as {
         data?: Array<{ id?: string; display_name?: string }>;
       };
       if (!Array.isArray(json.data) || json.data.length === 0) {
-        return def.defaultModels;
+        return rankAndFilterModels(def.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
-      return json.data
+      const mapped = json.data
         .filter(
           (m): m is { id: string; display_name?: string } =>
             typeof m.id === 'string',
         )
+        .slice(0, 500)
         .map((m) => ({
           id: m.id,
           label: m.display_name ?? m.id,
           provider: def.id,
           brand: 'Anthropic',
-          modality: 'chat',
+          modality: 'chat' as const,
           supportsPromptCaching: true,
         }));
+      return rankAndFilterModels(mapped, { includeAll: options?.includeAll })
+        .models;
     },
 
     async *streamCompletion(
