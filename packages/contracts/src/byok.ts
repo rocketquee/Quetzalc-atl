@@ -151,6 +151,8 @@ export const KeyValidationResultSchema = z.object({
   statusLabel: z.string().optional(),
   errorCode: ProviderErrorCodeSchema.optional(),
   testedModelId: z.string().optional(),
+  recommendedModelId: z.string().optional(),
+  fallbackApplied: z.boolean().optional(),
   levels: KeyValidationLevelsSchema.optional(),
   source: EffectiveKeySourceSchema.optional(),
   latencyMs: z.number().int().nonnegative().optional(),

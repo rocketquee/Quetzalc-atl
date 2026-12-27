@@ -101,8 +101,11 @@ import {
 import {
   defaultProviderPrefs,
   loadProviderPrefs,
+  loadSyncedModelsCache,
   saveProviderPrefs,
+  saveSyncedModelsCache,
   type ProviderWorkspacePrefs,
+  type SyncedProviderCacheEntry,
 } from './lib/providers-catalog.ts';
 import { PHASE1_DIFF_PREVIEWS } from './lib/workspace-data.ts';
 import { AuditModule } from './modules/AuditModule.tsx';
@@ -244,16 +247,19 @@ export function App() {
   const [customProviders, setCustomProviders] = useState<CustomProviderRecord[]>(
     [],
   );
-  const [syncedModelsByProvider, setSyncedModelsByProvider] = useState<
-    Record<string, CatalogModel[]>
+  const [syncedModelsCache, setSyncedModelsCache] = useState<
+    Record<string, SyncedProviderCacheEntry>
   >({});
 
-  const handleSyncedProviderModels = useCallback(
-    (providerId: string, models: CatalogModel[]) => {
-      setSyncedModelsByProvider((prev) => ({ ...prev, [providerId]: models }));
-    },
-    [],
-  );
+  const syncedModelsByProvider = useMemo(() => {
+    const map: Record<string, CatalogModel[]> = {};
+    for (const [provId, entry] of Object.entries(syncedModelsCache)) {
+      if (Array.isArray(entry.models) && entry.models.length > 0) {
+        map[provId] = entry.models;
+      }
+    }
+    return map;
+  }, [syncedModelsCache]);
 
   const [context, setContext] = useState<ContextSnapshot | null>(null);
   const [keys, setKeys] = useState<MaskedProviderKey[]>([]);
@@ -371,7 +377,21 @@ export function App() {
   useEffect(() => {
     if (!workspaceId) return;
     setProviderPrefs(loadProviderPrefs(workspaceId));
+    setSyncedModelsCache(loadSyncedModelsCache(workspaceId));
   }, [workspaceId]);
+
+  const handleSyncedProviderCacheUpdate = useCallback(
+    (providerId: string, entry: SyncedProviderCacheEntry) => {
+      setSyncedModelsCache((prev) => {
+        const next = { ...prev, [providerId]: entry };
+        if (workspaceId) {
+          saveSyncedModelsCache(workspaceId, next);
+        }
+        return next;
+      });
+    },
+    [workspaceId],
+  );
 
   const handleToggleProvider = useCallback(
     (id: string) => {
@@ -1458,7 +1478,8 @@ export function App() {
                   onDeleteCustomProvider={handleDeleteCustomProvider}
                   onKeysChange={setKeys}
                   onModelsRefresh={loadWorkspaceData}
-                  onSyncedProviderModels={handleSyncedProviderModels}
+                  syncedModelsCache={syncedModelsCache}
+                  onSyncedProviderCacheUpdate={handleSyncedProviderCacheUpdate}
                 />
               )}
               {activeNav === 'settings' && (

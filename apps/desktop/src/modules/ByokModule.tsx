@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   KeyRound,
@@ -19,7 +19,6 @@ import type {
   AIProvider,
   ByokScope,
   ByokStorageMode,
-  CatalogModel,
   CustomProviderRecord,
   MaskedProviderKey,
   WorkspaceModelsResponse,
@@ -34,6 +33,7 @@ import {
   type ProviderCategory,
   type ProviderProbeResult,
   type ProviderWorkspacePrefs,
+  type SyncedProviderCacheEntry,
 } from '../lib/providers-catalog.ts';
 import { BrandIcon, resolveBrandId } from '../components/brand/BrandIcon.tsx';
 import { ProviderMark } from '../components/brand/BrandMarks.tsx';
@@ -55,7 +55,11 @@ interface Props {
   onDeleteCustomProvider: (providerId: string) => Promise<void>;
   onKeysChange: (keys: MaskedProviderKey[]) => void;
   onModelsRefresh: () => Promise<void>;
-  onSyncedProviderModels?: (providerId: string, models: CatalogModel[]) => void;
+  syncedModelsCache?: Record<string, SyncedProviderCacheEntry>;
+  onSyncedProviderCacheUpdate?: (
+    providerId: string,
+    entry: SyncedProviderCacheEntry,
+  ) => void;
 }
 
 const CATEGORY_TABS: Array<{
@@ -104,7 +108,8 @@ export function ByokModule({
   onDeleteCustomProvider,
   onKeysChange,
   onModelsRefresh,
-  onSyncedProviderModels,
+  syncedModelsCache = {},
+  onSyncedProviderCacheUpdate,
 }: Props) {
   const canManageWorkspace = role === 'owner' || role === 'admin';
 
@@ -114,7 +119,15 @@ export function ByokModule({
   const [search, setSearch] = useState('');
   const [testingId, setTestingId] = useState<string | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
-  const [syncedModels, setSyncedModels] = useState<Record<string, string[]>>({});
+  const [syncedModels, setSyncedModels] = useState<Record<string, string[]>>(() => {
+    const init: Record<string, string[]> = {};
+    for (const [provId, entry] of Object.entries(syncedModelsCache)) {
+      if (entry.models.length > 0) {
+        init[provId] = entry.models.map((m) => m.id);
+      }
+    }
+    return init;
+  });
   const [syncedMeta, setSyncedMeta] = useState<
     Record<
       string,
@@ -126,7 +139,33 @@ export function ByokModule({
         recommendedModelId?: string | null;
       }
     >
-  >({});
+  >(() => {
+    const init: Record<
+      string,
+      {
+        count: number;
+        totalCount: number;
+        filteredOutCount: number;
+        latencyMs: number;
+        recommendedModelId?: string | null;
+      }
+    > = {};
+    for (const [provId, entry] of Object.entries(syncedModelsCache)) {
+      init[provId] = {
+        count: entry.models.length,
+        totalCount: entry.totalCount,
+        filteredOutCount: entry.filteredOutCount,
+        latencyMs: entry.latencyMs,
+        recommendedModelId: entry.recommendedModelId,
+      };
+    }
+    return init;
+  });
+  const [refreshingAll, setRefreshingAll] = useState(false);
+  const [refreshAllSummary, setRefreshAllSummary] = useState<string | null>(null);
+  const [dedupingKeys, setDedupingKeys] = useState(false);
+  const [dedupeNotice, setDedupeNotice] = useState<string | null>(null);
+  const autoSyncedWorkspaceRef = useRef<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<Record<string, string>>({});
   const [syncError, setSyncError] = useState<Record<string, string>>({});
   const [showAllModels, setShowAllModels] = useState<Record<string, boolean>>({});
@@ -252,7 +291,7 @@ export function ByokModule({
             label: secretLabel.trim() || target.name,
             last4Hint: clean.slice(-4),
           });
-          onKeysChange([...keys, key]);
+          onKeysChange([...keys.filter((item) => item.id !== key.id), key]);
         } else {
           const { key } = await api.createKey(workspaceId, token, {
             provider: target.backendByokId,
@@ -261,7 +300,7 @@ export function ByokModule({
             label: secretLabel.trim() || target.name,
             apiKey: clean,
           });
-          onKeysChange([...keys, key]);
+          onKeysChange([...keys.filter((item) => item.id !== key.id), key]);
         }
         savedProviderForSync = target.backendByokId;
       } else {
@@ -308,6 +347,30 @@ export function ByokModule({
       setGlobalError(
         err instanceof Error ? err.message : 'No se pudo eliminar la llave.',
       );
+    }
+  }
+
+  async function handleDeduplicateKeys() {
+    setDedupingKeys(true);
+    setGlobalError(null);
+    setDedupeNotice(null);
+    try {
+      const res = await api.deduplicateKeys(workspaceId, token);
+      onKeysChange(res.keys);
+      setDedupeNotice(
+        res.removedCount > 0
+          ? `Se eliminaron ${res.removedCount} llave(s) duplicada(s).`
+          : 'La bóveda ya está limpia (sin llaves duplicadas).',
+      );
+      void onModelsRefresh().catch(() => {});
+    } catch (err) {
+      setGlobalError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudieron limpiar los duplicados.',
+      );
+    } finally {
+      setDedupingKeys(false);
     }
   }
 
@@ -402,6 +465,17 @@ export function ByokModule({
           },
           localSecret,
         );
+        if (
+          res.validation.valid &&
+          res.validation.testedModelId &&
+          res.validation.fallbackApplied
+        ) {
+          onUpdateDefaultModel(item.id, res.validation.testedModelId);
+          setSyncNotice((prev) => ({
+            ...prev,
+            [item.id]: `Modelo actualizado automáticamente a ${res.validation.testedModelId}`,
+          }));
+        }
         setProbeResults((prev) => ({
           ...prev,
           [item.id]: mapValidationToProbe(res.validation),
@@ -467,6 +541,14 @@ export function ByokModule({
         localSecret,
       );
       const ids = res.models.map((m) => m.id);
+      const cacheEntry: SyncedProviderCacheEntry = {
+        models: res.models,
+        totalCount: res.totalCount ?? res.count,
+        filteredOutCount: res.filteredOutCount ?? 0,
+        recommendedModelId: res.recommendedModelId ?? ids[0] ?? null,
+        latencyMs: res.latencyMs,
+        syncedAt: res.syncedAt,
+      };
       setSyncedModels((prev) => ({
         ...prev,
         [id]: ids,
@@ -475,13 +557,13 @@ export function ByokModule({
         ...prev,
         [id]: {
           count: res.count,
-          totalCount: res.totalCount ?? res.count,
-          filteredOutCount: res.filteredOutCount ?? 0,
+          totalCount: cacheEntry.totalCount,
+          filteredOutCount: cacheEntry.filteredOutCount,
           latencyMs: res.latencyMs,
-          recommendedModelId: res.recommendedModelId ?? ids[0] ?? null,
+          recommendedModelId: cacheEntry.recommendedModelId,
         },
       }));
-      onSyncedProviderModels?.(providerId, res.models);
+      onSyncedProviderCacheUpdate?.(providerId, cacheEntry);
       const hiddenNote =
         !includeAll && (res.filteredOutCount ?? 0) > 0
           ? ` · ${res.filteredOutCount} ocultos (no-chat)`
@@ -495,6 +577,7 @@ export function ByokModule({
         onUpdateDefaultModel(id, bestModel);
       }
       void onModelsRefresh().catch(() => {});
+      return res.count;
     } catch (err) {
       setSyncError((prev) => ({
         ...prev,
@@ -503,10 +586,118 @@ export function ByokModule({
             ? err.message
             : 'No se pudieron sincronizar los modelos.',
       }));
+      return 0;
     } finally {
       setSyncingId(null);
     }
   }
+
+  async function handleRefreshAll() {
+    if (refreshingAll) return;
+    setRefreshingAll(true);
+    setGlobalError(null);
+    setRefreshAllSummary(null);
+    try {
+      const configuredBuiltIn = EXTENDED_PROVIDERS_CATALOG.filter((item) => {
+        if (!item.backendByokId) return false;
+        const avail = modelCatalog?.providers.find(
+          (x) => x.provider === item.backendByokId,
+        );
+        return avail !== undefined && avail.activeSource !== 'none';
+      });
+      const configuredCustom = customProviders.filter(
+        (cfg) => Boolean(cfg.maskedPreview) || !cfg.requiresApiKey,
+      );
+
+      let syncedProvidersCount = 0;
+      let totalModelsLoaded = 0;
+
+      const syncTasks = [
+        ...configuredBuiltIn.map(async (item) => {
+          const count = await handleSyncModels(item.id, item.backendByokId!);
+          if (count > 0) {
+            syncedProvidersCount += 1;
+            totalModelsLoaded += count;
+          }
+        }),
+        ...configuredCustom.map(async (cfg) => {
+          const count = await handleSyncModels(cfg.providerId, cfg.providerId);
+          if (count > 0) {
+            syncedProvidersCount += 1;
+            totalModelsLoaded += count;
+          }
+        }),
+      ];
+
+      const infraTargets = EXTENDED_PROVIDERS_CATALOG.filter(
+        (item) =>
+          item.id === 'render' || item.id === 'aiven' || item.id === 'github',
+      );
+      const testTasks = [
+        ...configuredBuiltIn.map((item) => handleTestBuiltIn(item)),
+        ...configuredCustom.map((cfg) => handleTestCustom(cfg)),
+        ...infraTargets.map((item) => handleTestBuiltIn(item)),
+      ];
+
+      await Promise.allSettled([...syncTasks, ...testTasks]);
+      await onModelsRefresh().catch(() => {});
+
+      setRefreshAllSummary(
+        `Actualizados: ${syncedProvidersCount} proveedor(es) · ${totalModelsLoaded} modelos cargados · Infraestructura verificada`,
+      );
+    } finally {
+      setRefreshingAll(false);
+    }
+  }
+
+  // Hydrate persisted synced model lists when workspace changes
+  useEffect(() => {
+    const nextModels: Record<string, string[]> = {};
+    const nextMeta: typeof syncedMeta = {};
+    for (const [provId, entry] of Object.entries(syncedModelsCache)) {
+      if (entry.models.length > 0) {
+        nextModels[provId] = entry.models.map((m) => m.id);
+        nextMeta[provId] = {
+          count: entry.models.length,
+          totalCount: entry.totalCount,
+          filteredOutCount: entry.filteredOutCount,
+          latencyMs: entry.latencyMs,
+          recommendedModelId: entry.recommendedModelId,
+        };
+      }
+    }
+    if (Object.keys(nextModels).length > 0) {
+      setSyncedModels((prev) => ({ ...nextModels, ...prev }));
+      setSyncedMeta((prev) => ({ ...nextMeta, ...prev }));
+    }
+  }, [workspaceId, syncedModelsCache]);
+
+  // Background auto-sync once per workspace open for all configured providers
+  useEffect(() => {
+    if (!workspaceId || !modelCatalog) return;
+    if (autoSyncedWorkspaceRef.current === workspaceId) return;
+    const configuredBuiltIn = EXTENDED_PROVIDERS_CATALOG.filter((item) => {
+      if (!item.backendByokId) return false;
+      const avail = modelCatalog.providers.find(
+        (x) => x.provider === item.backendByokId,
+      );
+      return avail !== undefined && avail.activeSource !== 'none';
+    });
+    const configuredCustom = customProviders.filter(
+      (cfg) => Boolean(cfg.maskedPreview) || !cfg.requiresApiKey,
+    );
+    if (configuredBuiltIn.length === 0 && configuredCustom.length === 0) return;
+
+    autoSyncedWorkspaceRef.current = workspaceId;
+    void Promise.allSettled([
+      ...configuredBuiltIn.map((item) =>
+        handleSyncModels(item.id, item.backendByokId!),
+      ),
+      ...configuredCustom.map((cfg) =>
+        handleSyncModels(cfg.providerId, cfg.providerId),
+      ),
+    ]);
+  }, [workspaceId, modelCatalog, customProviders]);
 
   async function handleTestCustom(cfg: CustomProviderRecord) {
     setTestingId(cfg.providerId);
@@ -519,6 +710,17 @@ export function ByokModule({
         provider: cfg.providerId,
         modelId: selectedModel,
       });
+      if (
+        res.validation.valid &&
+        res.validation.testedModelId &&
+        res.validation.fallbackApplied
+      ) {
+        onUpdateDefaultModel(cfg.providerId, res.validation.testedModelId);
+        setSyncNotice((prev) => ({
+          ...prev,
+          [cfg.providerId]: `Modelo actualizado automáticamente a ${res.validation.testedModelId}`,
+        }));
+      }
       setProbeResults((prev) => ({
         ...prev,
         [cfg.providerId]: mapValidationToProbe(res.validation),
@@ -660,18 +862,46 @@ export function ByokModule({
               o se quedan en el OS Keychain.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setCustomError(null);
-              setShowCustomModal(true);
-            }}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F5C5C] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] transition-colors hover:bg-[#0B4747] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5C5C]"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Agregar proveedor personalizado
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={refreshingAll}
+              onClick={() => void handleRefreshAll()}
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white/90 px-4 text-[13px] font-medium text-[#0A1210] transition-colors hover:border-[#0F5C5C] hover:text-[#0B4747] disabled:opacity-60"
+            >
+              {refreshingAll ? (
+                <Loader2 className="h-4 w-4 animate-spin text-[#0F5C5C]" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="h-4 w-4 text-[#0F5C5C]" aria-hidden="true" />
+              )}
+              {refreshingAll ? 'Actualizando...' : 'Actualizar todo'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCustomError(null);
+                setShowCustomModal(true);
+              }}
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F5C5C] px-4 text-[13px] font-medium text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.55)] transition-colors hover:bg-[#0B4747] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5C5C]"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Agregar proveedor personalizado
+            </button>
+          </div>
         </div>
+
+        {refreshAllSummary && (
+          <div className="flex items-center justify-between rounded-xl border border-[#B8DADA] bg-[#EFF7F6] px-4 py-2.5 text-[12.5px] font-medium text-[#0B4747]">
+            <span>{refreshAllSummary}</span>
+            <button
+              type="button"
+              onClick={() => setRefreshAllSummary(null)}
+              className="rounded p-0.5 hover:bg-[#CCFBF1]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
 
         {/* Precedence strip */}
         <div className="qtz-glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-[12px] text-[#43565C]">
@@ -1273,14 +1503,43 @@ export function ByokModule({
 
         {/* Saved Server Vault & Keychain Table */}
         <section className="qtz-glass-card overflow-hidden rounded-2xl">
-          <div className="flex items-center justify-between border-b border-[#E5E7EB]/80 px-5 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB]/80 px-5 py-3.5">
             <h2 className="font-display text-[14px] font-semibold text-[#0A1210]">
               Llaves registradas en la bóveda ({keys.length})
             </h2>
-            <span className="text-[11px] text-[#647980]">
-              Los valores completos nunca se muestran ni se exportan
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[11px] text-[#647980]">
+                Los valores completos nunca se muestran ni se exportan
+              </span>
+              {keys.length > 1 && (
+                <button
+                  type="button"
+                  disabled={dedupingKeys}
+                  onClick={() => void handleDeduplicateKeys()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#0A1210] transition-colors hover:border-[#0F5C5C] hover:text-[#0B4747] disabled:opacity-50"
+                >
+                  {dedupingKeys ? (
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  Limpiar duplicados
+                </button>
+              )}
+            </div>
           </div>
+          {dedupeNotice && (
+            <div className="flex items-center justify-between border-b border-[#B8DADA] bg-[#EFF7F6] px-5 py-2 text-[12px] text-[#0B4747]">
+              <span>{dedupeNotice}</span>
+              <button
+                type="button"
+                onClick={() => setDedupeNotice(null)}
+                className="rounded p-0.5 hover:bg-[#CCFBF1]"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
+          )}
           {keys.length === 0 ? (
             <div className="px-5 py-6 text-center text-[12.5px] text-[#647980]">
               Aún no hay llaves en la bóveda del workspace. Pulsa «Configurar» en cualquier proveedor LLM.

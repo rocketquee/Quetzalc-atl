@@ -1,4 +1,4 @@
-import type { AIProvider } from '@quetzalcoatl/contracts';
+import type { AIProvider, CatalogModel } from '@quetzalcoatl/contracts';
 import type { BrandProviderId } from '../components/brand/BrandMarks.tsx';
 
 export type ProviderCategory = 'cloud_llm' | 'local_llm' | 'infra';
@@ -45,8 +45,18 @@ export interface ProviderProbeResult {
   checkedAt: string;
 }
 
+export interface SyncedProviderCacheEntry {
+  models: CatalogModel[];
+  totalCount: number;
+  filteredOutCount: number;
+  recommendedModelId: string | null;
+  latencyMs: number;
+  syncedAt: string;
+}
+
 const PROVIDERS_PREFS_SLOT = 'qtz_prov_v2';
 const CUSTOM_PROVIDERS_SLOT = 'qtz_custom_v2';
+const SYNCED_MODELS_CACHE_SLOT = 'qtz_synced_models_v1';
 
 export const EXTENDED_PROVIDERS_CATALOG: ExtendedProviderItem[] = [
   // LLMs Cloud (10)
@@ -75,9 +85,9 @@ export const EXTENDED_PROVIDERS_CATALOG: ExtendedProviderItem[] = [
     defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
     requiresSecret: true,
     models: [
-      'meta/llama-3.3-70b-instruct',
       'deepseek-ai/deepseek-r1',
       'nvidia/llama-3.3-nemotron-super-49b-v1',
+      'meta/llama-4-maverick-17b-128e-instruct',
     ],
     probePath: '/models',
     authStyle: 'bearer',
@@ -110,7 +120,7 @@ export const EXTENDED_PROVIDERS_CATALOG: ExtendedProviderItem[] = [
     description: 'Gemini 2.5 Pro/Flash, multimodal y contexto extenso.',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     requiresSecret: true,
-    models: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash'],
+    models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'],
     probePath: '/models',
     authStyle: 'custom',
     defaultPinned: true,
@@ -378,6 +388,38 @@ export function saveCustomProviders(
     window.localStorage.setItem(
       `${CUSTOM_PROVIDERS_SLOT}.${workspaceId}`,
       JSON.stringify(list),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadSyncedModelsCache(
+  workspaceId: string,
+): Record<string, SyncedProviderCacheEntry> {
+  try {
+    const raw = window.localStorage.getItem(
+      `${SYNCED_MODELS_CACHE_SLOT}.${workspaceId}`,
+    );
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    return parsed as Record<string, SyncedProviderCacheEntry>;
+  } catch {
+    return {};
+  }
+}
+
+export function saveSyncedModelsCache(
+  workspaceId: string,
+  cache: Record<string, SyncedProviderCacheEntry>,
+): void {
+  try {
+    window.localStorage.setItem(
+      `${SYNCED_MODELS_CACHE_SLOT}.${workspaceId}`,
+      JSON.stringify(cache),
     );
   } catch {
     // ignore storage quota errors

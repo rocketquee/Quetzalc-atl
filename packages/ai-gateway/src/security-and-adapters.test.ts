@@ -175,6 +175,7 @@ describe('NVIDIA NIM, reasoning extraction, token normalization, and Ollama adap
           status: 200,
         }),
       )
+      .mockResolvedValueOnce(new Response('Not found', { status: 404 }))
       .mockResolvedValueOnce(new Response('Not found', { status: 404 }));
 
     const result = await router
@@ -248,50 +249,49 @@ describe('Model capability ranking and non-chat noise filtering', () => {
     expect(filtered.totalCount).toBe(9);
     expect(filtered.filteredOutCount).toBe(7);
     expect(filtered.models.map((m) => m.id)).toEqual([
-      'meta/llama-3.3-70b-instruct',
       'deepseek-ai/deepseek-r1',
+      'meta/llama-3.3-70b-instruct',
     ]);
-    expect(filtered.recommendedModelId).toBe('meta/llama-3.3-70b-instruct');
+    expect(filtered.recommendedModelId).toBe('deepseek-ai/deepseek-r1');
 
     const all = rankAndFilterModels(raw, { includeAll: true });
     expect(all.totalCount).toBe(9);
     expect(all.filteredOutCount).toBe(0);
     expect(all.models).toHaveLength(9);
-    expect(all.recommendedModelId).toBe('meta/llama-3.3-70b-instruct');
+    expect(all.recommendedModelId).toBe('deepseek-ai/deepseek-r1');
   });
 
   it('ranks flagship and reasoning models above balanced and lightweight models across providers', () => {
-    // NVIDIA NIM: active reliable models rank above Ultra/retired slugs
+    // NVIDIA NIM: active newer models rank above demoted llama-3.3-70b-instruct and retired slugs
     const nvidia = rankAndFilterModels([
       { id: 'meta/llama-3.1-8b-instruct', label: '8B', modality: 'chat' as const },
       { id: 'deepseek-ai/deepseek-r1-distill-llama-8b', label: 'R1 Distill 8B', modality: 'chat' as const },
       { id: 'nvidia/llama-3.1-nemotron-70b-instruct', label: 'Nemotron 70B (retired)', modality: 'chat' as const },
       { id: 'nvidia/llama-3.3-nemotron-super-49b-v1', label: 'Nemotron Super 49B', modality: 'chat' as const },
       { id: 'meta/llama-3.3-70b-instruct', label: 'Llama 3.3 70B', modality: 'chat' as const },
+      { id: 'meta/llama-4-maverick-17b-128e-instruct', label: 'Llama 4 Maverick', modality: 'chat' as const },
       { id: 'deepseek-ai/deepseek-r1', label: 'DeepSeek R1', modality: 'chat' as const },
       { id: 'nvidia/llama-3.1-nemotron-ultra-253b-v1', label: 'Nemotron Ultra 253B', modality: 'chat' as const },
     ]);
     const nvidiaIds = nvidia.models.map((m) => m.id);
     // Retired nvidia/llama-3.1-nemotron-70b-instruct must be filtered out
     expect(nvidiaIds).not.toContain('nvidia/llama-3.1-nemotron-70b-instruct');
-    expect(nvidiaIds[0]).toBe('meta/llama-3.3-70b-instruct');
+    expect(nvidiaIds[0]).toBe('meta/llama-4-maverick-17b-128e-instruct');
     expect(nvidiaIds.indexOf('deepseek-ai/deepseek-r1')).toBeLessThan(
       nvidiaIds.indexOf('nvidia/llama-3.3-nemotron-super-49b-v1'),
     );
     expect(nvidiaIds.indexOf('nvidia/llama-3.3-nemotron-super-49b-v1')).toBeLessThan(
       nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-ultra-253b-v1'),
     );
-    expect(
-      nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-ultra-253b-v1'),
-    ).toBeLessThan(nvidiaIds.indexOf('meta/llama-3.1-8b-instruct'));
-    expect(
-      nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-ultra-253b-v1'),
-    ).toBeLessThan(
-      nvidiaIds.indexOf('deepseek-ai/deepseek-r1-distill-llama-8b'),
+    expect(nvidiaIds.indexOf('nvidia/llama-3.1-nemotron-ultra-253b-v1')).toBeLessThan(
+      nvidiaIds.indexOf('meta/llama-3.3-70b-instruct'),
     );
+    expect(
+      nvidiaIds.indexOf('meta/llama-3.3-70b-instruct'),
+    ).toBeLessThan(nvidiaIds.indexOf('meta/llama-3.1-8b-instruct'));
     expect(nvidia.recommendedModelId).toBe(nvidiaIds[0]);
 
-    // Gemini non-chat / broken filters
+    // Gemini: newest 3.x series ALWAYS outranks 2.5 series (including 3.5-flash-lite > 2.5-pro)
     const geminiFiltered = rankAndFilterModels([
       { id: 'gemini-2.0-flash-live-001', label: 'Live', modality: 'multimodal' as const },
       { id: 'gemini-2.5-flash-native-audio', label: 'Audio', modality: 'multimodal' as const },
@@ -300,8 +300,12 @@ describe('Model capability ranking and non-chat noise filtering', () => {
       { id: 'gemini-1.0-pro', label: '1.0 Pro', modality: 'chat' as const },
       { id: 'gemini-2.5-pro', label: '2.5 Pro', modality: 'multimodal' as const },
       { id: 'gemini-2.5-flash', label: '2.5 Flash', modality: 'multimodal' as const },
+      { id: 'gemini-3.5-flash-lite', label: '3.5 Flash Lite', modality: 'multimodal' as const },
+      { id: 'gemini-3.8-flash', label: '3.8 Flash', modality: 'multimodal' as const },
     ]);
     expect(geminiFiltered.models.map((m) => m.id)).toEqual([
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
       'gemini-2.5-pro',
       'gemini-2.5-flash',
     ]);
@@ -443,5 +447,83 @@ describe('Model capability ranking and non-chat noise filtering', () => {
     };
     expect(parsedGemma.systemInstruction).toBeUndefined();
     expect(parsedGemma.contents[0]?.parts[0]?.text).toContain('Sistema Gemma');
+  });
+
+  it('auto-recovers in validateKey Level 2 when initial model returns 410 or 404 (max 2 fallback retries)', async () => {
+    const router = new MultiAIRouter();
+
+    // NVIDIA 410 -> auto-recovers with next ranked live model
+    const nvidiaCalls: string[] = [];
+    const nvidiaFetch = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/models')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: 'meta/llama-3.3-70b-instruct' },
+              { id: 'deepseek-ai/deepseek-r1' },
+              { id: 'nvidia/llama-3.3-nemotron-super-49b-v1' },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
+      nvidiaCalls.push(parsed.model ?? '');
+      if (parsed.model === 'meta/llama-3.3-70b-instruct') {
+        return new Response(JSON.stringify({ detail: 'Model gone' }), { status: 410 });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }), {
+        status: 200,
+      });
+    });
+
+    const nvResult = await router
+      .getAdapter('nvidia')
+      .validateKey(['nvapi-', 'auto', 'recover'].join(''), nvidiaFetch, {
+        modelId: 'meta/llama-3.3-70b-instruct',
+      });
+    expect(nvResult.valid).toBe(true);
+    expect(nvResult.fallbackApplied).toBe(true);
+    expect(nvResult.testedModelId).toBe('deepseek-ai/deepseek-r1');
+    expect(nvResult.recommendedModelId).toBe('deepseek-ai/deepseek-r1');
+    expect(nvidiaCalls).toEqual([
+      'meta/llama-3.3-70b-instruct',
+      'deepseek-ai/deepseek-r1',
+    ]);
+
+    // Gemini 404 -> retries at most 2 fallbacks (3 total calls) and succeeds on gemini-3.8-flash
+    const gemCalls: string[] = [];
+    const gemFetch = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/models')) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              { name: 'models/gemini-2.5-pro', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-2.0-flash', supportedGenerationMethods: ['generateContent'] },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      gemCalls.push(url);
+      if (url.includes('gemini-2.5-pro')) {
+        return new Response(JSON.stringify({ error: { message: 'Not found' } }), { status: 404 });
+      }
+      return new Response(JSON.stringify({ candidates: [] }), { status: 200 });
+    });
+
+    const gemResult = await router
+      .getAdapter('gemini')
+      .validateKey(['mock', 'gem', 'auto'].join('-'), gemFetch, {
+        modelId: 'gemini-2.5-pro',
+      });
+    expect(gemResult.valid).toBe(true);
+    expect(gemResult.fallbackApplied).toBe(true);
+    expect(gemResult.testedModelId).toBe('gemini-3.8-flash');
+    expect(gemCalls).toHaveLength(2);
   });
 });

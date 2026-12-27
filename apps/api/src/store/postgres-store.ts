@@ -855,6 +855,41 @@ export class PostgresDataStore implements DataStore {
     };
   }
 
+  async updateProviderKey(
+    keyId: string,
+    patch: {
+      label?: string;
+      status?: 'active' | 'invalid';
+      monthlyBudgetUsd?: number | null;
+      maskedPreview?: string;
+      envelope?: EncryptedEnvelope | null;
+    },
+  ): Promise<StoredProviderKey | null> {
+    const setValues: Record<string, unknown> = {};
+    if (patch.label !== undefined) setValues.label = patch.label;
+    if (patch.status !== undefined) setValues.status = patch.status;
+    if (patch.monthlyBudgetUsd !== undefined) {
+      setValues.monthlyBudgetUsd =
+        patch.monthlyBudgetUsd !== null ? String(patch.monthlyBudgetUsd) : null;
+    }
+    if (patch.maskedPreview !== undefined) {
+      setValues.maskedPreview = patch.maskedPreview;
+    }
+    if (patch.envelope !== undefined) {
+      setValues.envelopeJson = patch.envelope;
+    }
+    if (Object.keys(setValues).length === 0) {
+      return this.getProviderKeyById(keyId);
+    }
+    const [r] = await this.db
+      .update(providerKeys)
+      .set(setValues)
+      .where(eq(providerKeys.id, keyId))
+      .returning();
+    if (!r) return null;
+    return this.getProviderKeyById(r.id);
+  }
+
   async updateProviderKeyValidation(
     keyId: string,
     status: 'active' | 'invalid',

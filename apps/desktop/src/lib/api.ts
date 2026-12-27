@@ -879,6 +879,14 @@ export const api = {
     );
   },
 
+  deduplicateKeys(workspaceId: string, token: string) {
+    return apiFetch<{ removedCount: number; keys: MaskedProviderKey[] }>(
+      `/api/workspaces/${workspaceId}/keys/deduplicate`,
+      { method: 'POST' },
+      token,
+    );
+  },
+
   listTasks(workspaceId: string, token: string) {
     return apiFetch<{ tasks: KanbanTask[] }>(
       `/api/workspaces/${workspaceId}/tasks`,
