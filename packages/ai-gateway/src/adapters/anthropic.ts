@@ -2,9 +2,12 @@ import type { KeyValidationResult } from '@quetzalcoatl/contracts';
 import {
   classifyNetworkError,
   classifyProviderHttpStatus,
+  extractSafeProviderErrorDetail,
   fetchWithTimeout,
+  normalizeTurnSequence,
   PROVIDER_TIMEOUTS_MS,
 } from '../http-utils.js';
+import { rankAndFilterModels } from '../model-ranking.js';
 import { estimateModelCost } from '../pricing.js';
 import { parseSseDataLines } from '../sse.js';
 import {
@@ -232,27 +235,34 @@ export function createAnthropicAdapter(
         if (options?.strict) {
           throw new ProviderHttpError(def.id, res.status, def.displayName);
         }
-        return def.defaultModels;
+        return rankAndFilterModels(def.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
       const json = (await res.json()) as {
         data?: Array<{ id?: string; display_name?: string }>;
       };
       if (!Array.isArray(json.data) || json.data.length === 0) {
-        return def.defaultModels;
+        return rankAndFilterModels(def.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
-      return json.data
+      const mapped = json.data
         .filter(
           (m): m is { id: string; display_name?: string } =>
             typeof m.id === 'string',
         )
+        .slice(0, 500)
         .map((m) => ({
           id: m.id,
           label: m.display_name ?? m.id,
           provider: def.id,
           brand: 'Anthropic',
-          modality: 'chat',
+          modality: 'chat' as const,
           supportsPromptCaching: true,
         }));
+      return rankAndFilterModels(mapped, { includeAll: options?.includeAll })
+        .models;
     },
 
     async *streamCompletion(
@@ -261,12 +271,14 @@ export function createAnthropicAdapter(
       fetchImpl: typeof fetch = fetch,
       signal?: AbortSignal,
     ): AsyncIterable<StreamChunk> {
-      const messages = request.messages
-        .filter((m) => m.role !== 'system')
-        .map((m) => ({ role: m.role, content: m.content }));
+      const cleanModelId = request.modelId.trim();
+      const messages = normalizeTurnSequence(request.messages).map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
 
       const body: Record<string, unknown> = {
-        model: request.modelId,
+        model: cleanModelId,
         max_tokens: request.maxTokens ?? 2048,
         stream: true,
         messages,
@@ -297,7 +309,13 @@ export function createAnthropicAdapter(
       );
 
       if (!res.ok || !res.body) {
-        throw new ProviderHttpError(def.id, res.status, def.displayName);
+        const upstreamDetail = !res.ok
+          ? await extractSafeProviderErrorDetail(res)
+          : undefined;
+        throw new ProviderHttpError(def.id, res.status, def.displayName, {
+          modelId: cleanModelId,
+          upstreamDetail,
+        });
       }
 
       for await (const data of parseSseDataLines(res.body)) {

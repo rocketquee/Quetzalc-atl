@@ -73,6 +73,7 @@ export interface ValidateKeyOptions {
 
 export interface ListModelsOptions {
   strict?: boolean;
+  includeAll?: boolean;
   signal?: AbortSignal;
 }
 
@@ -101,20 +102,45 @@ export function describeProviderHttpStatus(
   };
 }
 
+export interface ProviderHttpErrorOptions {
+  modelId?: string;
+  upstreamDetail?: string;
+}
+
 export class ProviderHttpError extends Error {
   readonly statusCode: number;
   readonly statusLabel: string;
   readonly errorCode: ProviderErrorCode;
   readonly provider: AIProvider;
+  readonly modelId?: string;
+  readonly upstreamDetail?: string;
 
-  constructor(provider: AIProvider, statusCode: number, displayName: string) {
+  constructor(
+    provider: AIProvider,
+    statusCode: number,
+    displayName: string,
+    options?: ProviderHttpErrorOptions,
+  ) {
     const info = classifyProviderHttpStatus(statusCode, displayName);
-    super(info.reason);
+    const modelId = options?.modelId?.trim() || undefined;
+    const upstreamDetail = options?.upstreamDetail?.trim() || undefined;
+    let message = info.reason;
+    if (modelId && (statusCode === 410 || statusCode === 404)) {
+      message =
+        statusCode === 410
+          ? `El modelo seleccionado (${modelId}) ya fue retirado por el proveedor. Selecciona otro modelo en el selector.`
+          : `Modelo no encontrado (${modelId}) en ${displayName}. Selecciona otro modelo en el selector o verifica la Base URL.`;
+    } else if (modelId) {
+      message = `${info.reason} (modelo: ${modelId})`;
+    }
+    super(message);
     this.name = 'ProviderHttpError';
     this.provider = provider;
     this.statusCode = statusCode;
     this.statusLabel = info.statusLabel;
     this.errorCode = info.code;
+    this.modelId = modelId;
+    this.upstreamDetail = upstreamDetail;
   }
 }
 

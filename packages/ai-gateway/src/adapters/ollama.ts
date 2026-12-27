@@ -2,10 +2,13 @@ import type { KeyValidationResult } from '@quetzalcoatl/contracts';
 import {
   classifyNetworkError,
   classifyProviderHttpStatus,
+  extractSafeProviderErrorDetail,
   fetchWithTimeout,
+  normalizeTurnSequence,
   PROVIDER_TIMEOUTS_MS,
   ThinkTagStreamFilter,
 } from '../http-utils.js';
+import { rankAndFilterModels } from '../model-ranking.js';
 import {
   ProviderHttpError,
   type AIProviderAdapter,
@@ -219,24 +222,31 @@ export function createOllamaAdapter(
         if (options?.strict) {
           throw new ProviderHttpError(def.id, res.status, def.displayName);
         }
-        return def.defaultModels;
+        return rankAndFilterModels(def.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
       const json = (await res.json()) as {
         models?: Array<{ name?: string }>;
       };
       if (!Array.isArray(json.models) || json.models.length === 0) {
-        return def.defaultModels;
+        return rankAndFilterModels(def.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
-      return json.models
+      const mapped = json.models
         .filter((m): m is { name: string } => typeof m.name === 'string')
+        .slice(0, 500)
         .map((m) => ({
           id: m.name,
           label: m.name,
           provider: def.id,
           brand: 'Ollama',
-          modality: 'chat',
+          modality: 'chat' as const,
           supportsPromptCaching: false,
         }));
+      return rankAndFilterModels(mapped, { includeAll: options?.includeAll })
+        .models;
     },
 
     async *streamCompletion(
@@ -245,9 +255,11 @@ export function createOllamaAdapter(
       fetchImpl: typeof fetch = fetch,
       signal?: AbortSignal,
     ): AsyncIterable<StreamChunk> {
+      const cleanModelId = request.modelId.trim();
+      const normalizedTurns = normalizeTurnSequence(request.messages);
       const messages = request.systemPrompt
-        ? [{ role: 'system', content: request.systemPrompt }, ...request.messages]
-        : request.messages;
+        ? [{ role: 'system', content: request.systemPrompt }, ...normalizedTurns]
+        : normalizedTurns;
 
       const options: Record<string, unknown> = {};
       if (request.temperature !== undefined) {
@@ -263,7 +275,7 @@ export function createOllamaAdapter(
           method: 'POST',
           headers: buildHeaders(apiKey),
           body: JSON.stringify({
-            model: request.modelId,
+            model: cleanModelId,
             messages,
             stream: true,
             options,
@@ -275,7 +287,13 @@ export function createOllamaAdapter(
       );
 
       if (!res.ok || !res.body) {
-        throw new ProviderHttpError(def.id, res.status, def.displayName);
+        const upstreamDetail = !res.ok
+          ? await extractSafeProviderErrorDetail(res)
+          : undefined;
+        throw new ProviderHttpError(def.id, res.status, def.displayName, {
+          modelId: cleanModelId,
+          upstreamDetail,
+        });
       }
 
       const reader = res.body.getReader();

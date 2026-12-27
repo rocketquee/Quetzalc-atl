@@ -111,19 +111,34 @@ export function setApiBaseUrl(url: string): void {
 
 export class ApiHttpError extends Error {
   readonly status: number;
+  readonly statusCode: number;
   readonly code?: string;
+  readonly errorCode?: string;
   readonly provider?: string;
+  readonly modelId?: string;
+  readonly detail?: string;
 
   constructor(
     message: string,
     status: number,
-    meta?: { code?: string; provider?: string },
+    meta?: {
+      code?: string;
+      errorCode?: string;
+      statusCode?: number;
+      provider?: string;
+      modelId?: string;
+      detail?: string;
+    },
   ) {
     super(message);
     this.name = 'ApiHttpError';
     this.status = status;
+    this.statusCode = meta?.statusCode ?? status;
     this.code = meta?.code;
+    this.errorCode = meta?.errorCode;
     this.provider = meta?.provider;
+    this.modelId = meta?.modelId;
+    this.detail = meta?.detail;
   }
 }
 
@@ -394,20 +409,51 @@ async function apiFetch<T>(
     if (!res.ok) {
       let message = `Error HTTP ${res.status}`;
       let code: string | undefined;
+      let errorCode: string | undefined;
+      let statusCode: number | undefined;
       let provider: string | undefined;
+      let modelId: string | undefined;
+      let detail: string | undefined;
       try {
         const err = (await res.json()) as {
           error?: string;
           code?: string;
+          errorCode?: string;
+          statusCode?: number;
           provider?: string;
+          modelId?: string;
+          detail?: string;
+          details?: { fieldErrors?: Record<string, string[] | undefined> };
         };
         if (err.error) message = err.error;
+        if (
+          err.details?.fieldErrors &&
+          /^payload inválido/i.test(message)
+        ) {
+          const firstFieldEntry = Object.entries(err.details.fieldErrors).find(
+            ([, msgs]) => Array.isArray(msgs) && msgs.length > 0,
+          );
+          if (firstFieldEntry?.[1]?.[0]) {
+            message = `${firstFieldEntry[0]}: ${firstFieldEntry[1][0]}`;
+          }
+        }
         code = err.code;
+        errorCode = err.errorCode;
+        statusCode = err.statusCode;
         provider = err.provider;
+        modelId = err.modelId;
+        detail = err.detail;
       } catch {
         // ignore json error
       }
-      throw new ApiHttpError(message, res.status, { code, provider });
+      throw new ApiHttpError(message, res.status, {
+        code,
+        errorCode,
+        statusCode,
+        provider,
+        modelId,
+        detail,
+      });
     }
     return (await res.json()) as T;
   }
@@ -1008,11 +1054,18 @@ export const api = {
       targetAi: PromptTargetAi;
       attachments: PromptAttachment[];
       useAiEnhancement?: boolean;
+      provider?: AIProvider;
+      modelId?: string;
     },
+    localProviderKey?: string | null,
   ) {
+    const headers: Record<string, string> = {};
+    if (localProviderKey) {
+      headers['x-local-provider-key'] = localProviderKey;
+    }
     return apiFetch<{ prompt: PromptHistoryEntry }>(
       `/api/workspaces/${workspaceId}/prompts/generate`,
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', body: JSON.stringify(payload), headers },
       token,
     );
   },
@@ -1261,6 +1314,7 @@ export const api = {
       baseUrl?: string;
       protocol?: AIProtocol;
       extraHeaders?: Record<string, string>;
+      includeAll?: boolean;
     },
     localProviderKey?: string | null,
   ) {

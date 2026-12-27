@@ -2,11 +2,14 @@ import type { KeyValidationResult } from '@quetzalcoatl/contracts';
 import {
   classifyNetworkError,
   classifyProviderHttpStatus,
+  extractSafeProviderErrorDetail,
   fetchWithTimeout,
+  normalizeTurnSequence,
   PROVIDER_TIMEOUTS_MS,
   ThinkTagStreamFilter,
   usesMaxCompletionTokens,
 } from '../http-utils.js';
+import { rankAndFilterModels } from '../model-ranking.js';
 import { estimateModelCost } from '../pricing.js';
 import { parseSseDataLines } from '../sse.js';
 import {
@@ -205,6 +208,7 @@ export function createOpenAICompatibleAdapter(
             inferRes.status,
             cfg.displayName,
           );
+          const upstreamDetail = await extractSafeProviderErrorDetail(inferRes);
           return {
             valid: false,
             provider: cfg.id,
@@ -212,7 +216,10 @@ export function createOpenAICompatibleAdapter(
             statusCode: info.statusCode,
             statusLabel: info.statusLabel,
             errorCode: info.code,
-            reason: `${info.reason} (modelo: ${testModelId})`,
+            reason:
+              inferRes.status === 410
+                ? `El modelo seleccionado (${testModelId}) ya fue retirado por el proveedor. Selecciona otro modelo en el selector.`
+                : `${info.reason} (modelo: ${testModelId})${upstreamDetail ? ` — ${upstreamDetail}` : ''}`,
             latencyMs,
             availableModelsCount,
             testedModelId: testModelId,
@@ -273,13 +280,17 @@ export function createOpenAICompatibleAdapter(
         if (options?.strict) {
           throw new ProviderHttpError(cfg.id, res.status, cfg.displayName);
         }
-        return cfg.defaultModels;
+        return rankAndFilterModels(cfg.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
       const json = (await res.json()) as {
         data?: Array<{ id?: string; name?: string }>;
       };
       if (!Array.isArray(json.data) || json.data.length === 0) {
-        return cfg.defaultModels;
+        return rankAndFilterModels(cfg.defaultModels, {
+          includeAll: options?.includeAll,
+        }).models;
       }
       const seen = new Set<string>();
       const out: ModelDescriptor[] = [];
@@ -296,9 +307,11 @@ export function createOpenAICompatibleAdapter(
           modality: 'chat',
           supportsPromptCaching: cfg.id === 'openai',
         });
-        if (out.length >= 120) break;
+        if (out.length >= 500) break;
       }
-      return out.length > 0 ? out : cfg.defaultModels;
+      const baseList = out.length > 0 ? out : cfg.defaultModels;
+      return rankAndFilterModels(baseList, { includeAll: options?.includeAll })
+        .models;
     },
 
     async *streamCompletion(
@@ -307,23 +320,25 @@ export function createOpenAICompatibleAdapter(
       fetchImpl: typeof fetch = fetch,
       signal?: AbortSignal,
     ): AsyncIterable<StreamChunk> {
+      const cleanModelId = request.modelId.trim();
+      const normalizedTurns = normalizeTurnSequence(request.messages);
       const msgs = request.systemPrompt
-        ? [{ role: 'system', content: request.systemPrompt }, ...request.messages]
-        : request.messages;
+        ? [{ role: 'system', content: request.systemPrompt }, ...normalizedTurns]
+        : normalizedTurns;
 
       const payload: Record<string, unknown> = {
-        model: request.modelId,
+        model: cleanModelId,
         messages: msgs,
         stream: true,
       };
       if (
         request.temperature !== undefined &&
-        !usesMaxCompletionTokens(request.modelId)
+        !usesMaxCompletionTokens(cleanModelId)
       ) {
         payload.temperature = request.temperature;
       }
       if (request.maxTokens !== undefined) {
-        if (usesMaxCompletionTokens(request.modelId)) {
+        if (usesMaxCompletionTokens(cleanModelId)) {
           payload.max_completion_tokens = request.maxTokens;
         } else {
           payload.max_tokens = request.maxTokens;
@@ -343,7 +358,13 @@ export function createOpenAICompatibleAdapter(
       );
 
       if (!res.ok || !res.body) {
-        throw new ProviderHttpError(cfg.id, res.status, cfg.displayName);
+        const upstreamDetail = !res.ok
+          ? await extractSafeProviderErrorDetail(res)
+          : undefined;
+        throw new ProviderHttpError(cfg.id, res.status, cfg.displayName, {
+          modelId: cleanModelId,
+          upstreamDetail,
+        });
       }
 
       const thinkFilter = new ThinkTagStreamFilter();

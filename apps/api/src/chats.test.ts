@@ -258,4 +258,158 @@ describe('Master & Personal persistent chats API', () => {
     });
     expect((afterResetRes.json() as ListChatMessagesResponse).messages).toHaveLength(0);
   });
+
+  it('returns clear HTTP 410 for retired NVIDIA model and succeeds in Master/Individual chats with Gemini + fallback when context fails', async () => {
+    const store = new InMemoryDataStore();
+    const config = loadConfig({ NODE_ENV: 'test', ALLOW_DEV_AUTH: 'true' });
+
+    const seenUrls: string[] = [];
+    const seenBodies: string[] = [];
+    const mockFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      seenUrls.push(url);
+      seenBodies.push(String(init?.body ?? ''));
+      if (url.includes('integrate.api.nvidia.com')) {
+        const body = String(init?.body ?? '');
+        if (body.includes('retired-model-slug')) {
+          return new Response(
+            JSON.stringify({ detail: 'Model has reached end of life' }),
+            { status: 410, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return buildSseResponse('Respuesta NVIDIA activa.', 20, 10);
+      }
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              'data: {"candidates":[{"content":{"parts":[{"text":"Respuesta Gemini OK"}]}}]}\n\n',
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    });
+
+    const { app, cipher } = await buildApp({
+      config,
+      store,
+      aiFetch: mockFetch as unknown as typeof fetch,
+      enablePgBoss: false,
+    });
+
+    const owner = await loginAs(app, 'audit@chats.dev', 'Equipo Audit', 'owner');
+    const wsId = owner.memberships[0]?.workspaceId ?? '';
+
+    await store.createProviderKey({
+      workspaceId: wsId,
+      ownerUserId: owner.user.id,
+      provider: 'nvidia',
+      scope: 'personal',
+      storageMode: 'server_vault',
+      label: 'NVIDIA Test',
+      maskedPreview: 'nvapi-...0000',
+      envelope: await cipher.encryptSecret(['nvapi-', 'audit', '00001111'].join('')),
+    });
+    await store.createProviderKey({
+      workspaceId: wsId,
+      ownerUserId: owner.user.id,
+      provider: 'gemini',
+      scope: 'personal',
+      storageMode: 'server_vault',
+      label: 'Gemini Test',
+      maskedPreview: 'AIza...0000',
+      envelope: await cipher.encryptSecret(['AIza', 'AuditTest', '00001111'].join('')),
+    });
+
+    const chatsRes = await app.inject({
+      method: 'GET',
+      url: `/api/chats?workspaceId=${wsId}`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+    });
+    const masterId = (chatsRes.json() as ListChatsResponse).master.id;
+
+    // 1. NVIDIA 410 -> clear Spanish error with provider, modelId, errorCode GONE_410
+    const goneRes = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${masterId}/messages`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+      payload: {
+        content: 'Prueba modelo retirado',
+        provider: 'nvidia',
+        model: 'retired-model-slug',
+      },
+    });
+    expect(goneRes.statusCode).toBe(410);
+    const goneJson = goneRes.json();
+    expect(goneJson.errorCode).toBe('GONE_410');
+    expect(goneJson.provider).toBe('nvidia');
+    expect(goneJson.modelId).toBe('retired-model-slug');
+    expect(goneJson.error).toMatch(/retirado/i);
+
+    // 2. Chat Maestro with Gemini when getActiveContext throws MUST still succeed + normalize consecutive user turns
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctxSpy = vi
+      .spyOn(store, 'getActiveContext')
+      .mockRejectedValueOnce(new Error('DB context timeout'));
+    try {
+      const geminiMasterRes = await app.inject({
+        method: 'POST',
+        url: `/api/chats/${masterId}/messages`,
+        headers: { authorization: `Bearer ${owner.accessToken}` },
+        payload: {
+          content: 'Segundo mensaje consecutivo en maestro',
+          provider: 'gemini',
+          model: 'models/gemini-2.5-flash',
+        },
+      });
+      expect(geminiMasterRes.statusCode).toBe(201);
+      expect(geminiMasterRes.json().assistantMessage.content).toBe(
+        'Respuesta Gemini OK',
+      );
+      const lastUrl = seenUrls[seenUrls.length - 1] ?? '';
+      expect(lastUrl).toContain('/models/gemini-2.5-flash:streamGenerateContent?alt=sse');
+      expect(lastUrl).not.toContain('models/models/');
+      // Previous failed NVIDIA user turn + current user turn merged into 1 user content block
+      const lastBody = JSON.parse(seenBodies[seenBodies.length - 1] ?? '{}') as {
+        contents: Array<{ role: string }>;
+      };
+      expect(lastBody.contents).toHaveLength(1);
+    } finally {
+      ctxSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+
+    // 3. Individual chat with active NVIDIA model succeeds
+    const personalCreate = await app.inject({
+      method: 'POST',
+      url: '/api/chats',
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+      payload: {
+        workspaceId: wsId,
+        scope: 'personal',
+        provider: 'nvidia',
+        model: 'meta/llama-3.3-70b-instruct',
+      },
+    });
+    const personalId = personalCreate.json().thread.id;
+    const nvidiaOkRes = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${personalId}/messages`,
+      headers: { authorization: `Bearer ${owner.accessToken}` },
+      payload: {
+        content: 'Hola NVIDIA',
+        provider: 'nvidia',
+        model: 'meta/llama-3.3-70b-instruct',
+      },
+    });
+    expect(nvidiaOkRes.statusCode).toBe(201);
+    expect(nvidiaOkRes.json().assistantMessage.content).toBe(
+      'Respuesta NVIDIA activa.',
+    );
+  });
 });

@@ -452,20 +452,41 @@ export async function registerIntegrationRoutes(
     );
     if (!record || record.status !== 'connected' || !record.encryptedAccessToken) {
       return reply.code(404).send({
-        error: `La extensión ${provider} no está conectada para tu cuenta.`,
+        error: `La extensión ${provider} no está conectada para tu cuenta. Conéctala en Extensiones.`,
+        code: 'INTEGRATION_NOT_CONNECTED',
+        provider,
       });
     }
 
-    let accessToken = await cipher.decryptSecret(record.encryptedAccessToken);
+    let accessToken: string;
+    try {
+      accessToken = await cipher.decryptSecret(record.encryptedAccessToken);
+    } catch {
+      return reply.code(401).send({
+        error: `La credencial de ${provider} ya no es válida o expiró. Reconéctala en Extensiones.`,
+        code: 'INTEGRATION_EXPIRED',
+        provider,
+      });
+    }
     let refreshedToken = false;
 
     if (provider === 'google_workspace' && record.tokenExpiresAt) {
       const expiresMs = Date.parse(record.tokenExpiresAt);
       const isExpiring = Number.isFinite(expiresMs) && expiresMs - Date.now() < 60_000;
-      if (isExpiring && record.encryptedRefreshToken) {
+      if (isExpiring) {
+        if (!record.encryptedRefreshToken) {
+          return reply.code(401).send({
+            error:
+              'El token de Google Workspace expiró. Reconéctalo en Extensiones para seguir usando /gmail, /drive o /calendar.',
+            code: 'INTEGRATION_EXPIRED',
+            provider,
+          });
+        }
         if (!config.googleClientId || !config.googleClientSecret) {
           return reply.code(501).send({
             error: 'No hay credenciales OAuth para refrescar el token de Google.',
+            code: 'INTEGRATION_MISCONFIGURED',
+            provider,
           });
         }
         try {
@@ -496,10 +517,17 @@ export async function registerIntegrationRoutes(
           });
         } catch (err) {
           if (err instanceof IntegrationActionError) {
-            return reply.code(err.statusCode).send({ error: err.message });
+            return reply.code(err.statusCode).send({
+              error: err.message,
+              code: err.statusCode === 401 ? 'INTEGRATION_EXPIRED' : 'INTEGRATION_ERROR',
+              provider,
+            });
           }
           return reply.code(401).send({
-            error: 'El token de Google expiró y no pudo renovarse.',
+            error:
+              'El token de Google expiró y no pudo renovarse. Reconecta la extensión en Extensiones.',
+            code: 'INTEGRATION_EXPIRED',
+            provider,
           });
         }
       }
@@ -523,13 +551,19 @@ export async function registerIntegrationRoutes(
       return reply.send(payload);
     } catch (err) {
       if (err instanceof IntegrationActionError) {
-        return reply.code(err.statusCode).send({ error: err.message });
+        return reply.code(err.statusCode).send({
+          error: err.message,
+          code: err.statusCode === 401 ? 'INTEGRATION_EXPIRED' : 'INTEGRATION_ERROR',
+          provider,
+        });
       }
       return reply.code(502).send({
         error:
           err instanceof Error
             ? err.message
             : 'No se pudo ejecutar la acción de la extensión.',
+        code: 'INTEGRATION_ERROR',
+        provider,
       });
     }
   });

@@ -26,6 +26,7 @@ import {
   AI_PROVIDERS,
   type AIProvider,
   type AuthSessionResponse,
+  type CatalogModel,
   type ChangeSetRecord,
   type ContextSnapshot,
   type CustomProviderRecord,
@@ -50,6 +51,15 @@ import {
   CommandPalette,
   type PaletteItem,
 } from './components/workspace/CommandPalette.tsx';
+import { UpdateModal } from './components/workspace/UpdateModal.tsx';
+import {
+  APP_FALLBACK_VERSION,
+  checkForAppUpdate,
+  downloadAndInstallUpdate,
+  getCurrentAppVersion,
+  type AvailableAppUpdate,
+  type UpdateDownloadProgress,
+} from './lib/updater.ts';
 import { ExecutionDrawer } from './components/workspace/ExecutionDrawer.tsx';
 import {
   RightDock,
@@ -234,6 +244,16 @@ export function App() {
   const [customProviders, setCustomProviders] = useState<CustomProviderRecord[]>(
     [],
   );
+  const [syncedModelsByProvider, setSyncedModelsByProvider] = useState<
+    Record<string, CatalogModel[]>
+  >({});
+
+  const handleSyncedProviderModels = useCallback(
+    (providerId: string, models: CatalogModel[]) => {
+      setSyncedModelsByProvider((prev) => ({ ...prev, [providerId]: models }));
+    },
+    [],
+  );
 
   const [context, setContext] = useState<ContextSnapshot | null>(null);
   const [keys, setKeys] = useState<MaskedProviderKey[]>([]);
@@ -261,6 +281,69 @@ export function App() {
   const [draftImagePrompt, setDraftImagePrompt] = useState<string | null>(null);
   const [showContextModal, setShowContextModal] = useState(false);
   const [uiDensity, setUiDensity] = useState<UiDensity>(() => loadUiDensity());
+
+  // In-app updater state
+  const [appVersion, setAppVersion] = useState(APP_FALLBACK_VERSION);
+  const [availableUpdate, setAvailableUpdate] =
+    useState<AvailableAppUpdate | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [lastUpdateCheckedAt, setLastUpdateCheckedAt] = useState<string | null>(
+    null,
+  );
+  const [updateStatusNote, setUpdateStatusNote] = useState<string | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<
+    string | null
+  >(null);
+  const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress>({
+    stage: 'idle',
+    downloadedBytes: 0,
+    totalBytes: null,
+    percent: 0,
+  });
+
+  const handleCheckForUpdates = useCallback(
+    async (options?: { manual?: boolean }) => {
+      setCheckingUpdate(true);
+      try {
+        const result = await checkForAppUpdate();
+        setAppVersion(result.currentVersion);
+        setLastUpdateCheckedAt(result.checkedAt);
+        setUpdateStatusNote(result.note ?? null);
+        if (result.available && result.update) {
+          setAvailableUpdate(result.update);
+          if (
+            options?.manual ||
+            dismissedUpdateVersion !== result.update.version
+          ) {
+            setUpdateModalOpen(true);
+          }
+        } else {
+          setAvailableUpdate(null);
+        }
+      } finally {
+        setCheckingUpdate(false);
+      }
+    },
+    [dismissedUpdateVersion],
+  );
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (!availableUpdate) return;
+    try {
+      await downloadAndInstallUpdate(availableUpdate, setUpdateProgress);
+    } catch {
+      // Progress state already holds the error message
+    }
+  }, [availableUpdate]);
+
+  useEffect(() => {
+    void getCurrentAppVersion().then(setAppVersion);
+    const timer = window.setTimeout(() => {
+      void handleCheckForUpdates({ manual: false });
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const handleUiDensityChange = useCallback((next: UiDensity) => {
     setUiDensity(next);
@@ -994,6 +1077,24 @@ export function App() {
           </button>
 
           <div className="flex items-center gap-2">
+            {availableUpdate && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUpdateProgress({
+                    stage: 'idle',
+                    downloadedBytes: 0,
+                    totalBytes: null,
+                    percent: 0,
+                  });
+                  setUpdateModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#0F5C5C]/40 bg-[#EFF7F6] px-2.5 py-1 text-[11px] font-semibold text-[#0B4747] transition-colors hover:bg-[#0F5C5C] hover:text-white"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[#0F5C5C]" aria-hidden="true" />
+                Actualización disponible · v{availableUpdate.version}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void refreshHealth()}
@@ -1260,6 +1361,7 @@ export function App() {
                   decisions={decisions}
                   history={promptHistory}
                   modelCatalog={modelCatalog}
+                  externalSyncedModels={syncedModelsByProvider}
                   onHistoryChange={setPromptHistory}
                   onSendToChat={(promptText) => {
                     setDraftPrompt(promptText);
@@ -1290,6 +1392,7 @@ export function App() {
                   providers={providers}
                   modelCatalog={modelCatalog}
                   customProviders={customProviders}
+                  externalSyncedModels={syncedModelsByProvider}
                   integrations={integrations}
                   onNavigateToByok={() => setActiveNav('byok')}
                   onNavigateToExtensions={() => setActiveNav('extensions')}
@@ -1355,6 +1458,7 @@ export function App() {
                   onDeleteCustomProvider={handleDeleteCustomProvider}
                   onKeysChange={setKeys}
                   onModelsRefresh={loadWorkspaceData}
+                  onSyncedProviderModels={handleSyncedProviderModels}
                 />
               )}
               {activeNav === 'settings' && (
@@ -1370,6 +1474,13 @@ export function App() {
                   uiDensity={uiDensity}
                   onUiDensityChange={handleUiDensityChange}
                   onRefresh={loadWorkspaceData}
+                  appVersion={appVersion}
+                  availableUpdate={availableUpdate}
+                  checkingUpdate={checkingUpdate}
+                  lastUpdateCheckedAt={lastUpdateCheckedAt}
+                  updateStatusNote={updateStatusNote}
+                  onCheckUpdates={() => void handleCheckForUpdates({ manual: true })}
+                  onOpenUpdateModal={() => setUpdateModalOpen(true)}
                 />
               )}
             </main>
@@ -1432,6 +1543,19 @@ export function App() {
         quickActions={quickPaletteActions}
         skills={skills}
         onSelectSkill={() => setActiveNav('skills')}
+      />
+
+      <UpdateModal
+        open={updateModalOpen}
+        update={availableUpdate}
+        progress={updateProgress}
+        onLater={() => {
+          setUpdateModalOpen(false);
+          if (availableUpdate) {
+            setDismissedUpdateVersion(availableUpdate.version);
+          }
+        }}
+        onInstall={() => void handleInstallUpdate()}
       />
 
       {showContextModal && (

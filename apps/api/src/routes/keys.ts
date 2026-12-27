@@ -63,9 +63,25 @@ export async function registerKeyRoutes(
 
     const parsed = CreateProviderKeyRequestSchema.safeParse(request.body);
     if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      let friendlyError = 'Payload inválido.';
+      if (firstIssue) {
+        const field = firstIssue.path[0];
+        if (field === 'apiKey' && firstIssue.code === 'too_small') {
+          friendlyError = 'La API key debe tener al menos 8 caracteres.';
+        } else if (field === 'apiKey' && firstIssue.code === 'too_big') {
+          friendlyError = 'La API key excede el máximo de 512 caracteres.';
+        } else if (field === 'provider') {
+          friendlyError = 'Proveedor de IA no reconocido.';
+        } else if (field === 'label') {
+          friendlyError = 'La etiqueta es obligatoria (1 a 80 caracteres).';
+        } else if (firstIssue.message) {
+          friendlyError = firstIssue.message;
+        }
+      }
       return reply
         .code(400)
-        .send({ error: 'Payload inválido', details: parsed.error.flatten() });
+        .send({ error: friendlyError, details: parsed.error.flatten() });
     }
 
     if (

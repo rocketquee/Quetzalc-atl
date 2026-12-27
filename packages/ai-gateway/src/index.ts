@@ -1,5 +1,6 @@
 export * from './types.js';
 export * from './pricing.js';
+export * from './model-ranking.js';
 export * from './url-security.js';
 export * from './http-utils.js';
 export * from './registry.js';

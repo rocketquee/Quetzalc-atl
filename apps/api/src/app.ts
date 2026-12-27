@@ -38,8 +38,22 @@ import { registerResearchRoutes } from './routes/research.js';
 import { registerSecurityRoutes } from './routes/security.js';
 import { registerWebhookRoutes } from './routes/webhooks.js';
 import { InMemoryDataStore } from './store/memory-store.js';
-import { PostgresDataStore } from './store/postgres-store.js';
+import {
+  getPgErrorCode,
+  PostgresDataStore,
+  StorePendingMigrationError,
+} from './store/postgres-store.js';
 import type { DataStore } from './store/types.js';
+
+function sanitizeErrorForLog(message: string): string {
+  return message
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+    .replace(
+      /\b(?:nvapi-|sk-or-v1-|sk-ant-|sk-|AIza|gsk_|xai-|pplx-|ghp_|github_pat_)[A-Za-z0-9_-]{6,}/g,
+      '[REDACTED]',
+    )
+    .slice(0, 400);
+}
 
 export interface BuildAppOptions {
   config?: AppConfig;
@@ -120,6 +134,93 @@ export async function buildApp(options: BuildAppOptions = {}) {
           ? false
           : true,
     credentials: true,
+  });
+
+  app.setErrorHandler((error, request, reply) => {
+    const errObj = error as {
+      name?: string;
+      message?: string;
+      statusCode?: number;
+      code?: string;
+      validation?: unknown;
+    };
+    const pgCode = getPgErrorCode(error);
+    const safeMsg = sanitizeErrorForLog(errObj.message ?? 'Unknown error');
+
+    if (
+      error instanceof StorePendingMigrationError ||
+      errObj.name === 'StorePendingMigrationError' ||
+      pgCode === '42P01'
+    ) {
+      console.error(
+        `[api-error] ${request.method} ${request.url} code=${pgCode ?? 'MIGRATION_PENDING'} msg=${safeMsg}`,
+      );
+      return reply.code(503).send({
+        error:
+          error instanceof StorePendingMigrationError
+            ? error.message
+            : 'Falta aplicar una migración pendiente en PostgreSQL (pnpm db:migrate).',
+        code: 'MIGRATION_PENDING',
+      });
+    }
+
+    if (
+      pgCode === '22P02' ||
+      pgCode === '23514' ||
+      pgCode === '23502' ||
+      pgCode === '23503'
+    ) {
+      console.error(
+        `[api-error] ${request.method} ${request.url} pgCode=${pgCode} msg=${safeMsg}`,
+      );
+      return reply.code(400).send({
+        error:
+          pgCode === '22P02'
+            ? 'Identificador o formato de datos inválido en la solicitud.'
+            : pgCode === '23514'
+              ? 'El valor enviado no cumple con las restricciones permitidas en base de datos.'
+              : pgCode === '23502'
+                ? 'Falta un campo obligatorio para guardar el registro.'
+                : 'La referencia solicitada (workspace o usuario) no existe.',
+        code: `DB_${pgCode}`,
+      });
+    }
+
+    if (pgCode === '23505') {
+      console.error(
+        `[api-error] ${request.method} ${request.url} pgCode=${pgCode} msg=${safeMsg}`,
+      );
+      return reply.code(409).send({
+        error: 'Ya existe un registro duplicado con esos datos.',
+        code: 'DB_23505',
+      });
+    }
+
+    if (errObj.name === 'ZodError' || Boolean(errObj.validation)) {
+      return reply.code(400).send({
+        error: 'Payload inválido en la solicitud.',
+        code: 'VALIDATION_ERROR',
+      });
+    }
+
+    if (
+      typeof errObj.statusCode === 'number' &&
+      errObj.statusCode >= 400 &&
+      errObj.statusCode < 500
+    ) {
+      return reply.code(errObj.statusCode).send({
+        error: safeMsg || 'Solicitud inválida.',
+        code: errObj.code ?? 'BAD_REQUEST',
+      });
+    }
+
+    console.error(
+      `[api-error] ${request.method} ${request.url} code=${pgCode ?? errObj.code ?? 'UNKNOWN'} msg=${safeMsg}`,
+    );
+    return reply.code(500).send({
+      error: 'Error interno del servidor al procesar la solicitud.',
+      code: 'INTERNAL_ERROR',
+    });
   });
 
   app.addHook('onClose', async () => {

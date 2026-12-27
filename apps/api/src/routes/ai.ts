@@ -24,6 +24,7 @@ import {
   createAdapterFromDefinition,
   PROVIDER_TIMEOUTS_MS,
   ProviderHttpError,
+  rankAndFilterModels,
   resolveEffectiveApiKey,
   sanitizeCustomHeaders,
   SsrfBlockedError,
@@ -812,8 +813,12 @@ export async function registerAiRoutes(
       try {
         const discovered = await adapter.listModels(apiKey ?? '', aiFetch, {
           strict: true,
+          includeAll: true,
         });
-        const models = discovered.map(toCatalogModel);
+        const ranked = rankAndFilterModels(discovered, {
+          includeAll: parsed.data.includeAll,
+        });
+        const models = ranked.models.map(toCatalogModel);
         const latencyMs = Math.max(0, Date.now() - startedAt);
         const syncedAt = new Date().toISOString();
 
@@ -829,6 +834,9 @@ export async function registerAiRoutes(
           syncedAt,
           latencyMs,
           count: models.length,
+          totalCount: ranked.totalCount,
+          filteredOutCount: ranked.filteredOutCount,
+          recommendedModelId: ranked.recommendedModelId,
         };
         return reply.send(payload);
       } catch (err) {
@@ -913,8 +921,11 @@ export async function registerAiRoutes(
             ? 'workspace_vault'
             : 'none';
 
+      const rankedDefaults = rankAndFilterModels(
+        info.defaultModels.map(toCatalogModel),
+      ).models;
       const combinedModels = [
-        ...info.defaultModels.map(toCatalogModel),
+        ...rankedDefaults,
         ...info.imageModels.map(toCatalogModel),
       ];
 
@@ -927,7 +938,7 @@ export async function registerAiRoutes(
         requiresApiKey: info.requiresApiKey,
         capabilities: info.capabilities,
         priority: info.priority,
-        defaultModel: info.defaultModels[0]?.id,
+        defaultModel: rankedDefaults[0]?.id,
         maskedPreview:
           personalVault?.maskedPreview ?? workspaceVault?.maskedPreview ?? null,
         activeSource,
@@ -939,7 +950,7 @@ export async function registerAiRoutes(
       });
 
       if (activeSource !== 'none' || !info.requiresApiKey) {
-        availableModels.push(...info.defaultModels.map(toCatalogModel));
+        availableModels.push(...rankedDefaults);
         imageModels.push(...info.imageModels.map(toCatalogModel));
       }
     }

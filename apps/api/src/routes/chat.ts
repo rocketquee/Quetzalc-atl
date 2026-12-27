@@ -13,6 +13,7 @@ import {
 import {
   createAdapterFromDefinition,
   estimateModelCost,
+  normalizeTurnSequence,
   ProviderHttpError,
   resolveEffectiveApiKey,
   type AIProviderAdapter,
@@ -236,7 +237,17 @@ export async function registerChatRoutes(
         });
       }
 
-      const activeContext = await store.getActiveContext(workspaceId);
+      let activeContext = null;
+      if (parsed.data.includeContext) {
+        try {
+          activeContext = await store.getActiveContext(workspaceId);
+        } catch (err) {
+          console.warn(
+            '[chat-stream] Fallo cargando CONTEXT.md; continuando sin contexto global:',
+            err instanceof Error ? err.message : 'unknown error',
+          );
+        }
+      }
       const conversation = await store.upsertConversation({
         id: parsed.data.conversationId,
         workspaceId,
@@ -244,7 +255,7 @@ export async function registerChatRoutes(
         title: lastMessageText.slice(0, 60) || 'Nueva conversación',
         provider: parsed.data.provider,
         modelId: parsed.data.modelId,
-        contextVersionId: activeContext.contextVersionId,
+        contextVersionId: activeContext?.contextVersionId ?? 'none',
       });
 
       reply.raw.writeHead(200, {
@@ -254,18 +265,24 @@ export async function registerChatRoutes(
       });
 
       reply.raw.write(
-        `data: ${JSON.stringify({ type: 'meta', conversationId: conversation.id, contextVersionId: activeContext.contextVersionId })}\n\n`,
+        `data: ${JSON.stringify({ type: 'meta', conversationId: conversation.id, contextVersionId: activeContext?.contextVersionId ?? null })}\n\n`,
       );
+
+      const safeContextMarkdown = activeContext?.rawContent
+        ? activeContext.rawContent.length > 16_000
+          ? `${activeContext.rawContent.slice(0, 16_000)}\n\n[... CONTEXT.md truncado para respetar límite del modelo ...]`
+          : activeContext.rawContent
+        : undefined;
 
       try {
         for await (const chunk of router.routeStream({
           request: {
             provider: parsed.data.provider,
             modelId: parsed.data.modelId,
-            messages: parsed.data.messages,
+            messages: normalizeTurnSequence(parsed.data.messages),
             temperature: parsed.data.temperature,
             maxTokens: parsed.data.maxTokens,
-            contextVersionId: activeContext.contextVersionId,
+            contextVersionId: activeContext?.contextVersionId,
           },
           allowedProviders: workspace.allowedProviders,
           keys: {
@@ -275,9 +292,7 @@ export async function registerChatRoutes(
             workspaceVaultKey: resolvedInfo.workspaceVaultKey,
           },
           customAdapter: resolvedInfo.customAdapter,
-          contextMarkdown: parsed.data.includeContext
-            ? activeContext.rawContent
-            : undefined,
+          contextMarkdown: safeContextMarkdown,
           fetchImpl: aiFetch,
         })) {
           reply.raw.write(`data: ${JSON.stringify(chunk)}\n\n`);
@@ -645,28 +660,44 @@ export async function registerChatRoutes(
     });
 
     const historyPage = await store.listChatMessages(thread.id, { limit: 30 });
-    const historyForModel = historyPage.messages
-      .filter((m) => m.role === 'user' || m.role === 'assistant')
-      .map((m) => ({
-        role: m.role,
-        content:
-          thread.scope === 'master' && m.role === 'user' && m.authorName
-            ? `[${m.authorName}]: ${m.content}`
-            : m.content,
-      }));
+    const historyForModel = normalizeTurnSequence(
+      historyPage.messages
+        .filter((m) => m.role === 'user' || m.role === 'assistant')
+        .map((m) => ({
+          role: m.role,
+          content:
+            thread.scope === 'master' && m.role === 'user' && m.authorName
+              ? `[${m.authorName}]: ${m.content}`
+              : m.content,
+        })),
+    );
 
     const includeContext =
       parsed.data.includeContext ?? thread.scope === 'master';
-    const activeContext = includeContext
-      ? await store.getActiveContext(thread.workspaceId)
-      : null;
+    let activeContext = null;
+    if (includeContext) {
+      try {
+        activeContext = await store.getActiveContext(thread.workspaceId);
+      } catch (err) {
+        console.warn(
+          '[chat-master] Fallo cargando CONTEXT.md; continuando sin contexto global:',
+          err instanceof Error ? err.message : 'unknown error',
+        );
+      }
+    }
 
-    const mergedContextMarkdown =
+    const rawMergedContext =
       activeContext && thread.systemPrompt
         ? `${activeContext.rawContent}\n\n---\nInstrucciones adicionales del hilo:\n${thread.systemPrompt}`
         : activeContext?.rawContent;
+    const mergedContextMarkdown = rawMergedContext
+      ? rawMergedContext.length > 16_000
+        ? `${rawMergedContext.slice(0, 16_000)}\n\n[... CONTEXT.md truncado para respetar límite del modelo ...]`
+        : rawMergedContext
+      : undefined;
 
     let assistantText = '';
+    let reasoningText = '';
     let tokensIn = 0;
     let tokensOut = 0;
     let estimatedCostUsd = 0;
@@ -677,7 +708,7 @@ export async function registerChatRoutes(
           provider,
           modelId: model,
           messages: historyForModel,
-          systemPrompt: includeContext
+          systemPrompt: mergedContextMarkdown
             ? undefined
             : (thread.systemPrompt ?? undefined),
           contextVersionId: activeContext?.contextVersionId,
@@ -695,6 +726,8 @@ export async function registerChatRoutes(
       })) {
         if (chunk.type === 'delta') {
           assistantText += chunk.text;
+        } else if (chunk.type === 'reasoning') {
+          reasoningText += chunk.text;
         } else if (chunk.type === 'usage') {
           tokensIn = chunk.usage.promptTokens;
           tokensOut = chunk.usage.completionTokens;
@@ -703,21 +736,23 @@ export async function registerChatRoutes(
       }
     } catch (err) {
       if (err instanceof ProviderHttpError) {
-        return reply
-          .code(
-            err.statusCode === 429
-              ? 429
-              : err.statusCode === 402
-                ? 402
-                : 502,
-          )
-          .send({
-            error: err.message,
-            code: 'PROVIDER_ERROR',
-            errorCode: err.errorCode,
-            statusCode: err.statusCode,
-            provider,
-          });
+        const httpStatus =
+          err.statusCode === 410 ||
+          err.statusCode === 404 ||
+          err.statusCode === 401 ||
+          err.statusCode === 402 ||
+          err.statusCode === 429
+            ? err.statusCode
+            : 502;
+        return reply.code(httpStatus).send({
+          error: err.message,
+          code: 'PROVIDER_ERROR',
+          errorCode: err.errorCode,
+          statusCode: err.statusCode,
+          provider,
+          modelId: model,
+          ...(err.upstreamDetail ? { detail: err.upstreamDetail } : {}),
+        });
       }
       const message =
         err instanceof Error
@@ -727,14 +762,20 @@ export async function registerChatRoutes(
         error: message,
         code: 'PROVIDER_ERROR',
         provider,
+        modelId: model,
       });
+    }
+
+    if (assistantText.trim().length === 0 && reasoningText.trim().length > 0) {
+      assistantText = reasoningText.trim();
     }
 
     if (assistantText.trim().length === 0) {
       return reply.code(502).send({
-        error: `El proveedor ${provider} devolvió una respuesta vacía.`,
+        error: `El proveedor ${provider} (${model}) devolvió una respuesta vacía.`,
         code: 'EMPTY_PROVIDER_RESPONSE',
         provider,
+        modelId: model,
       });
     }
 
