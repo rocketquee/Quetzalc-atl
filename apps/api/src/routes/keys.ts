@@ -12,6 +12,7 @@ import {
 import type { AppConfig } from '../config.js';
 import { authenticateRequest, requireWorkspaceRole } from '../auth/rbac.js';
 import type { DataStore, StoredProviderKey } from '../store/types.js';
+import { safeDecryptSecret } from '../utils/safe-decrypt.js';
 
 function maskKeyRecord(record: StoredProviderKey): MaskedProviderKey {
   const { envelope: _neverExpose, ...publicFields } = record;
@@ -289,12 +290,21 @@ export async function registerKeyRoutes(
       }
 
       if (!record.envelope) {
-        return reply.code(500).send({ error: 'Sobre cifrado no disponible' });
+        return reply.code(400).send({
+          error: 'Sobre cifrado no disponible. Vuelve a guardar la llave.',
+          code: 'KMS_DECRYPT_FAILED',
+        });
       }
-      const plaintext = await cipher.decryptSecret(record.envelope);
+      const decrypted = await safeDecryptSecret(cipher, record.envelope);
+      if (!decrypted.ok) {
+        return reply.code(400).send({
+          error: decrypted.error,
+          code: 'KMS_DECRYPT_FAILED',
+        });
+      }
       const validation = await router
         .getAdapter(record.provider)
-        .validateKey(plaintext);
+        .validateKey(decrypted.value);
       await store.updateProviderKeyValidation(
         record.id,
         validation.valid ? 'active' : 'invalid',

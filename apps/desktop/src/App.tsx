@@ -70,9 +70,11 @@ import {
 import { TerminalPanel } from './components/workspace/TerminalPanel.tsx';
 import {
   api,
+  ApiHttpError,
   getServerWakeState,
   onApiLog,
   onServerWakeState,
+  registerSessionRefresher,
   type ApiLogEntry,
   type HealthResponse,
   type ProviderInfo,
@@ -203,6 +205,8 @@ function userInitials(name: string): string {
 
 export function App() {
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
+  const sessionRef = useRef<AuthSessionResponse | null>(null);
+  sessionRef.current = session;
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(
     null,
   );
@@ -550,6 +554,50 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [session]);
 
+  const refreshActiveSession = useCallback(async (): Promise<string | null> => {
+    const rt =
+      sessionRef.current?.refreshToken ??
+      (isTauriRuntime()
+        ? await keychainGet('session:refreshToken').catch(() => null)
+        : null);
+    if (!rt) return null;
+    try {
+      const next = await api.refresh(rt);
+      if (isTauriRuntime()) {
+        await keychainSet('session:refreshToken', next.refreshToken).catch(
+          () => {},
+        );
+      }
+      setSession(next);
+      return next.accessToken;
+    } catch (err) {
+      if (
+        err instanceof ApiHttpError &&
+        (err.status === 401 || err.status === 403)
+      ) {
+        if (isTauriRuntime()) {
+          await keychainDelete('session:refreshToken').catch(() => {});
+        }
+        setSession(null);
+      }
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    registerSessionRefresher(refreshActiveSession);
+    return () => registerSessionRefresher(null);
+  }, [refreshActiveSession]);
+
+  useEffect(() => {
+    if (!session) return;
+    const ttlMs = Math.max(60_000, (session.expiresInSeconds - 180) * 1000);
+    const timer = window.setTimeout(() => {
+      void refreshActiveSession();
+    }, ttlMs);
+    return () => window.clearTimeout(timer);
+  }, [session, refreshActiveSession]);
+
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let cancelled = false;
@@ -561,8 +609,13 @@ export function App() {
         await keychainSet('session:refreshToken', refreshed.refreshToken);
         setSession(refreshed);
       })
-      .catch(async () => {
-        await keychainDelete('session:refreshToken').catch(() => {});
+      .catch(async (err) => {
+        if (
+          err instanceof ApiHttpError &&
+          (err.status === 401 || err.status === 403)
+        ) {
+          await keychainDelete('session:refreshToken').catch(() => {});
+        }
       });
     return () => {
       cancelled = true;

@@ -28,6 +28,7 @@ import { registerDocumentRoutes } from './routes/documents.js';
 import { registerExecutionRoutes } from './routes/executions.js';
 import { registerGovernanceRoutes } from './routes/governance.js';
 import { registerHealthRoutes } from './routes/health.js';
+import { registerInfraRoutes } from './routes/infra.js';
 import { registerIntegrationRoutes } from './routes/integrations.js';
 import { registerInvitationRoutes } from './routes/invitations.js';
 import { registerKanbanRoutes } from './routes/kanban.js';
@@ -54,6 +55,13 @@ function sanitizeErrorForLog(message: string): string {
     )
     .slice(0, 400);
 }
+
+export const TAURI_DESKTOP_ORIGINS = [
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+  'tauri://localhost',
+  'app://localhost',
+] as const;
 
 export interface BuildAppOptions {
   config?: AppConfig;
@@ -126,14 +134,37 @@ export async function buildApp(options: BuildAppOptions = {}) {
   }
 
   const app = Fastify({ logger: false, trustProxy: config.trustProxy });
+  const allowedOriginSet = new Set<string>([
+    ...TAURI_DESKTOP_ORIGINS,
+    ...config.corsAllowedOrigins,
+  ]);
+  const allowAnyOrigin =
+    config.corsAllowedOrigins.includes('*') ||
+    (config.nodeEnv !== 'production' && config.corsAllowedOrigins.length === 0);
+
   await app.register(cors, {
-    origin:
-      config.corsAllowedOrigins.length > 0
-        ? config.corsAllowedOrigins
-        : config.nodeEnv === 'production'
-          ? false
-          : true,
+    origin(origin, cb) {
+      if (!origin) {
+        cb(null, true);
+        return;
+      }
+      if (allowAnyOrigin || allowedOriginSet.has(origin)) {
+        cb(null, true);
+        return;
+      }
+      cb(null, false);
+    },
     credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Authorization',
+      'Content-Type',
+      'x-local-provider-key',
+      'x-local-providers',
+      'x-workspace-id',
+      'x-requested-with',
+    ],
+    exposedHeaders: ['Content-Disposition', 'X-Document-Format'],
   });
 
   app.setErrorHandler((error, request, reply) => {
@@ -236,6 +267,13 @@ export async function buildApp(options: BuildAppOptions = {}) {
   await registerAuthRoutes(app, { store, config });
   await registerInvitationRoutes(app, { store, config });
   await registerKeyRoutes(app, { store, config, cipher, router });
+  await registerInfraRoutes(app, {
+    store,
+    config,
+    cipher,
+    pgBossReady: Boolean(jobQueue),
+    infraFetch: options.aiFetch,
+  });
   await registerAiRoutes(app, {
     store,
     config,

@@ -24,7 +24,13 @@ import type {
   WorkspaceModelsResponse,
   WorkspaceRole,
 } from '@quetzalcoatl/contracts';
-import { api, type HealthResponse } from '../lib/api.ts';
+import {
+  api,
+  formatApiError,
+  getDisplayApiTarget,
+  isRemoteHost,
+  type HealthResponse,
+} from '../lib/api.ts';
 import { keychainDelete, keychainGet, keychainSet } from '../lib/keychain.ts';
 import {
   EXTENDED_PROVIDERS_CATALOG,
@@ -313,9 +319,7 @@ export function ByokModule({
       setConfigTarget(null);
       setSecretValue('');
     } catch (err) {
-      setGlobalError(
-        err instanceof Error ? err.message : 'No se pudo guardar la llave.',
-      );
+      setGlobalError(formatApiError(err, 'No se pudo guardar la llave.'));
       return;
     } finally {
       setSavingSecret(false);
@@ -344,9 +348,7 @@ export function ByokModule({
       onKeysChange(keys.filter((item) => item.id !== k.id));
       await onModelsRefresh();
     } catch (err) {
-      setGlobalError(
-        err instanceof Error ? err.message : 'No se pudo eliminar la llave.',
-      );
+      setGlobalError(formatApiError(err, 'No se pudo eliminar la llave.'));
     }
   }
 
@@ -365,9 +367,7 @@ export function ByokModule({
       void onModelsRefresh().catch(() => {});
     } catch (err) {
       setGlobalError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudieron limpiar los duplicados.',
+        formatApiError(err, 'No se pudieron limpiar los duplicados.'),
       );
     } finally {
       setDedupingKeys(false);
@@ -405,51 +405,69 @@ export function ByokModule({
     };
   }
 
-  async function handleTestBuiltIn(item: ExtendedProviderItem) {
+  async function handleTestBuiltIn(item: ExtendedProviderItem): Promise<boolean> {
     setTestingId(item.id);
     setGlobalError(null);
     const checkedAt = new Date().toISOString();
 
     try {
-      if (item.id === 'render' || item.id === 'aiven') {
-        const started = performance.now();
-        const res = await api.health();
-        const latencyMs = Math.round(performance.now() - started);
-        const ok =
-          item.id === 'render'
-            ? res.status === 'ok'
-            : res.storeMode === 'postgres';
+      if (
+        item.id === 'render' ||
+        item.id === 'aiven' ||
+        item.id === 'github' ||
+        item.id === 'supabase' ||
+        item.id === 'vercel' ||
+        item.id === 'cohere'
+      ) {
+        const extSecret =
+          item.id === 'github' ||
+          item.id === 'supabase' ||
+          item.id === 'vercel' ||
+          item.id === 'cohere'
+            ? await keychainGet(`byok:ext:${item.id}`)
+            : null;
+        const res = await api.testInfraService(
+          workspaceId,
+          token,
+          item.id,
+          extSecret,
+        );
+        const isAuth =
+          res.statusCode === 401 ||
+          res.statusCode === 403 ||
+          res.errorCode === 'AUTH_401' ||
+          res.errorCode === 'FORBIDDEN_403';
+        const isMissingKey = res.errorCode === 'MISSING_CREDENTIAL';
         setProbeResults((prev) => ({
           ...prev,
           [item.id]: {
-            status: ok ? 'connected' : 'offline',
-            latencyMs,
-            label: ok ? `Conectado · ${latencyMs} ms` : 'Pendiente DB',
-            detail:
-              item.id === 'render'
-                ? `Control Plane activo (${res.queueEngine})`
-                : `Modo almacenamiento: ${res.storeMode}`,
-            checkedAt,
+            status: res.ok
+              ? 'connected'
+              : isMissingKey
+                ? 'no_key'
+                : isAuth
+                  ? 'auth_error'
+                  : 'offline',
+            latencyMs: res.latencyMs,
+            label: res.label,
+            detail: res.ok
+              ? res.detail
+              : `[${res.statusCode > 0 ? `HTTP ${res.statusCode}` : (res.errorCode ?? 'ERROR')}] ${res.url} — ${res.detail}`,
+            checkedAt: res.checkedAt,
           },
         }));
-        return;
+        return res.ok;
       }
 
-      if (item.id === 'github') {
-        setProbeResults((prev) => ({
-          ...prev,
-          [item.id]: {
-            status: health?.oauthProviders?.github ? 'connected' : 'no_key',
-            label: health?.oauthProviders?.github
-              ? 'OAuth activo'
-              : 'OAuth pendiente',
-            detail: health?.oauthProviders?.github
-              ? 'Integración GitHub disponible en /health.'
-              : 'Configura GITHUB_APP_ID / OAuth en Render.',
-            checkedAt,
-          },
-        }));
-        return;
+      if (item.category === 'local_llm' && isRemoteHost(getDisplayApiTarget())) {
+        const result = await probeExternalProvider({
+          baseUrl: item.defaultBaseUrl,
+          probePath: item.probePath,
+          authType: 'none',
+          requiresSecret: false,
+        });
+        setProbeResults((prev) => ({ ...prev, [item.id]: result }));
+        return result.status === 'connected';
       }
 
       if (item.backendByokId) {
@@ -480,7 +498,7 @@ export function ByokModule({
           ...prev,
           [item.id]: mapValidationToProbe(res.validation),
         }));
-        return;
+        return res.validation.valid;
       }
 
       const extSecret = item.requiresSecret
@@ -499,17 +517,18 @@ export function ByokModule({
         requiresSecret: item.requiresSecret,
       });
       setProbeResults((prev) => ({ ...prev, [item.id]: result }));
+      return result.status === 'connected';
     } catch (err) {
       setProbeResults((prev) => ({
         ...prev,
         [item.id]: {
           status: 'offline',
-          label: 'Sin conexión',
-          detail:
-            err instanceof Error ? err.message : 'Error probando conexión.',
+          label: 'Error',
+          detail: formatApiError(err, 'Error probando conexión.'),
           checkedAt,
         },
       }));
+      return false;
     } finally {
       setTestingId(null);
     }
@@ -581,10 +600,7 @@ export function ByokModule({
     } catch (err) {
       setSyncError((prev) => ({
         ...prev,
-        [id]:
-          err instanceof Error
-            ? err.message
-            : 'No se pudieron sincronizar los modelos.',
+        [id]: formatApiError(err, 'No se pudieron sincronizar los modelos.'),
       }));
       return 0;
     } finally {
@@ -611,6 +627,7 @@ export function ByokModule({
 
       let syncedProvidersCount = 0;
       let totalModelsLoaded = 0;
+      let failedChecksCount = 0;
 
       const syncTasks = [
         ...configuredBuiltIn.map(async (item) => {
@@ -631,19 +648,32 @@ export function ByokModule({
 
       const infraTargets = EXTENDED_PROVIDERS_CATALOG.filter(
         (item) =>
-          item.id === 'render' || item.id === 'aiven' || item.id === 'github',
+          item.id === 'render' ||
+          item.id === 'aiven' ||
+          item.id === 'github',
       );
       const testTasks = [
-        ...configuredBuiltIn.map((item) => handleTestBuiltIn(item)),
-        ...configuredCustom.map((cfg) => handleTestCustom(cfg)),
-        ...infraTargets.map((item) => handleTestBuiltIn(item)),
+        ...configuredBuiltIn.map(async (item) => {
+          const ok = await handleTestBuiltIn(item);
+          if (!ok) failedChecksCount += 1;
+        }),
+        ...configuredCustom.map(async (cfg) => {
+          const ok = await handleTestCustom(cfg);
+          if (!ok) failedChecksCount += 1;
+        }),
+        ...infraTargets.map(async (item) => {
+          const ok = await handleTestBuiltIn(item);
+          if (!ok) failedChecksCount += 1;
+        }),
       ];
 
       await Promise.allSettled([...syncTasks, ...testTasks]);
       await onModelsRefresh().catch(() => {});
 
+      const failNote =
+        failedChecksCount > 0 ? ` · ${failedChecksCount} con error` : '';
       setRefreshAllSummary(
-        `Actualizados: ${syncedProvidersCount} proveedor(es) · ${totalModelsLoaded} modelos cargados · Infraestructura verificada`,
+        `Actualizados: ${syncedProvidersCount} proveedor(es) · ${totalModelsLoaded} modelos cargados · Infraestructura verificada${failNote}`,
       );
     } finally {
       setRefreshingAll(false);
@@ -699,7 +729,7 @@ export function ByokModule({
     ]);
   }, [workspaceId, modelCatalog, customProviders]);
 
-  async function handleTestCustom(cfg: CustomProviderRecord) {
+  async function handleTestCustom(cfg: CustomProviderRecord): Promise<boolean> {
     setTestingId(cfg.providerId);
     setGlobalError(null);
     const checkedAt = new Date().toISOString();
@@ -725,17 +755,18 @@ export function ByokModule({
         ...prev,
         [cfg.providerId]: mapValidationToProbe(res.validation),
       }));
+      return res.validation.valid;
     } catch (err) {
       setProbeResults((prev) => ({
         ...prev,
         [cfg.providerId]: {
           status: 'offline',
-          label: 'Sin conexión',
-          detail:
-            err instanceof Error ? err.message : 'Error probando proveedor.',
+          label: 'Error',
+          detail: formatApiError(err, 'Error probando proveedor.'),
           checkedAt,
         },
       }));
+      return false;
     } finally {
       setTestingId(null);
     }
@@ -782,9 +813,7 @@ export function ByokModule({
       });
     } catch (err) {
       setCustomError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo registrar el proveedor personalizado.',
+        formatApiError(err, 'No se pudo registrar el proveedor personalizado.'),
       );
     } finally {
       setCreatingCustom(false);
@@ -1227,7 +1256,15 @@ export function ByokModule({
                   })()}
 
                   {probe?.detail && (
-                    <p className="text-[11px] text-[#647980]">{probe.detail}</p>
+                    <p
+                      className={`break-words text-[11px] ${
+                        probe.status === 'connected'
+                          ? 'text-[#0B4747]'
+                          : 'text-[#BE123C]'
+                      }`}
+                    >
+                      {probe.detail}
+                    </p>
                   )}
                 </div>
 
@@ -1248,7 +1285,7 @@ export function ByokModule({
                     )}
                     {isTesting ? 'Probando...' : 'Probar conexión'}
                   </button>
-                  {item.requiresSecret && (
+                  {(item.requiresSecret || item.id === 'github') && (
                     <button
                       type="button"
                       onClick={() =>
@@ -1460,7 +1497,15 @@ export function ByokModule({
                   })()}
 
                   {probe?.detail && (
-                    <p className="text-[11px] text-[#647980]">{probe.detail}</p>
+                    <p
+                      className={`break-words text-[11px] ${
+                        probe.status === 'connected'
+                          ? 'text-[#0B4747]'
+                          : 'text-[#BE123C]'
+                      }`}
+                    >
+                      {probe.detail}
+                    </p>
                   )}
                 </div>
 
