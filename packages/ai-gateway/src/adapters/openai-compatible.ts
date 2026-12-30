@@ -102,8 +102,9 @@ export function createOpenAICompatibleAdapter(
     ): Promise<KeyValidationResult> {
       const checkedAt = new Date().toISOString();
       const startedAt = Date.now();
-      const testModelId = options?.modelId?.trim() || cfg.defaultModels[0]?.id;
+      const initialModelId = options?.modelId?.trim() || cfg.defaultModels[0]?.id;
       let availableModelsCount: number | undefined;
+      let liveRankedModelIds: string[] = [];
 
       // Level 1: Auth / Network via GET /models
       try {
@@ -131,16 +132,33 @@ export function createOpenAICompatibleAdapter(
               errorCode: info.code,
               reason: info.reason,
               latencyMs: Math.max(0, Date.now() - startedAt),
-              testedModelId: testModelId,
+              testedModelId: initialModelId,
               levels: { authNetwork: 'failed', inference: 'skipped' },
             };
           }
         } else {
           try {
-            const json = (await res.json()) as { data?: unknown[] };
-            availableModelsCount = Array.isArray(json.data)
-              ? json.data.length
-              : cfg.defaultModels.length;
+            const json = (await res.json()) as {
+              data?: Array<{ id?: string; name?: string }>;
+            };
+            const rawList = Array.isArray(json.data) ? json.data : [];
+            availableModelsCount =
+              rawList.length > 0 ? rawList.length : cfg.defaultModels.length;
+            const descriptors: ModelDescriptor[] = rawList
+              .filter((m): m is { id: string; name?: string } =>
+                typeof m.id === 'string' && m.id.trim().length > 0,
+              )
+              .map((m) => ({
+                id: m.id.trim(),
+                label: m.name && m.name.trim().length > 0 ? m.name : m.id.trim(),
+                provider: cfg.id,
+                brand: inferBrand(m.id.trim(), cfg.displayName),
+                modality: 'chat' as const,
+                supportsPromptCaching: cfg.id === 'openai',
+              }));
+            liveRankedModelIds = rankAndFilterModels(descriptors).models.map(
+              (m) => m.id,
+            );
           } catch {
             availableModelsCount = cfg.defaultModels.length;
           }
@@ -159,12 +177,12 @@ export function createOpenAICompatibleAdapter(
           errorCode: info.code,
           reason: info.reason,
           latencyMs: Math.max(0, Date.now() - startedAt),
-          testedModelId: testModelId,
+          testedModelId: initialModelId,
           levels: { authNetwork: 'failed', inference: 'skipped' },
         };
       }
 
-      if (options?.skipInferenceCheck || !testModelId) {
+      if (options?.skipInferenceCheck || !initialModelId) {
         return {
           valid: true,
           provider: cfg.id,
@@ -174,42 +192,73 @@ export function createOpenAICompatibleAdapter(
           errorCode: 'OK',
           latencyMs: Math.max(0, Date.now() - startedAt),
           availableModelsCount,
-          testedModelId: testModelId,
+          testedModelId: initialModelId,
+          recommendedModelId: liveRankedModelIds[0] ?? initialModelId,
           levels: { authNetwork: 'ok', inference: 'skipped' },
         };
       }
 
-      // Level 2: Minimal inference check via POST /chat/completions
-      try {
-        const tokenField = usesMaxCompletionTokens(testModelId)
-          ? { max_completion_tokens: 5 }
-          : { max_tokens: 5 };
+      // Level 2: Minimal inference check with auto-recovery on 410/404 (max 2 fallback retries)
+      const candidates = [
+        initialModelId,
+        ...liveRankedModelIds.filter((id) => id !== initialModelId),
+      ].slice(0, 3);
 
-        const inferRes = await fetchWithTimeout(
-          `${baseUrl}/chat/completions`,
-          {
-            method: 'POST',
-            headers: buildHeaders(apiKey),
-            body: JSON.stringify({
-              model: testModelId,
-              messages: [{ role: 'user', content: 'Responde solo: OK' }],
-              stream: false,
-              ...tokenField,
-            }),
-          },
-          PROVIDER_TIMEOUTS_MS.test,
-          fetchImpl,
-          options?.signal,
-        );
+      let lastFailure: KeyValidationResult | null = null;
+      let firstRetiredStatus: number | null = null;
 
-        const latencyMs = Math.max(0, Date.now() - startedAt);
-        if (!inferRes.ok) {
+      for (let i = 0; i < candidates.length; i += 1) {
+        const currentModelId = candidates[i]!;
+        const isFallback = i > 0;
+        try {
+          const tokenField = usesMaxCompletionTokens(currentModelId)
+            ? { max_completion_tokens: 5 }
+            : { max_tokens: 5 };
+
+          const inferRes = await fetchWithTimeout(
+            `${baseUrl}/chat/completions`,
+            {
+              method: 'POST',
+              headers: buildHeaders(apiKey),
+              body: JSON.stringify({
+                model: currentModelId,
+                messages: [{ role: 'user', content: 'Responde solo: OK' }],
+                stream: false,
+                ...tokenField,
+              }),
+            },
+            PROVIDER_TIMEOUTS_MS.test,
+            fetchImpl,
+            options?.signal,
+          );
+
+          const latencyMs = Math.max(0, Date.now() - startedAt);
+          if (inferRes.ok) {
+            return {
+              valid: true,
+              provider: cfg.id,
+              checkedAt,
+              statusCode: inferRes.status,
+              statusLabel: 'OK',
+              errorCode: 'OK',
+              latencyMs,
+              availableModelsCount,
+              testedModelId: currentModelId,
+              recommendedModelId: currentModelId,
+              fallbackApplied: isFallback,
+              levels: { authNetwork: 'ok', inference: 'ok' },
+              reason: isFallback
+                ? `El modelo anterior (${initialModelId}) devolvió HTTP ${firstRetiredStatus ?? 410}; verificado automáticamente con ${currentModelId}.`
+                : `Auth/red e inferencia verificadas (${currentModelId}).`,
+            };
+          }
+
           const info = classifyProviderHttpStatus(
             inferRes.status,
             cfg.displayName,
           );
           const upstreamDetail = await extractSafeProviderErrorDetail(inferRes);
-          return {
+          lastFailure = {
             valid: false,
             provider: cfg.id,
             checkedAt,
@@ -218,47 +267,54 @@ export function createOpenAICompatibleAdapter(
             errorCode: info.code,
             reason:
               inferRes.status === 410
-                ? `El modelo seleccionado (${testModelId}) ya fue retirado por el proveedor. Selecciona otro modelo en el selector.`
-                : `${info.reason} (modelo: ${testModelId})${upstreamDetail ? ` — ${upstreamDetail}` : ''}`,
+                ? `El modelo seleccionado (${currentModelId}) ya fue retirado por el proveedor. Selecciona otro modelo en el selector.`
+                : `${info.reason} (modelo: ${currentModelId})${upstreamDetail ? ` — ${upstreamDetail}` : ''}`,
             latencyMs,
             availableModelsCount,
-            testedModelId: testModelId,
+            testedModelId: currentModelId,
+            levels: { authNetwork: 'ok', inference: 'failed' },
+          };
+
+          if (inferRes.status === 410 || inferRes.status === 404) {
+            if (firstRetiredStatus === null) firstRetiredStatus = inferRes.status;
+            continue;
+          }
+          return lastFailure;
+        } catch (err) {
+          const info = classifyNetworkError(
+            err,
+            cfg.displayName,
+            PROVIDER_TIMEOUTS_MS.test,
+          );
+          return {
+            valid: false,
+            provider: cfg.id,
+            checkedAt,
+            statusLabel: info.statusLabel,
+            errorCode: info.code,
+            reason: info.reason,
+            latencyMs: Math.max(0, Date.now() - startedAt),
+            availableModelsCount,
+            testedModelId: currentModelId,
             levels: { authNetwork: 'ok', inference: 'failed' },
           };
         }
+      }
 
-        return {
-          valid: true,
-          provider: cfg.id,
-          checkedAt,
-          statusCode: inferRes.status,
-          statusLabel: 'OK',
-          errorCode: 'OK',
-          latencyMs,
-          availableModelsCount,
-          testedModelId: testModelId,
-          levels: { authNetwork: 'ok', inference: 'ok' },
-          reason: `Auth/red e inferencia verificadas (${testModelId}).`,
-        };
-      } catch (err) {
-        const info = classifyNetworkError(
-          err,
-          cfg.displayName,
-          PROVIDER_TIMEOUTS_MS.test,
-        );
-        return {
+      return (
+        lastFailure ?? {
           valid: false,
           provider: cfg.id,
           checkedAt,
-          statusLabel: info.statusLabel,
-          errorCode: info.code,
-          reason: info.reason,
+          statusLabel: 'Error de conexión',
+          errorCode: 'UNKNOWN',
+          reason: `No se pudo verificar ningún modelo en ${cfg.displayName}.`,
           latencyMs: Math.max(0, Date.now() - startedAt),
           availableModelsCount,
-          testedModelId: testModelId,
+          testedModelId: initialModelId,
           levels: { authNetwork: 'ok', inference: 'failed' },
-        };
-      }
+        }
+      );
     },
 
     async listModels(

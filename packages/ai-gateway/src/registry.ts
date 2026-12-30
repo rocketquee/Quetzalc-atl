@@ -105,14 +105,6 @@ export const BUILTIN_PROVIDER_DEFINITIONS: readonly ProviderAdapterDefinition[] 
     priority: 15,
     defaultModels: [
       {
-        id: 'meta/llama-3.3-70b-instruct',
-        label: 'Meta · Llama 3.3 70B Instruct',
-        provider: 'nvidia',
-        brand: 'Meta',
-        modality: 'chat',
-        supportsPromptCaching: false,
-      },
-      {
         id: 'deepseek-ai/deepseek-r1',
         label: 'DeepSeek · R1',
         provider: 'nvidia',
@@ -125,6 +117,14 @@ export const BUILTIN_PROVIDER_DEFINITIONS: readonly ProviderAdapterDefinition[] 
         label: 'NVIDIA · Llama 3.3 Nemotron Super 49B',
         provider: 'nvidia',
         brand: 'NVIDIA',
+        modality: 'chat',
+        supportsPromptCaching: false,
+      },
+      {
+        id: 'meta/llama-4-maverick-17b-128e-instruct',
+        label: 'Meta · Llama 4 Maverick',
+        provider: 'nvidia',
+        brand: 'Meta',
         modality: 'chat',
         supportsPromptCaching: false,
       },

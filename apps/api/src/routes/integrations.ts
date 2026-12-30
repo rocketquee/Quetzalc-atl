@@ -360,13 +360,19 @@ export async function registerIntegrationRoutes(
       return reply.send({ integration: toSummary(workspaceId, provider, saved) });
     } catch (err) {
       if (err instanceof IntegrationActionError) {
-        return reply.code(err.statusCode).send({ error: err.message });
+        return reply.code(err.statusCode).send({
+          error: err.message,
+          code: err.statusCode === 401 ? 'INTEGRATION_EXPIRED' : 'INTEGRATION_ERROR',
+          provider,
+        });
       }
       return reply.code(502).send({
         error:
           err instanceof Error
             ? err.message
             : 'No se pudo validar el token.',
+        code: 'INTEGRATION_NETWORK_ERROR',
+        provider,
       });
     }
   });
@@ -562,7 +568,7 @@ export async function registerIntegrationRoutes(
           err instanceof Error
             ? err.message
             : 'No se pudo ejecutar la acción de la extensión.',
-        code: 'INTEGRATION_ERROR',
+        code: 'INTEGRATION_NETWORK_ERROR',
         provider,
       });
     }

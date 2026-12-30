@@ -73,8 +73,9 @@ export function createAnthropicAdapter(
     ): Promise<KeyValidationResult> {
       const checkedAt = new Date().toISOString();
       const startedAt = Date.now();
-      const testModelId = options?.modelId?.trim() || def.defaultModels[0]?.id;
+      const initialModelId = options?.modelId?.trim() || def.defaultModels[0]?.id;
       let availableModelsCount: number | undefined;
+      let liveRankedModelIds: string[] = [];
 
       // Level 1: Auth / Network
       try {
@@ -99,15 +100,32 @@ export function createAnthropicAdapter(
             errorCode: info.code,
             reason: info.reason,
             latencyMs: Math.max(0, Date.now() - startedAt),
-            testedModelId: testModelId,
+            testedModelId: initialModelId,
             levels: { authNetwork: 'failed', inference: 'skipped' },
           };
         }
         try {
-          const json = (await res.json()) as { data?: unknown[] };
-          availableModelsCount = Array.isArray(json.data)
-            ? json.data.length
-            : def.defaultModels.length;
+          const json = (await res.json()) as {
+            data?: Array<{ id?: string; display_name?: string }>;
+          };
+          const rawList = Array.isArray(json.data) ? json.data : [];
+          availableModelsCount =
+            rawList.length > 0 ? rawList.length : def.defaultModels.length;
+          const descriptors: ModelDescriptor[] = rawList
+            .filter((m): m is { id: string; display_name?: string } =>
+              typeof m.id === 'string' && m.id.trim().length > 0,
+            )
+            .map((m) => ({
+              id: m.id.trim(),
+              label: m.display_name ?? m.id.trim(),
+              provider: def.id,
+              brand: 'Anthropic',
+              modality: 'chat' as const,
+              supportsPromptCaching: true,
+            }));
+          liveRankedModelIds = rankAndFilterModels(descriptors).models.map(
+            (m) => m.id,
+          );
         } catch {
           availableModelsCount = def.defaultModels.length;
         }
@@ -125,12 +143,12 @@ export function createAnthropicAdapter(
           errorCode: info.code,
           reason: info.reason,
           latencyMs: Math.max(0, Date.now() - startedAt),
-          testedModelId: testModelId,
+          testedModelId: initialModelId,
           levels: { authNetwork: 'failed', inference: 'skipped' },
         };
       }
 
-      if (options?.skipInferenceCheck || !testModelId) {
+      if (options?.skipInferenceCheck || !initialModelId) {
         return {
           valid: true,
           provider: def.id,
@@ -140,80 +158,121 @@ export function createAnthropicAdapter(
           errorCode: 'OK',
           latencyMs: Math.max(0, Date.now() - startedAt),
           availableModelsCount,
-          testedModelId: testModelId,
+          testedModelId: initialModelId,
+          recommendedModelId: liveRankedModelIds[0] ?? initialModelId,
           levels: { authNetwork: 'ok', inference: 'skipped' },
         };
       }
 
-      // Level 2: Minimal inference check
-      try {
-        const inferRes = await fetchWithTimeout(
-          `${baseUrl}/messages`,
-          {
-            method: 'POST',
-            headers: authHeaders(apiKey),
-            body: JSON.stringify({
-              model: testModelId,
-              max_tokens: 5,
-              messages: [{ role: 'user', content: 'Responde solo: OK' }],
-            }),
-          },
-          PROVIDER_TIMEOUTS_MS.test,
-          fetchImpl,
-          options?.signal,
-        );
-        const latencyMs = Math.max(0, Date.now() - startedAt);
-        if (!inferRes.ok) {
+      // Level 2: Minimal inference check with auto-recovery on 410/404 (max 2 fallback retries)
+      const candidates = [
+        initialModelId,
+        ...liveRankedModelIds.filter((id) => id !== initialModelId),
+      ].slice(0, 3);
+
+      let lastFailure: KeyValidationResult | null = null;
+      let firstRetiredStatus: number | null = null;
+
+      for (let i = 0; i < candidates.length; i += 1) {
+        const currentModelId = candidates[i]!;
+        const isFallback = i > 0;
+        try {
+          const inferRes = await fetchWithTimeout(
+            `${baseUrl}/messages`,
+            {
+              method: 'POST',
+              headers: authHeaders(apiKey),
+              body: JSON.stringify({
+                model: currentModelId,
+                max_tokens: 5,
+                messages: [{ role: 'user', content: 'Responde solo: OK' }],
+              }),
+            },
+            PROVIDER_TIMEOUTS_MS.test,
+            fetchImpl,
+            options?.signal,
+          );
+          const latencyMs = Math.max(0, Date.now() - startedAt);
+          if (inferRes.ok) {
+            return {
+              valid: true,
+              provider: def.id,
+              checkedAt,
+              statusCode: inferRes.status,
+              statusLabel: 'OK',
+              errorCode: 'OK',
+              latencyMs,
+              availableModelsCount,
+              testedModelId: currentModelId,
+              recommendedModelId: currentModelId,
+              fallbackApplied: isFallback,
+              levels: { authNetwork: 'ok', inference: 'ok' },
+              reason: isFallback
+                ? `El modelo anterior (${initialModelId}) devolvió HTTP ${firstRetiredStatus ?? 404}; verificado automáticamente con ${currentModelId}.`
+                : `Auth/red e inferencia verificadas (${currentModelId}).`,
+            };
+          }
           const info = classifyProviderHttpStatus(
             inferRes.status,
             def.displayName,
           );
-          return {
+          const upstreamDetail = await extractSafeProviderErrorDetail(inferRes);
+          lastFailure = {
             valid: false,
             provider: def.id,
             checkedAt,
             statusCode: info.statusCode,
             statusLabel: info.statusLabel,
             errorCode: info.code,
-            reason: `${info.reason} (modelo: ${testModelId})`,
+            reason:
+              inferRes.status === 410
+                ? `El modelo seleccionado (${currentModelId}) ya fue retirado por el proveedor. Selecciona otro modelo en el selector.`
+                : `${info.reason} (modelo: ${currentModelId})${upstreamDetail ? ` — ${upstreamDetail}` : ''}`,
             latencyMs,
             availableModelsCount,
-            testedModelId: testModelId,
+            testedModelId: currentModelId,
+            levels: { authNetwork: 'ok', inference: 'failed' },
+          };
+          if (inferRes.status === 410 || inferRes.status === 404) {
+            if (firstRetiredStatus === null) firstRetiredStatus = inferRes.status;
+            continue;
+          }
+          return lastFailure;
+        } catch (err) {
+          const info = classifyNetworkError(
+            err,
+            def.displayName,
+            PROVIDER_TIMEOUTS_MS.test,
+          );
+          return {
+            valid: false,
+            provider: def.id,
+            checkedAt,
+            statusLabel: info.statusLabel,
+            errorCode: info.code,
+            reason: info.reason,
+            latencyMs: Math.max(0, Date.now() - startedAt),
+            availableModelsCount,
+            testedModelId: currentModelId,
             levels: { authNetwork: 'ok', inference: 'failed' },
           };
         }
-        return {
-          valid: true,
-          provider: def.id,
-          checkedAt,
-          statusCode: inferRes.status,
-          statusLabel: 'OK',
-          errorCode: 'OK',
-          latencyMs,
-          availableModelsCount,
-          testedModelId: testModelId,
-          levels: { authNetwork: 'ok', inference: 'ok' },
-          reason: `Auth/red e inferencia verificadas (${testModelId}).`,
-        };
-      } catch (err) {
-        const info = classifyNetworkError(
-          err,
-          def.displayName,
-          PROVIDER_TIMEOUTS_MS.test,
-        );
-        return {
+      }
+
+      return (
+        lastFailure ?? {
           valid: false,
           provider: def.id,
           checkedAt,
-          statusLabel: info.statusLabel,
-          errorCode: info.code,
-          reason: info.reason,
+          statusLabel: 'Error de conexión',
+          errorCode: 'UNKNOWN',
+          reason: `No se pudo verificar ningún modelo en ${def.displayName}.`,
           latencyMs: Math.max(0, Date.now() - startedAt),
           availableModelsCount,
-          testedModelId: testModelId,
+          testedModelId: initialModelId,
           levels: { authNetwork: 'ok', inference: 'failed' },
-        };
-      }
+        }
+      );
     },
 
     async listModels(

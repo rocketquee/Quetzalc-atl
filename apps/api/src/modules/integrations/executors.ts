@@ -15,6 +15,56 @@ export class IntegrationActionError extends Error {
   }
 }
 
+const INTEGRATION_TIMEOUT_MS = 20_000;
+
+async function fetchWithTimeout(
+  fetchImpl: typeof fetch,
+  url: string | URL,
+  init?: RequestInit,
+  timeoutMs = INTEGRATION_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchImpl(url.toString(), {
+      ...init,
+      signal: init?.signal ?? controller.signal,
+    });
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === 'AbortError';
+    throw new IntegrationActionError(
+      isTimeout
+        ? `Tiempo de espera agotado (${Math.round(timeoutMs / 1000)}s) al consultar el servicio externo.`
+        : `Error de red al consultar el servicio externo: ${err instanceof Error ? err.message.slice(0, 140) : 'red no disponible'}.`,
+      isTimeout ? 504 : 502,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function mapUpstreamStatus(status: number): number {
+  if (
+    status === 400 ||
+    status === 401 ||
+    status === 403 ||
+    status === 404 ||
+    status === 429
+  ) {
+    return status;
+  }
+  return 502;
+}
+
+async function readErrorSnippet(res: Response): Promise<string> {
+  try {
+    const text = (await res.text()).replace(/\s+/g, ' ').trim();
+    return text ? ` — ${text.slice(0, 180)}` : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function exchangeGoogleIntegrationCode(
   params: {
     clientId: string;
@@ -40,15 +90,20 @@ export async function exchangeGoogleIntegrationCode(
     grant_type: 'authorization_code',
   });
 
-  const tokenRes = await fetchImpl('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  });
+  const tokenRes = await fetchWithTimeout(
+    fetchImpl,
+    'https://oauth2.googleapis.com/token',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    },
+  );
 
   if (!tokenRes.ok) {
+    const snippet = await readErrorSnippet(tokenRes);
     throw new IntegrationActionError(
-      `No se pudo completar OAuth de Google (HTTP ${tokenRes.status}).`,
+      `No se pudo completar OAuth de Google (HTTP ${tokenRes.status})${snippet}.`,
       400,
     );
   }
@@ -106,14 +161,19 @@ export async function refreshGoogleAccessToken(
     grant_type: 'refresh_token',
   });
 
-  const res = await fetchImpl('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  });
+  const res = await fetchWithTimeout(
+    fetchImpl,
+    'https://oauth2.googleapis.com/token',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    },
+  );
   if (!res.ok) {
+    const snippet = await readErrorSnippet(res);
     throw new IntegrationActionError(
-      `No se pudo refrescar el token de Google (HTTP ${res.status}). Reconecta la extensión.`,
+      `No se pudo refrescar el token de Google (HTTP ${res.status})${snippet}. Reconecta la extensión.`,
       401,
     );
   }
@@ -139,7 +199,7 @@ export async function validateProviderToken(
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ accountLabel: string; metadata: Record<string, unknown> }> {
   if (provider === 'github') {
-    const res = await fetchImpl('https://api.github.com/user', {
+    const res = await fetchWithTimeout(fetchImpl, 'https://api.github.com/user', {
       headers: {
         Authorization: `Bearer ${credential}`,
         Accept: 'application/vnd.github+json',
@@ -147,9 +207,10 @@ export async function validateProviderToken(
       },
     });
     if (!res.ok) {
+      const snippet = await readErrorSnippet(res);
       throw new IntegrationActionError(
-        `GitHub rechazó el token (HTTP ${res.status}).`,
-        401,
+        `GitHub rechazó el token (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
       );
     }
     const data = (await res.json()) as { login?: string; name?: string };
@@ -160,16 +221,21 @@ export async function validateProviderToken(
   }
 
   if (provider === 'notion') {
-    const res = await fetchImpl('https://api.notion.com/v1/users/me', {
-      headers: {
-        Authorization: `Bearer ${credential}`,
-        'Notion-Version': '2022-06-28',
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      'https://api.notion.com/v1/users/me',
+      {
+        headers: {
+          Authorization: `Bearer ${credential}`,
+          'Notion-Version': '2022-06-28',
+        },
       },
-    });
+    );
     if (!res.ok) {
+      const snippet = await readErrorSnippet(res);
       throw new IntegrationActionError(
-        `Notion rechazó el token (HTTP ${res.status}).`,
-        401,
+        `Notion rechazó el token (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
       );
     }
     const data = (await res.json()) as { name?: string; bot?: { workspace_name?: string } };
@@ -180,14 +246,15 @@ export async function validateProviderToken(
   }
 
   // Slack
-  const res = await fetchImpl('https://slack.com/api/auth.test', {
+  const res = await fetchWithTimeout(fetchImpl, 'https://slack.com/api/auth.test', {
     method: 'POST',
     headers: { Authorization: `Bearer ${credential}` },
   });
   if (!res.ok) {
+    const snippet = await readErrorSnippet(res);
     throw new IntegrationActionError(
-      `Slack no respondió correctamente (HTTP ${res.status}).`,
-      401,
+      `Slack no respondió correctamente (HTTP ${res.status})${snippet}.`,
+      mapUpstreamStatus(res.status),
     );
   }
   const data = (await res.json()) as {
@@ -247,14 +314,16 @@ async function execGoogleAction(
   const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
   if (action === 'test') {
-    const res = await fetchImpl(
+    const res = await fetchWithTimeout(
+      fetchImpl,
       'https://www.googleapis.com/oauth2/v3/userinfo',
       { headers: authHeaders },
     );
     if (!res.ok) {
+      const snippet = await readErrorSnippet(res);
       throw new IntegrationActionError(
-        `Google devolvió HTTP ${res.status}.`,
-        res.status === 401 ? 401 : 502,
+        `Google devolvió HTTP ${res.status}${snippet}.`,
+        mapUpstreamStatus(res.status),
       );
     }
     const info = (await res.json()) as { email?: string; name?: string };
@@ -271,11 +340,12 @@ async function execGoogleAction(
     url.searchParams.set('maxResults', String(maxResults));
     if (q) url.searchParams.set('q', q);
 
-    const listRes = await fetchImpl(url.toString(), { headers: authHeaders });
+    const listRes = await fetchWithTimeout(fetchImpl, url, { headers: authHeaders });
     if (!listRes.ok) {
+      const snippet = await readErrorSnippet(listRes);
       throw new IntegrationActionError(
-        `Gmail list falló (HTTP ${listRes.status}).`,
-        listRes.status === 401 ? 401 : 502,
+        `Gmail list falló (HTTP ${listRes.status})${snippet}.`,
+        mapUpstreamStatus(listRes.status),
       );
     }
     const listJson = (await listRes.json()) as {
@@ -326,7 +396,8 @@ async function execGoogleAction(
       );
     }
     const raw = encodeRfc2822Base64Url({ to, subject, body });
-    const sendRes = await fetchImpl(
+    const sendRes = await fetchWithTimeout(
+      fetchImpl,
       'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
       {
         method: 'POST',
@@ -335,9 +406,10 @@ async function execGoogleAction(
       },
     );
     if (!sendRes.ok) {
+      const snippet = await readErrorSnippet(sendRes);
       throw new IntegrationActionError(
-        `Gmail send falló (HTTP ${sendRes.status}).`,
-        sendRes.status === 401 ? 401 : 502,
+        `Gmail send falló (HTTP ${sendRes.status})${snippet}.`,
+        mapUpstreamStatus(sendRes.status),
       );
     }
     const sent = (await sendRes.json()) as { id?: string };
@@ -358,11 +430,12 @@ async function execGoogleAction(
     } else {
       url.searchParams.set('q', 'trashed = false');
     }
-    const res = await fetchImpl(url.toString(), { headers: authHeaders });
+    const res = await fetchWithTimeout(fetchImpl, url, { headers: authHeaders });
     if (!res.ok) {
+      const snippet = await readErrorSnippet(res);
       throw new IntegrationActionError(
-        `Google Drive falló (HTTP ${res.status}).`,
-        res.status === 401 ? 401 : 502,
+        `Google Drive falló (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
       );
     }
     const json = (await res.json()) as {
@@ -393,11 +466,12 @@ async function execGoogleAction(
       : isGoogleSheet
         ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=text/csv`
         : `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
-    const res = await fetchImpl(url, { headers: authHeaders });
+    const res = await fetchWithTimeout(fetchImpl, url, { headers: authHeaders });
     if (!res.ok) {
+      const snippet = await readErrorSnippet(res);
       throw new IntegrationActionError(
-        `No se pudo leer el archivo de Drive (HTTP ${res.status}).`,
-        502,
+        `No se pudo leer el archivo de Drive (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
       );
     }
     const content = (await res.text()).slice(0, 20_000);
@@ -415,11 +489,12 @@ async function execGoogleAction(
     url.searchParams.set('orderBy', 'startTime');
     url.searchParams.set('timeMin', new Date().toISOString());
     url.searchParams.set('maxResults', String(Math.min(15, Number(params.maxResults ?? 8))));
-    const res = await fetchImpl(url.toString(), { headers: authHeaders });
+    const res = await fetchWithTimeout(fetchImpl, url, { headers: authHeaders });
     if (!res.ok) {
+      const snippet = await readErrorSnippet(res);
       throw new IntegrationActionError(
-        `Google Calendar falló (HTTP ${res.status}).`,
-        res.status === 401 ? 401 : 502,
+        `Google Calendar falló (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
       );
     }
     const json = (await res.json()) as {
@@ -453,7 +528,8 @@ async function execGoogleAction(
         400,
       );
     }
-    const res = await fetchImpl(
+    const res = await fetchWithTimeout(
+      fetchImpl,
       'https://www.googleapis.com/calendar/v3/calendars/primary/events',
       {
         method: 'POST',
@@ -468,9 +544,10 @@ async function execGoogleAction(
       },
     );
     if (!res.ok) {
+      const snippet = await readErrorSnippet(res);
       throw new IntegrationActionError(
-        `No se pudo crear el evento (HTTP ${res.status}).`,
-        502,
+        `No se pudo crear el evento (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
       );
     }
     const created = (await res.json()) as { id?: string; htmlLink?: string };
@@ -507,12 +584,17 @@ async function execGitHubAction(
   }
 
   if (action === 'list_repos') {
-    const res = await fetchImpl(
+    const res = await fetchWithTimeout(
+      fetchImpl,
       'https://api.github.com/user/repos?sort=updated&per_page=10',
       { headers },
     );
     if (!res.ok) {
-      throw new IntegrationActionError(`GitHub repos falló (HTTP ${res.status}).`, 502);
+      const snippet = await readErrorSnippet(res);
+      throw new IntegrationActionError(
+        `GitHub repos falló (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
+      );
     }
     const repos = (await res.json()) as Array<{
       full_name: string;
@@ -536,12 +618,17 @@ async function execGitHubAction(
     if (!repo || !repo.includes('/')) {
       throw new IntegrationActionError('list_issues requiere repo (owner/repo).', 400);
     }
-    const res = await fetchImpl(
+    const res = await fetchWithTimeout(
+      fetchImpl,
       `https://api.github.com/repos/${repo}/issues?state=open&per_page=10`,
       { headers },
     );
     if (!res.ok) {
-      throw new IntegrationActionError(`GitHub issues falló (HTTP ${res.status}).`, 502);
+      const snippet = await readErrorSnippet(res);
+      throw new IntegrationActionError(
+        `GitHub issues falló (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
+      );
     }
     const issues = (await res.json()) as Array<{
       number: number;
@@ -568,15 +655,20 @@ async function execGitHubAction(
         400,
       );
     }
-    const res = await fetchImpl(`https://api.github.com/repos/${repo}/issues`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, body }),
-    });
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      `https://api.github.com/repos/${repo}/issues`,
+      {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, body }),
+      },
+    );
     if (!res.ok) {
+      const snippet = await readErrorSnippet(res);
       throw new IntegrationActionError(
-        `No se pudo crear el issue (HTTP ${res.status}).`,
-        502,
+        `No se pudo crear el issue (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
       );
     }
     const created = (await res.json()) as { number: number; html_url: string };
@@ -611,13 +703,17 @@ async function execNotionAction(
 
   if (action === 'search') {
     const query = typeof params.query === 'string' ? params.query.trim() : '';
-    const res = await fetchImpl('https://api.notion.com/v1/search', {
+    const res = await fetchWithTimeout(fetchImpl, 'https://api.notion.com/v1/search', {
       method: 'POST',
       headers,
       body: JSON.stringify({ query, page_size: 8 }),
     });
     if (!res.ok) {
-      throw new IntegrationActionError(`Notion search falló (HTTP ${res.status}).`, 502);
+      const snippet = await readErrorSnippet(res);
+      throw new IntegrationActionError(
+        `Notion search falló (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
+      );
     }
     const json = (await res.json()) as {
       results?: Array<{
@@ -649,14 +745,16 @@ async function execNotionAction(
     if (!pageId) {
       throw new IntegrationActionError('read_page requiere pageId.', 400);
     }
-    const res = await fetchImpl(
+    const res = await fetchWithTimeout(
+      fetchImpl,
       `https://api.notion.com/v1/blocks/${encodeURIComponent(pageId)}/children?page_size=50`,
       { headers },
     );
     if (!res.ok) {
+      const snippet = await readErrorSnippet(res);
       throw new IntegrationActionError(
-        `No se pudo leer la página de Notion (HTTP ${res.status}).`,
-        502,
+        `No se pudo leer la página de Notion (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
       );
     }
     const json = (await res.json()) as {
@@ -702,12 +800,17 @@ async function execSlackAction(
   }
 
   if (action === 'list_channels') {
-    const res = await fetchImpl(
+    const res = await fetchWithTimeout(
+      fetchImpl,
       'https://slack.com/api/conversations.list?limit=15&types=public_channel,private_channel',
       { headers },
     );
     if (!res.ok) {
-      throw new IntegrationActionError(`Slack falló (HTTP ${res.status}).`, 502);
+      const snippet = await readErrorSnippet(res);
+      throw new IntegrationActionError(
+        `Slack falló (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
+      );
     }
     const json = (await res.json()) as {
       ok?: boolean;
@@ -741,15 +844,20 @@ async function execSlackAction(
         400,
       );
     }
-    const res = await fetchImpl('https://slack.com/api/chat.postMessage', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ channel, text }),
-    });
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      'https://slack.com/api/chat.postMessage',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ channel, text }),
+      },
+    );
     if (!res.ok) {
+      const snippet = await readErrorSnippet(res);
       throw new IntegrationActionError(
-        `Slack post_message falló (HTTP ${res.status}).`,
-        502,
+        `Slack post_message falló (HTTP ${res.status})${snippet}.`,
+        mapUpstreamStatus(res.status),
       );
     }
     const json = (await res.json()) as { ok?: boolean; error?: string; ts?: string };

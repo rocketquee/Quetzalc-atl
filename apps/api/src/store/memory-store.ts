@@ -863,6 +863,32 @@ export class InMemoryDataStore implements DataStore {
     return record;
   }
 
+  async updateProviderKey(
+    keyId: string,
+    patch: {
+      label?: string;
+      status?: 'active' | 'invalid';
+      monthlyBudgetUsd?: number | null;
+      maskedPreview?: string;
+      envelope?: StoredProviderKey['envelope'];
+    },
+  ): Promise<StoredProviderKey | null> {
+    const record = this.keys.get(keyId);
+    if (!record) return null;
+    if (patch.label !== undefined) record.label = patch.label;
+    if (patch.status !== undefined) record.status = patch.status;
+    if (patch.monthlyBudgetUsd !== undefined) {
+      record.monthlyBudgetUsd = patch.monthlyBudgetUsd;
+    }
+    if (patch.maskedPreview !== undefined) {
+      record.maskedPreview = patch.maskedPreview;
+    }
+    if (patch.envelope !== undefined) {
+      record.envelope = patch.envelope;
+    }
+    return record;
+  }
+
   async updateProviderKeyValidation(
     keyId: string,
     status: 'active' | 'invalid',

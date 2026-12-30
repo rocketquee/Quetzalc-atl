@@ -23,6 +23,7 @@ import { detectLeakedSecrets, type EnvelopeCipher } from '@quetzalcoatl/crypto';
 import type { AppConfig } from '../config.js';
 import { authenticateRequest, requireWorkspaceRole } from '../auth/rbac.js';
 import type { DataStore } from '../store/types.js';
+import { safeDecryptSecret } from '../utils/safe-decrypt.js';
 
 const DEFAULT_CHAT_PROVIDER: AIProvider = 'openrouter';
 const DEFAULT_CHAT_MODEL = 'openai/gpt-4o-mini';
@@ -66,6 +67,7 @@ export async function registerChatRoutes(
     customAdapter?: AIProviderAdapter;
     requiresApiKey: boolean;
     deletedCustom?: boolean;
+    decryptError?: string;
   }> {
     const localPassThroughKey =
       typeof localHeader === 'string' && localHeader.trim().length > 0
@@ -90,12 +92,19 @@ export async function registerChatRoutes(
         k.envelope !== null,
     );
 
-    let personalVaultKey = personalRecord?.envelope
-      ? await cipher.decryptSecret(personalRecord.envelope)
-      : undefined;
-    let workspaceVaultKey = workspaceRecord?.envelope
-      ? await cipher.decryptSecret(workspaceRecord.envelope)
-      : undefined;
+    let decryptError: string | undefined;
+    let personalVaultKey: string | undefined;
+    if (personalRecord?.envelope) {
+      const dec = await safeDecryptSecret(cipher, personalRecord.envelope);
+      if (dec.ok) personalVaultKey = dec.value;
+      else decryptError = dec.error;
+    }
+    let workspaceVaultKey: string | undefined;
+    if (workspaceRecord?.envelope) {
+      const dec = await safeDecryptSecret(cipher, workspaceRecord.envelope);
+      if (dec.ok) workspaceVaultKey = dec.value;
+      else decryptError ??= dec.error;
+    }
 
     if (isCustomProviderId(provider)) {
       const custom = await store.getCustomProvider(workspaceId, provider);
@@ -109,10 +118,14 @@ export async function registerChatRoutes(
         };
       }
       if (!personalVaultKey && custom.scope === 'personal' && custom.envelope) {
-        personalVaultKey = await cipher.decryptSecret(custom.envelope);
+        const dec = await safeDecryptSecret(cipher, custom.envelope);
+        if (dec.ok) personalVaultKey = dec.value;
+        else decryptError ??= dec.error;
       }
       if (!workspaceVaultKey && custom.scope === 'workspace' && custom.envelope) {
-        workspaceVaultKey = await cipher.decryptSecret(custom.envelope);
+        const dec = await safeDecryptSecret(cipher, custom.envelope);
+        if (dec.ok) workspaceVaultKey = dec.value;
+        else decryptError ??= dec.error;
       }
       const customAdapter = createAdapterFromDefinition({
         id: custom.providerId,
@@ -140,6 +153,7 @@ export async function registerChatRoutes(
         workspaceVaultKey,
         customAdapter,
         requiresApiKey: custom.requiresApiKey,
+        decryptError,
       };
     }
 
@@ -152,6 +166,7 @@ export async function registerChatRoutes(
       personalVaultKey,
       workspaceVaultKey,
       requiresApiKey: builtinAdapter?.requiresApiKey ?? true,
+      decryptError,
     };
   }
 
@@ -234,6 +249,17 @@ export async function registerChatRoutes(
           error:
             'Este proveedor personalizado fue eliminado. Selecciona otro proveedor para continuar.',
           code: 'CUSTOM_PROVIDER_DELETED',
+        });
+      }
+      if (
+        !resolvedInfo.localPassThroughKey &&
+        !resolvedInfo.personalVaultKey &&
+        !resolvedInfo.workspaceVaultKey &&
+        resolvedInfo.decryptError
+      ) {
+        return reply.code(400).send({
+          error: resolvedInfo.decryptError,
+          code: 'KMS_DECRYPT_FAILED',
         });
       }
 
@@ -629,6 +655,13 @@ export async function registerChatRoutes(
       workspaceVaultKey: resolvedInfo.workspaceVaultKey,
     });
     if (!resolvedKey && resolvedInfo.requiresApiKey) {
+      if (resolvedInfo.decryptError) {
+        return reply.code(400).send({
+          error: resolvedInfo.decryptError,
+          code: 'KMS_DECRYPT_FAILED',
+          provider,
+        });
+      }
       return reply.code(422).send({
         error: `Falta configurar una API key activa para ${provider}. Configúrala en Providers & Keys antes de enviar mensajes.`,
         code: 'MISSING_BYOK_KEY',

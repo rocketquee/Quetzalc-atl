@@ -12,7 +12,7 @@ import {
   type IntegrationProvider,
   type UserIntegrationSummary,
 } from '@quetzalcoatl/contracts';
-import { api, generateBrowserPkcePair } from '../lib/api.ts';
+import { api, formatApiError, generateBrowserPkcePair } from '../lib/api.ts';
 import { BrandIcon, type BrandId } from '../components/brand/BrandIcon.tsx';
 import { isTauriRuntime } from '../lib/keychain.ts';
 import {
@@ -137,11 +137,7 @@ export function ExtensionsModule({
       }));
       await onRefresh();
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo conectar Google Workspace.',
-      );
+      setError(formatApiError(err, 'No se pudo conectar Google Workspace.'));
     } finally {
       setBusyProvider(null);
     }
@@ -173,9 +169,7 @@ export function ExtensionsModule({
       await onRefresh();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : `No se pudo validar ${PROVIDER_META[provider].name}.`,
+        formatApiError(err, `No se pudo validar ${PROVIDER_META[provider].name}.`),
       );
     } finally {
       setBusyProvider(null);
@@ -194,11 +188,7 @@ export function ExtensionsModule({
       });
       await onRefresh();
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo desconectar la extensión.',
-      );
+      setError(formatApiError(err, 'No se pudo desconectar la extensión.'));
     } finally {
       setBusyProvider(null);
     }
@@ -222,8 +212,7 @@ export function ExtensionsModule({
         ...prev,
         [provider]: {
           ok: false,
-          message:
-            err instanceof Error ? err.message : 'Falló la prueba de conexión.',
+          message: formatApiError(err, 'Falló la prueba de conexión.'),
         },
       }));
     } finally {

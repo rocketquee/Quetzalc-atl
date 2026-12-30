@@ -45,6 +45,7 @@ import type {
   StoredCustomProvider,
   StoredProviderKey,
 } from '../store/types.js';
+import { safeDecryptSecret } from '../utils/safe-decrypt.js';
 
 function maskCustomProvider(record: StoredCustomProvider): CustomProviderRecord {
   const { envelope: _neverExpose, ...publicFields } = record;
@@ -578,6 +579,8 @@ export async function registerAiRoutes(
       let resolvedSource: EffectiveKeySource = 'none';
       let targetRecordId: string | undefined;
 
+      let decryptErrorMessage: string | undefined;
+
       if (parsed.data.keyId) {
         const record = await store.getProviderKeyById(parsed.data.keyId);
         if (!record || record.workspaceId !== workspaceId) {
@@ -601,7 +604,27 @@ export async function registerAiRoutes(
           plaintextKey = localKey;
           resolvedSource = 'local_keychain';
         } else if (record.envelope) {
-          plaintextKey = await cipher.decryptSecret(record.envelope);
+          const dec = await safeDecryptSecret(cipher, record.envelope);
+          if (!dec.ok) {
+            return reply.code(400).send({
+              error: dec.error,
+              code: 'KMS_DECRYPT_FAILED',
+              validation: {
+                valid: false,
+                provider: parsed.data.provider,
+                checkedAt: new Date().toISOString(),
+                statusLabel: 'Re-guardar llave (KMS)',
+                errorCode: 'AUTH_401',
+                source:
+                  record.scope === 'workspace'
+                    ? 'workspace_vault'
+                    : 'personal_vault',
+                reason: dec.error,
+                levels: { authNetwork: 'failed', inference: 'skipped' },
+              },
+            });
+          }
+          plaintextKey = dec.value;
           resolvedSource =
             record.scope === 'workspace' ? 'workspace_vault' : 'personal_vault';
         }
@@ -622,16 +645,25 @@ export async function registerAiRoutes(
           parsed.data.provider,
         );
 
-        const personalVaultKey = personalVault?.envelope
-          ? await cipher.decryptSecret(personalVault.envelope)
-          : customRecord?.scope === 'personal' && customRecord.envelope
-            ? await cipher.decryptSecret(customRecord.envelope)
-            : undefined;
-        const workspaceVaultKey = workspaceVault?.envelope
-          ? await cipher.decryptSecret(workspaceVault.envelope)
-          : customRecord?.scope === 'workspace' && customRecord.envelope
-            ? await cipher.decryptSecret(customRecord.envelope)
-            : undefined;
+        let personalVaultKey: string | undefined;
+        const personalEnv =
+          personalVault?.envelope ??
+          (customRecord?.scope === 'personal' ? customRecord.envelope : null);
+        if (personalEnv) {
+          const dec = await safeDecryptSecret(cipher, personalEnv);
+          if (dec.ok) personalVaultKey = dec.value;
+          else decryptErrorMessage = dec.error;
+        }
+
+        let workspaceVaultKey: string | undefined;
+        const workspaceEnv =
+          workspaceVault?.envelope ??
+          (customRecord?.scope === 'workspace' ? customRecord.envelope : null);
+        if (workspaceEnv) {
+          const dec = await safeDecryptSecret(cipher, workspaceEnv);
+          if (dec.ok) workspaceVaultKey = dec.value;
+          else decryptErrorMessage ??= dec.error;
+        }
 
         const effective = resolveEffectiveApiKey({
           provider: parsed.data.provider,
@@ -653,6 +685,22 @@ export async function registerAiRoutes(
       }
 
       if (!plaintextKey && adapter.requiresApiKey) {
+        if (decryptErrorMessage) {
+          return reply.code(400).send({
+            error: decryptErrorMessage,
+            code: 'KMS_DECRYPT_FAILED',
+            validation: {
+              valid: false,
+              provider: parsed.data.provider,
+              checkedAt: new Date().toISOString(),
+              statusLabel: 'Re-guardar llave (KMS)',
+              errorCode: 'AUTH_401',
+              source: 'none',
+              reason: decryptErrorMessage,
+              levels: { authNetwork: 'failed', inference: 'skipped' },
+            },
+          });
+        }
         return reply.code(400).send({
           error: `No hay API key disponible para ${parsed.data.provider}.`,
           validation: {
@@ -775,6 +823,7 @@ export async function registerAiRoutes(
           : undefined;
 
       let apiKey = parsed.data.apiKey?.trim() ?? localKey;
+      let syncDecryptError: string | undefined;
       if (!apiKey) {
         const storedKeys = await store.listProviderKeys(
           workspaceId,
@@ -785,16 +834,24 @@ export async function registerAiRoutes(
           storedKeys,
           parsed.data.provider,
         );
-        const personalVaultKey = personalVault?.envelope
-          ? await cipher.decryptSecret(personalVault.envelope)
-          : customRecord?.scope === 'personal' && customRecord.envelope
-            ? await cipher.decryptSecret(customRecord.envelope)
-            : undefined;
-        const workspaceVaultKey = workspaceVault?.envelope
-          ? await cipher.decryptSecret(workspaceVault.envelope)
-          : customRecord?.scope === 'workspace' && customRecord.envelope
-            ? await cipher.decryptSecret(customRecord.envelope)
-            : undefined;
+        let personalVaultKey: string | undefined;
+        const personalEnv =
+          personalVault?.envelope ??
+          (customRecord?.scope === 'personal' ? customRecord.envelope : null);
+        if (personalEnv) {
+          const dec = await safeDecryptSecret(cipher, personalEnv);
+          if (dec.ok) personalVaultKey = dec.value;
+          else syncDecryptError = dec.error;
+        }
+        let workspaceVaultKey: string | undefined;
+        const workspaceEnv =
+          workspaceVault?.envelope ??
+          (customRecord?.scope === 'workspace' ? customRecord.envelope : null);
+        if (workspaceEnv) {
+          const dec = await safeDecryptSecret(cipher, workspaceEnv);
+          if (dec.ok) workspaceVaultKey = dec.value;
+          else syncDecryptError ??= dec.error;
+        }
         apiKey = resolveEffectiveApiKey({
           provider: parsed.data.provider,
           localPassThroughKey: localKey,
@@ -804,6 +861,12 @@ export async function registerAiRoutes(
       }
 
       if (!apiKey && adapter.requiresApiKey) {
+        if (syncDecryptError) {
+          return reply.code(400).send({
+            error: syncDecryptError,
+            code: 'KMS_DECRYPT_FAILED',
+          });
+        }
         return reply.code(400).send({
           error: `Configura una API key para ${adapter.displayName} antes de sincronizar modelos.`,
         });
@@ -1094,12 +1157,25 @@ export async function registerAiRoutes(
       storedKeys,
       selectedProvider,
     );
-    const personalVaultKey = personalVault?.envelope
-      ? await cipher.decryptSecret(personalVault.envelope)
-      : undefined;
-    const workspaceVaultKey = workspaceVault?.envelope
-      ? await cipher.decryptSecret(workspaceVault.envelope)
-      : undefined;
+    let imageDecryptError: string | undefined;
+    let personalVaultKey: string | undefined;
+    if (personalVault?.envelope) {
+      const dec = await safeDecryptSecret(cipher, personalVault.envelope);
+      if (dec.ok) personalVaultKey = dec.value;
+      else imageDecryptError = dec.error;
+    }
+    let workspaceVaultKey: string | undefined;
+    if (workspaceVault?.envelope) {
+      const dec = await safeDecryptSecret(cipher, workspaceVault.envelope);
+      if (dec.ok) workspaceVaultKey = dec.value;
+      else imageDecryptError ??= dec.error;
+    }
+    if (!localKey && !personalVaultKey && !workspaceVaultKey && imageDecryptError) {
+      return reply.code(400).send({
+        error: imageDecryptError,
+        code: 'KMS_DECRYPT_FAILED',
+      });
+    }
 
     const adapter = router.getAdapter(selectedProvider);
     const defaultImageModel =

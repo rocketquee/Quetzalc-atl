@@ -70,9 +70,11 @@ import {
 import { TerminalPanel } from './components/workspace/TerminalPanel.tsx';
 import {
   api,
+  ApiHttpError,
   getServerWakeState,
   onApiLog,
   onServerWakeState,
+  registerSessionRefresher,
   type ApiLogEntry,
   type HealthResponse,
   type ProviderInfo,
@@ -101,8 +103,11 @@ import {
 import {
   defaultProviderPrefs,
   loadProviderPrefs,
+  loadSyncedModelsCache,
   saveProviderPrefs,
+  saveSyncedModelsCache,
   type ProviderWorkspacePrefs,
+  type SyncedProviderCacheEntry,
 } from './lib/providers-catalog.ts';
 import { PHASE1_DIFF_PREVIEWS } from './lib/workspace-data.ts';
 import { AuditModule } from './modules/AuditModule.tsx';
@@ -200,6 +205,8 @@ function userInitials(name: string): string {
 
 export function App() {
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
+  const sessionRef = useRef<AuthSessionResponse | null>(null);
+  sessionRef.current = session;
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(
     null,
   );
@@ -244,16 +251,19 @@ export function App() {
   const [customProviders, setCustomProviders] = useState<CustomProviderRecord[]>(
     [],
   );
-  const [syncedModelsByProvider, setSyncedModelsByProvider] = useState<
-    Record<string, CatalogModel[]>
+  const [syncedModelsCache, setSyncedModelsCache] = useState<
+    Record<string, SyncedProviderCacheEntry>
   >({});
 
-  const handleSyncedProviderModels = useCallback(
-    (providerId: string, models: CatalogModel[]) => {
-      setSyncedModelsByProvider((prev) => ({ ...prev, [providerId]: models }));
-    },
-    [],
-  );
+  const syncedModelsByProvider = useMemo(() => {
+    const map: Record<string, CatalogModel[]> = {};
+    for (const [provId, entry] of Object.entries(syncedModelsCache)) {
+      if (Array.isArray(entry.models) && entry.models.length > 0) {
+        map[provId] = entry.models;
+      }
+    }
+    return map;
+  }, [syncedModelsCache]);
 
   const [context, setContext] = useState<ContextSnapshot | null>(null);
   const [keys, setKeys] = useState<MaskedProviderKey[]>([]);
@@ -371,7 +381,21 @@ export function App() {
   useEffect(() => {
     if (!workspaceId) return;
     setProviderPrefs(loadProviderPrefs(workspaceId));
+    setSyncedModelsCache(loadSyncedModelsCache(workspaceId));
   }, [workspaceId]);
+
+  const handleSyncedProviderCacheUpdate = useCallback(
+    (providerId: string, entry: SyncedProviderCacheEntry) => {
+      setSyncedModelsCache((prev) => {
+        const next = { ...prev, [providerId]: entry };
+        if (workspaceId) {
+          saveSyncedModelsCache(workspaceId, next);
+        }
+        return next;
+      });
+    },
+    [workspaceId],
+  );
 
   const handleToggleProvider = useCallback(
     (id: string) => {
@@ -530,6 +554,50 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [session]);
 
+  const refreshActiveSession = useCallback(async (): Promise<string | null> => {
+    const rt =
+      sessionRef.current?.refreshToken ??
+      (isTauriRuntime()
+        ? await keychainGet('session:refreshToken').catch(() => null)
+        : null);
+    if (!rt) return null;
+    try {
+      const next = await api.refresh(rt);
+      if (isTauriRuntime()) {
+        await keychainSet('session:refreshToken', next.refreshToken).catch(
+          () => {},
+        );
+      }
+      setSession(next);
+      return next.accessToken;
+    } catch (err) {
+      if (
+        err instanceof ApiHttpError &&
+        (err.status === 401 || err.status === 403)
+      ) {
+        if (isTauriRuntime()) {
+          await keychainDelete('session:refreshToken').catch(() => {});
+        }
+        setSession(null);
+      }
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    registerSessionRefresher(refreshActiveSession);
+    return () => registerSessionRefresher(null);
+  }, [refreshActiveSession]);
+
+  useEffect(() => {
+    if (!session) return;
+    const ttlMs = Math.max(60_000, (session.expiresInSeconds - 180) * 1000);
+    const timer = window.setTimeout(() => {
+      void refreshActiveSession();
+    }, ttlMs);
+    return () => window.clearTimeout(timer);
+  }, [session, refreshActiveSession]);
+
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let cancelled = false;
@@ -541,8 +609,13 @@ export function App() {
         await keychainSet('session:refreshToken', refreshed.refreshToken);
         setSession(refreshed);
       })
-      .catch(async () => {
-        await keychainDelete('session:refreshToken').catch(() => {});
+      .catch(async (err) => {
+        if (
+          err instanceof ApiHttpError &&
+          (err.status === 401 || err.status === 403)
+        ) {
+          await keychainDelete('session:refreshToken').catch(() => {});
+        }
       });
     return () => {
       cancelled = true;
@@ -1458,7 +1531,8 @@ export function App() {
                   onDeleteCustomProvider={handleDeleteCustomProvider}
                   onKeysChange={setKeys}
                   onModelsRefresh={loadWorkspaceData}
-                  onSyncedProviderModels={handleSyncedProviderModels}
+                  syncedModelsCache={syncedModelsCache}
+                  onSyncedProviderCacheUpdate={handleSyncedProviderCacheUpdate}
                 />
               )}
               {activeNav === 'settings' && (

@@ -36,8 +36,16 @@ export function normalizeGeminiModelId(raw: string): string {
 
 export const GEMINI_DEFAULT_MODELS: ModelDescriptor[] = [
   {
-    id: 'gemini-2.5-pro',
-    label: 'Gemini 2.5 Pro',
+    id: 'gemini-3.8-flash',
+    label: 'Gemini 3.8 Flash',
+    provider: 'gemini',
+    brand: 'Google',
+    modality: 'multimodal',
+    supportsPromptCaching: true,
+  },
+  {
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash Lite',
     provider: 'gemini',
     brand: 'Google',
     modality: 'multimodal',
@@ -102,10 +110,11 @@ export function createGeminiAdapter(
     ): Promise<KeyValidationResult> {
       const checkedAt = new Date().toISOString();
       const startedAt = Date.now();
-      const testModelId = options?.modelId?.trim()
+      const initialModelId = options?.modelId?.trim()
         ? normalizeGeminiModelId(options.modelId)
         : def.defaultModels[0]?.id;
       let availableModelsCount: number | undefined;
+      let liveRankedModelIds: string[] = [];
 
       // Level 1: Auth / Network via GET /models using header (never expose key in query string)
       try {
@@ -130,15 +139,43 @@ export function createGeminiAdapter(
             errorCode: info.code,
             reason: info.reason,
             latencyMs: Math.max(0, Date.now() - startedAt),
-            testedModelId: testModelId,
+            testedModelId: initialModelId,
             levels: { authNetwork: 'failed', inference: 'skipped' },
           };
         }
         try {
-          const json = (await res.json()) as { models?: unknown[] };
-          availableModelsCount = Array.isArray(json.models)
-            ? json.models.length
-            : def.defaultModels.length;
+          const json = (await res.json()) as {
+            models?: Array<{
+              name?: string;
+              displayName?: string;
+              supportedGenerationMethods?: string[];
+            }>;
+          };
+          const rawList = Array.isArray(json.models) ? json.models : [];
+          availableModelsCount =
+            rawList.length > 0 ? rawList.length : def.defaultModels.length;
+          const descriptors: ModelDescriptor[] = rawList
+            .filter(
+              (m) =>
+                typeof m.name === 'string' &&
+                (!Array.isArray(m.supportedGenerationMethods) ||
+                  m.supportedGenerationMethods.length === 0 ||
+                  m.supportedGenerationMethods.includes('generateContent')),
+            )
+            .map((m) => {
+              const cleanId = normalizeGeminiModelId(m.name!);
+              return {
+                id: cleanId,
+                label: m.displayName ?? cleanId,
+                provider: def.id,
+                brand: 'Google',
+                modality: 'multimodal' as const,
+                supportsPromptCaching: true,
+              };
+            });
+          liveRankedModelIds = rankAndFilterModels(descriptors).models.map(
+            (m) => m.id,
+          );
         } catch {
           availableModelsCount = def.defaultModels.length;
         }
@@ -156,12 +193,12 @@ export function createGeminiAdapter(
           errorCode: info.code,
           reason: info.reason,
           latencyMs: Math.max(0, Date.now() - startedAt),
-          testedModelId: testModelId,
+          testedModelId: initialModelId,
           levels: { authNetwork: 'failed', inference: 'skipped' },
         };
       }
 
-      if (options?.skipInferenceCheck || !testModelId) {
+      if (options?.skipInferenceCheck || !initialModelId) {
         return {
           valid: true,
           provider: def.id,
@@ -171,37 +208,67 @@ export function createGeminiAdapter(
           errorCode: 'OK',
           latencyMs: Math.max(0, Date.now() - startedAt),
           availableModelsCount,
-          testedModelId: testModelId,
+          testedModelId: initialModelId,
+          recommendedModelId: liveRankedModelIds[0] ?? initialModelId,
           levels: { authNetwork: 'ok', inference: 'skipped' },
         };
       }
 
-      // Level 2: Minimal inference check
-      try {
-        const inferRes = await fetchWithTimeout(
-          `${baseUrl}/models/${encodeURIComponent(testModelId)}:generateContent`,
-          {
-            method: 'POST',
-            headers: authHeaders(apiKey),
-            body: JSON.stringify({
-              contents: [
-                { role: 'user', parts: [{ text: 'Responde solo: OK' }] },
-              ],
-              generationConfig: { maxOutputTokens: 5 },
-            }),
-          },
-          PROVIDER_TIMEOUTS_MS.test,
-          fetchImpl,
-          options?.signal,
-        );
-        const latencyMs = Math.max(0, Date.now() - startedAt);
-        if (!inferRes.ok) {
+      // Level 2: Minimal inference check with auto-recovery on 410/404 (max 2 fallback retries)
+      const candidates = [
+        initialModelId,
+        ...liveRankedModelIds.filter((id) => id !== initialModelId),
+      ].slice(0, 3);
+
+      let lastFailure: KeyValidationResult | null = null;
+      let firstRetiredStatus: number | null = null;
+      for (let i = 0; i < candidates.length; i += 1) {
+        const currentModelId = candidates[i]!;
+        const isFallback = i > 0;
+        try {
+          const inferRes = await fetchWithTimeout(
+            `${baseUrl}/models/${encodeURIComponent(currentModelId)}:generateContent`,
+            {
+              method: 'POST',
+              headers: authHeaders(apiKey),
+              body: JSON.stringify({
+                contents: [
+                  { role: 'user', parts: [{ text: 'Responde solo: OK' }] },
+                ],
+                generationConfig: { maxOutputTokens: 5 },
+              }),
+            },
+            PROVIDER_TIMEOUTS_MS.test,
+            fetchImpl,
+            options?.signal,
+          );
+          const latencyMs = Math.max(0, Date.now() - startedAt);
+          if (inferRes.ok) {
+            return {
+              valid: true,
+              provider: def.id,
+              checkedAt,
+              statusCode: inferRes.status,
+              statusLabel: 'OK',
+              errorCode: 'OK',
+              latencyMs,
+              availableModelsCount,
+              testedModelId: currentModelId,
+              recommendedModelId: currentModelId,
+              fallbackApplied: isFallback,
+              levels: { authNetwork: 'ok', inference: 'ok' },
+              reason: isFallback
+                ? `El modelo anterior (${initialModelId}) devolvió HTTP ${firstRetiredStatus ?? 404}; verificado automáticamente con ${currentModelId}.`
+                : `Auth/red e inferencia verificadas (${currentModelId}).`,
+            };
+          }
+
           const info = classifyProviderHttpStatus(
             inferRes.status,
             def.displayName,
           );
           const upstreamDetail = await extractSafeProviderErrorDetail(inferRes);
-          return {
+          lastFailure = {
             valid: false,
             provider: def.id,
             checkedAt,
@@ -210,46 +277,54 @@ export function createGeminiAdapter(
             errorCode: info.code,
             reason:
               inferRes.status === 410
-                ? `El modelo seleccionado (${testModelId}) ya fue retirado por el proveedor. Selecciona otro modelo en el selector.`
-                : `${info.reason} (modelo: ${testModelId})${upstreamDetail ? ` — ${upstreamDetail}` : ''}`,
+                ? `El modelo seleccionado (${currentModelId}) ya fue retirado por el proveedor. Selecciona otro modelo en el selector.`
+                : `${info.reason} (modelo: ${currentModelId})${upstreamDetail ? ` — ${upstreamDetail}` : ''}`,
             latencyMs,
             availableModelsCount,
-            testedModelId: testModelId,
+            testedModelId: currentModelId,
+            levels: { authNetwork: 'ok', inference: 'failed' },
+          };
+
+          if (inferRes.status === 410 || inferRes.status === 404) {
+            if (firstRetiredStatus === null) firstRetiredStatus = inferRes.status;
+            continue;
+          }
+          return lastFailure;
+        } catch (err) {
+          const info = classifyNetworkError(
+            err,
+            def.displayName,
+            PROVIDER_TIMEOUTS_MS.test,
+          );
+          return {
+            valid: false,
+            provider: def.id,
+            checkedAt,
+            statusLabel: info.statusLabel,
+            errorCode: info.code,
+            reason: info.reason,
+            latencyMs: Math.max(0, Date.now() - startedAt),
+            availableModelsCount,
+            testedModelId: currentModelId,
             levels: { authNetwork: 'ok', inference: 'failed' },
           };
         }
-        return {
-          valid: true,
-          provider: def.id,
-          checkedAt,
-          statusCode: inferRes.status,
-          statusLabel: 'OK',
-          errorCode: 'OK',
-          latencyMs,
-          availableModelsCount,
-          testedModelId: testModelId,
-          levels: { authNetwork: 'ok', inference: 'ok' },
-          reason: `Auth/red e inferencia verificadas (${testModelId}).`,
-        };
-      } catch (err) {
-        const info = classifyNetworkError(
-          err,
-          def.displayName,
-          PROVIDER_TIMEOUTS_MS.test,
-        );
-        return {
+      }
+
+      return (
+        lastFailure ?? {
           valid: false,
           provider: def.id,
           checkedAt,
-          statusLabel: info.statusLabel,
-          errorCode: info.code,
-          reason: info.reason,
+          statusLabel: 'Error de conexión',
+          errorCode: 'UNKNOWN',
+          reason: `No se pudo verificar ningún modelo en ${def.displayName}.`,
           latencyMs: Math.max(0, Date.now() - startedAt),
           availableModelsCount,
-          testedModelId: testModelId,
+          testedModelId: initialModelId,
           levels: { authNetwork: 'ok', inference: 'failed' },
-        };
-      }
+        }
+      );
     },
 
     async listModels(

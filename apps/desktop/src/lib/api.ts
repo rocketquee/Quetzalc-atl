@@ -68,26 +68,47 @@ import type {
   WorkspaceRole,
   WorkspaceWarning,
 } from '@quetzalcoatl/contracts';
+import { isTauriRuntime } from './keychain.ts';
 
 const API_STORAGE_KEY = 'quetzalcoatl.apiBaseUrl';
+const ALLOW_LOCAL_API_IN_PROD_KEY = 'quetzalcoatl.allowLocalApiInProd';
 export const PRODUCTION_API_TARGET = 'https://quetzalc-atl.onrender.com';
 export const DEV_API_TARGET = 'http://127.0.0.1:3001';
 export const DEFAULT_API_TARGET = import.meta.env.PROD
   ? PRODUCTION_API_TARGET
   : DEV_API_TARGET;
 
+function isLoopbackUrl(url: string): boolean {
+  return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url);
+}
+
 export function getApiBaseUrl(): string {
+  const isProdTauri = Boolean(import.meta.env.PROD && isTauriRuntime());
+  let allowLocalOverride = false;
+  try {
+    allowLocalOverride =
+      window.localStorage.getItem(ALLOW_LOCAL_API_IN_PROD_KEY) === '1';
+  } catch {
+    // ignore storage errors
+  }
+
   try {
     const saved = window.localStorage.getItem(API_STORAGE_KEY);
     if (saved && saved.trim().length > 0) {
-      return saved.trim().replace(/\/+$/, '');
+      const cleaned = saved.trim().replace(/\/+$/, '');
+      if (!(isProdTauri && isLoopbackUrl(cleaned) && !allowLocalOverride)) {
+        return cleaned;
+      }
     }
   } catch {
     // ignore storage errors
   }
   const envUrl = import.meta.env.VITE_API_URL as string | undefined;
   if (envUrl && envUrl.trim().length > 0) {
-    return envUrl.trim().replace(/\/+$/, '');
+    const cleaned = envUrl.trim().replace(/\/+$/, '');
+    if (!(isProdTauri && isLoopbackUrl(cleaned) && !allowLocalOverride)) {
+      return cleaned;
+    }
   }
   return import.meta.env.PROD ? PRODUCTION_API_TARGET : '';
 }
@@ -112,6 +133,8 @@ export function setApiBaseUrl(url: string): void {
 export class ApiHttpError extends Error {
   readonly status: number;
   readonly statusCode: number;
+  readonly requestUrl: string;
+  readonly method: string;
   readonly code?: string;
   readonly errorCode?: string;
   readonly provider?: string;
@@ -122,6 +145,8 @@ export class ApiHttpError extends Error {
     message: string,
     status: number,
     meta?: {
+      requestUrl?: string;
+      method?: string;
       code?: string;
       errorCode?: string;
       statusCode?: number;
@@ -134,6 +159,8 @@ export class ApiHttpError extends Error {
     this.name = 'ApiHttpError';
     this.status = status;
     this.statusCode = meta?.statusCode ?? status;
+    this.requestUrl = meta?.requestUrl ?? '';
+    this.method = meta?.method ?? 'GET';
     this.code = meta?.code;
     this.errorCode = meta?.errorCode;
     this.provider = meta?.provider;
@@ -144,12 +171,21 @@ export class ApiHttpError extends Error {
 
 export class ApiConnectionError extends Error {
   readonly targetUrl: string;
+  readonly requestUrl: string;
+  readonly method: string;
+  readonly errorCode: 'TIMEOUT' | 'NETWORK_ERROR';
   readonly originalMessage: string;
 
-  constructor(targetUrl: string, originalMessage: string) {
-    const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(
-      targetUrl,
-    );
+  constructor(
+    targetUrl: string,
+    originalMessage: string,
+    meta?: {
+      requestUrl?: string;
+      method?: string;
+      errorCode?: 'TIMEOUT' | 'NETWORK_ERROR';
+    },
+  ) {
+    const isLocal = isLoopbackUrl(targetUrl);
     super(
       isLocal
         ? `No se pudo conectar con la API local (${targetUrl}). Inicia el backend con "pnpm dev:api".`
@@ -157,8 +193,30 @@ export class ApiConnectionError extends Error {
     );
     this.name = 'ApiConnectionError';
     this.targetUrl = targetUrl;
+    this.requestUrl = meta?.requestUrl ?? targetUrl;
+    this.method = meta?.method ?? 'GET';
+    this.errorCode = meta?.errorCode ?? 'NETWORK_ERROR';
     this.originalMessage = originalMessage;
   }
+}
+
+export function formatApiError(
+  err: unknown,
+  fallback = 'Error inesperado en la solicitud.',
+): string {
+  if (err instanceof ApiHttpError) {
+    const urlPart = err.requestUrl ? ` ${err.requestUrl}` : '';
+    const detailPart =
+      err.detail && err.detail !== err.message ? ` (${err.detail})` : '';
+    return `[HTTP ${err.status}]${urlPart} — ${err.message}${detailPart}`;
+  }
+  if (err instanceof ApiConnectionError) {
+    return `[${err.errorCode}] ${err.requestUrl} — ${err.message} (${err.originalMessage})`;
+  }
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message;
+  }
+  return fallback;
 }
 
 export interface ApiLogEntry {
@@ -202,10 +260,29 @@ export interface ServerWakeState {
   message: string;
 }
 
-const COLD_START_DELAYS_MS = [3000, 5000, 8000];
+const COLD_START_DELAYS_MS = [3000, 5000, 8000, 10_000];
 const COLD_START_STATUSES = new Set([502, 503, 504]);
-const HEALTH_TIMEOUT_MS = 12_000;
-const REQUEST_TIMEOUT_MS = 20_000;
+const HEALTH_TIMEOUT_MS = 25_000;
+const REQUEST_TIMEOUT_MS = 35_000;
+
+let sessionRefresher: (() => Promise<string | null>) | null = null;
+let inFlightRefreshPromise: Promise<string | null> | null = null;
+
+export function registerSessionRefresher(
+  fn: (() => Promise<string | null>) | null,
+): void {
+  sessionRefresher = fn;
+}
+
+async function runCoalescedRefresh(): Promise<string | null> {
+  if (!sessionRefresher) return null;
+  if (!inFlightRefreshPromise) {
+    inFlightRefreshPromise = sessionRefresher().finally(() => {
+      inFlightRefreshPromise = null;
+    });
+  }
+  return inFlightRefreshPromise;
+}
 
 let currentWakeState: ServerWakeState = {
   status: 'idle',
@@ -238,7 +315,7 @@ function emitWakeState(next: ServerWakeState) {
   }
 }
 
-function isRemoteHost(url: string): boolean {
+export function isRemoteHost(url: string): boolean {
   return /^https:\/\//i.test(url) && !/localhost|127\.0\.0\.1/i.test(url);
 }
 
@@ -294,6 +371,7 @@ export async function generateBrowserPkcePair(): Promise<{
 interface ApiFetchConfig {
   timeoutMs?: number;
   retryOnColdStart?: boolean;
+  authRetried?: boolean;
 }
 
 async function apiFetch<T>(
@@ -304,15 +382,22 @@ async function apiFetch<T>(
 ): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase();
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
     ...((options.headers as Record<string, string> | undefined) ?? {}),
   };
+  const hasContentType = Object.keys(headers).some(
+    (k) => k.toLowerCase() === 'content-type',
+  );
+  if (options.body !== undefined && !hasContentType) {
+    headers['Content-Type'] = 'application/json';
+  }
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
 
   const targetBase = getApiBaseUrl();
   const displayTarget = getDisplayApiTarget();
+  const requestUrl = `${targetBase}${path}`;
+  const diagnosticUrl = `${displayTarget}${path}`;
   const shouldRetry =
     fetchConfig.retryOnColdStart ??
     (method === 'GET' && isRemoteHost(displayTarget));
@@ -326,7 +411,7 @@ async function apiFetch<T>(
 
     let res: Response;
     try {
-      res = await fetch(`${targetBase}${path}`, {
+      res = await fetch(requestUrl, {
         ...options,
         headers,
         signal: options.signal ?? controller.signal,
@@ -348,7 +433,7 @@ async function apiFetch<T>(
         durationMs,
         note: isTimeout
           ? `Timeout intento ${attempt}/${maxAttempts}`
-          : 'API no alcanzable',
+          : `API no alcanzable (${rawMsg.slice(0, 80)})`,
       });
 
       const retryDelay = COLD_START_DELAYS_MS[attempt - 1];
@@ -371,7 +456,11 @@ async function apiFetch<T>(
         targetUrl: displayTarget,
         message: 'Sin respuesta del servidor',
       });
-      throw new ApiConnectionError(displayTarget, rawMsg);
+      throw new ApiConnectionError(displayTarget, rawMsg, {
+        requestUrl: diagnosticUrl,
+        method,
+        errorCode: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
+      });
     }
 
     window.clearTimeout(timer);
@@ -407,6 +496,23 @@ async function apiFetch<T>(
     }
 
     if (!res.ok) {
+      if (
+        res.status === 401 &&
+        token &&
+        !fetchConfig.authRetried &&
+        path !== '/api/auth/refresh' &&
+        path !== '/api/auth/logout' &&
+        sessionRefresher
+      ) {
+        const refreshedToken = await runCoalescedRefresh();
+        if (refreshedToken) {
+          return apiFetch<T>(path, options, refreshedToken, {
+            ...fetchConfig,
+            authRetried: true,
+          });
+        }
+      }
+
       let message = `Error HTTP ${res.status}`;
       let code: string | undefined;
       let errorCode: string | undefined;
@@ -415,38 +521,49 @@ async function apiFetch<T>(
       let modelId: string | undefined;
       let detail: string | undefined;
       try {
-        const err = (await res.json()) as {
-          error?: string;
-          code?: string;
-          errorCode?: string;
-          statusCode?: number;
-          provider?: string;
-          modelId?: string;
-          detail?: string;
-          details?: { fieldErrors?: Record<string, string[] | undefined> };
-        };
-        if (err.error) message = err.error;
-        if (
-          err.details?.fieldErrors &&
-          /^payload inválido/i.test(message)
-        ) {
-          const firstFieldEntry = Object.entries(err.details.fieldErrors).find(
-            ([, msgs]) => Array.isArray(msgs) && msgs.length > 0,
-          );
-          if (firstFieldEntry?.[1]?.[0]) {
-            message = `${firstFieldEntry[0]}: ${firstFieldEntry[1][0]}`;
+        const rawText = await res.text();
+        if (rawText.trim().length > 0) {
+          try {
+            const err = JSON.parse(rawText) as {
+              error?: string;
+              message?: string;
+              code?: string;
+              errorCode?: string;
+              statusCode?: number;
+              provider?: string;
+              modelId?: string;
+              detail?: string;
+              details?: { fieldErrors?: Record<string, string[] | undefined> };
+            };
+            if (err.error) message = err.error;
+            else if (err.message) message = err.message;
+            if (
+              err.details?.fieldErrors &&
+              /^payload inválido/i.test(message)
+            ) {
+              const firstFieldEntry = Object.entries(err.details.fieldErrors).find(
+                ([, msgs]) => Array.isArray(msgs) && msgs.length > 0,
+              );
+              if (firstFieldEntry?.[1]?.[0]) {
+                message = `${firstFieldEntry[0]}: ${firstFieldEntry[1][0]}`;
+              }
+            }
+            code = err.code;
+            errorCode = err.errorCode;
+            statusCode = err.statusCode;
+            provider = err.provider;
+            modelId = err.modelId;
+            detail = err.detail;
+          } catch {
+            detail = rawText.replace(/\s+/g, ' ').trim().slice(0, 180);
           }
         }
-        code = err.code;
-        errorCode = err.errorCode;
-        statusCode = err.statusCode;
-        provider = err.provider;
-        modelId = err.modelId;
-        detail = err.detail;
       } catch {
-        // ignore json error
+        // ignore body read error
       }
       throw new ApiHttpError(message, res.status, {
+        requestUrl: diagnosticUrl,
+        method,
         code,
         errorCode,
         statusCode,
@@ -466,7 +583,11 @@ async function apiFetch<T>(
     targetUrl: displayTarget,
     message: 'Sin respuesta del servidor',
   });
-  throw new ApiConnectionError(displayTarget, 'No se pudo despertar el servidor.');
+  throw new ApiConnectionError(displayTarget, 'No se pudo despertar el servidor.', {
+    requestUrl: diagnosticUrl,
+    method,
+    errorCode: 'TIMEOUT',
+  });
 }
 
 export interface UserModelPreference {
@@ -765,16 +886,55 @@ export const api = {
     );
   },
 
+  testInfraService(
+    workspaceId: string,
+    token: string,
+    service: 'render' | 'aiven' | 'github' | 'supabase' | 'vercel' | 'cohere',
+    localCredential?: string | null,
+  ) {
+    const headers: Record<string, string> = {};
+    if (localCredential) {
+      headers['x-local-provider-key'] = localCredential;
+    }
+    return apiFetch<{
+      ok: boolean;
+      service: string;
+      statusCode: number;
+      errorCode?: string;
+      latencyMs: number;
+      url: string;
+      label: string;
+      detail: string;
+      checkedAt: string;
+    }>(
+      `/api/workspaces/${workspaceId}/infra/test`,
+      { method: 'POST', body: JSON.stringify({ service }), headers },
+      token,
+      {
+        timeoutMs: 35_000,
+        retryOnColdStart: isRemoteHost(getDisplayApiTarget()),
+      },
+    );
+  },
+
   pkceStart(payload: {
     provider: AuthProvider;
     redirectUri: string;
     codeChallenge?: string;
     email?: string;
   }) {
-    return apiFetch<PkceStartResponse>('/api/auth/pkce/start', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return apiFetch<PkceStartResponse>(
+      '/api/auth/pkce/start',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      null,
+      {
+        timeoutMs: 45_000,
+        retryOnColdStart: isRemoteHost(getDisplayApiTarget()),
+      },
+    );
   },
 
   pkceExchange(payload: {
@@ -786,10 +946,18 @@ export const api = {
     email?: string;
     displayName?: string;
   }) {
-    return apiFetch<AuthSessionResponse>('/api/auth/pkce/exchange', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return apiFetch<AuthSessionResponse>(
+      '/api/auth/pkce/exchange',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      null,
+      {
+        timeoutMs: 45_000,
+        retryOnColdStart: isRemoteHost(getDisplayApiTarget()),
+      },
+    );
   },
 
   devLogin(payload: {
@@ -805,10 +973,18 @@ export const api = {
   },
 
   refresh(refreshToken: string) {
-    return apiFetch<AuthSessionResponse>('/api/auth/refresh', {
-      method: 'POST',
-      body: JSON.stringify({ refreshToken }),
-    });
+    return apiFetch<AuthSessionResponse>(
+      '/api/auth/refresh',
+      {
+        method: 'POST',
+        body: JSON.stringify({ refreshToken }),
+      },
+      null,
+      {
+        timeoutMs: 45_000,
+        retryOnColdStart: isRemoteHost(getDisplayApiTarget()),
+      },
+    );
   },
 
   logout(token: string) {
@@ -868,6 +1044,10 @@ export const api = {
       `/api/workspaces/${workspaceId}/keys`,
       { method: 'POST', body: JSON.stringify(payload) },
       token,
+      {
+        timeoutMs: 35_000,
+        retryOnColdStart: isRemoteHost(getDisplayApiTarget()),
+      },
     );
   },
 
@@ -876,6 +1056,18 @@ export const api = {
       `/api/workspaces/${workspaceId}/keys/${keyId}`,
       { method: 'DELETE' },
       token,
+    );
+  },
+
+  deduplicateKeys(workspaceId: string, token: string) {
+    return apiFetch<{ removedCount: number; keys: MaskedProviderKey[] }>(
+      `/api/workspaces/${workspaceId}/keys/deduplicate`,
+      { method: 'POST' },
+      token,
+      {
+        timeoutMs: 35_000,
+        retryOnColdStart: isRemoteHost(getDisplayApiTarget()),
+      },
     );
   },
 
@@ -1301,6 +1493,10 @@ export const api = {
       `/api/workspaces/${workspaceId}/ai/keys/test`,
       { method: 'POST', body: JSON.stringify(payload), headers },
       token,
+      {
+        timeoutMs: 55_000,
+        retryOnColdStart: isRemoteHost(getDisplayApiTarget()),
+      },
     );
   },
 
@@ -1326,6 +1522,10 @@ export const api = {
       `/api/workspaces/${workspaceId}/ai/models/sync`,
       { method: 'POST', body: JSON.stringify(payload), headers },
       token,
+      {
+        timeoutMs: 45_000,
+        retryOnColdStart: isRemoteHost(getDisplayApiTarget()),
+      },
     );
   },
 

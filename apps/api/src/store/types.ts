@@ -299,6 +299,16 @@ export interface DataStore {
     envelope: EncryptedEnvelope | null;
     monthlyBudgetUsd?: number;
   }): Promise<StoredProviderKey>;
+  updateProviderKey(
+    keyId: string,
+    patch: {
+      label?: string;
+      status?: 'active' | 'invalid';
+      monthlyBudgetUsd?: number | null;
+      maskedPreview?: string;
+      envelope?: EncryptedEnvelope | null;
+    },
+  ): Promise<StoredProviderKey | null>;
   updateProviderKeyValidation(
     keyId: string,
     status: 'active' | 'invalid',

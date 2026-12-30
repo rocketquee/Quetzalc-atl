@@ -73,10 +73,9 @@ const NON_CHAT_ID_PATTERNS: ReadonlyArray<RegExp> = [
   /llama-3\.1-nemotron-70b-instruct/i,
   /nemotron-4-340b/i,
   /(?:^|[-_/:])(?:base|steerlm|deprecated|retired|legacy)(?:$|[-_/:])/i,
-  /\bqa-/i,
-  /-qa$/i,
+  /nv-embedqa/i,
+  /nemotron-content-safety/i,
   /-parse\b/i,
-  /-safety\b/i,
   /-rag\b/i,
   /chatqa/i,
   /usdcode/i,
@@ -200,8 +199,58 @@ export function scoreModelCapability(
   let tier: 1 | 2 | 3 = 2;
   let score = 220;
 
+  // Gemini family: always prioritize newest numeric version (3.x > 2.5 > 2.0)
+  // before generic light/lite guards so e.g. gemini-3.5-flash-lite beats retired gemini-2.5-pro.
+  const geminiMatch = /gemini-(\d+)(?:\.(\d+))?/i.exec(id);
+  if (geminiMatch?.[1]) {
+    const major = Number.parseInt(geminiMatch[1], 10);
+    const minor = Number.parseInt(geminiMatch[2] ?? '0', 10);
+    const isPro = /(?:^|[-_/:])(?:pro|ultra)(?=$|[-_/:])/i.test(id);
+    const isFlash = /flash/i.test(id);
+    const isFlashLite = /flash-lite|(?:^|[-_/:])lite(?=$|[-_/:])/i.test(id);
+
+    if (major >= 3) {
+      const bump = Math.min(8, minor);
+      tier = 1;
+      if (isPro) score = 392 + bump;
+      else if (isFlashLite) score = 368 + bump;
+      else if (isFlash) score = 380 + bump;
+      else score = 376 + bump;
+    } else if (major === 2 && minor >= 5) {
+      if (isFlashLite) {
+        tier = 3;
+        score = 185;
+      } else if (isPro) {
+        tier = 2;
+        score = 285;
+      } else if (isFlash) {
+        tier = 2;
+        score = 275;
+      } else {
+        tier = 2;
+        score = 270;
+      }
+    } else if (major === 2) {
+      if (isFlashLite) {
+        tier = 3;
+        score = 162;
+      } else if (isPro) {
+        tier = 2;
+        score = 260;
+      } else if (isFlash) {
+        tier = 2;
+        score = 250;
+      } else {
+        tier = 2;
+        score = 245;
+      }
+    } else {
+      tier = 3;
+      score = isPro ? 175 : 150;
+    }
+  }
   // Guard small / distilled / light models first so they never outrank flagships
-  if (/(?:^|[-_/:])o4-mini(?=$|[-_/:])/i.test(id)) {
+  else if (/(?:^|[-_/:])o4-mini(?=$|[-_/:])/i.test(id)) {
     tier = 1;
     score = 348;
   } else if (/(?:^|[-_/:])o3-mini(?=$|[-_/:])/i.test(id)) {
@@ -261,10 +310,10 @@ export function scoreModelCapability(
   } else if (/gemini-3.*pro|gemini-2\.5-pro/i.test(id)) {
     tier = 1;
     score = 388;
-  } else if (/llama-4-maverick|llama-3\.3-70b/i.test(id)) {
+  } else if (/llama-4-maverick/i.test(id)) {
     tier = 1;
     score = 386;
-  } else if (/deepseek-r1|deepseek-reasoner/i.test(id)) {
+  } else if (/deepseek-v3\.2|deepseek-r1|deepseek-reasoner/i.test(id)) {
     tier = 1;
     score = 384;
   } else if (/(?:^|[-_/:])grok-4(?=$|[-_/:])/i.test(id)) {
@@ -278,8 +327,11 @@ export function scoreModelCapability(
     score = 380;
   } else if (/llama-3\.3-nemotron-super|nemotron-super/i.test(id)) {
     tier = 1;
-    score = 380;
+    score = 382;
   } else if (/llama-3\.1-405b/i.test(id) || paramSizeB >= 400) {
+    tier = 1;
+    score = 378;
+  } else if (/qwen3-235b|qwen3/i.test(id)) {
     tier = 1;
     score = 378;
   } else if (/sonar-deep-research|sonar-reasoning-pro/i.test(id)) {
@@ -288,10 +340,16 @@ export function scoreModelCapability(
   } else if (/claude-3[.-]7-sonnet|claude-3-opus|(?:^|[-_/:])opus(?=$|[-_/:])/i.test(id)) {
     tier = 1;
     score = 376;
+  } else if (/llama-4-scout/i.test(id)) {
+    tier = 1;
+    score = 376;
+  } else if (/kimi-k2|gpt-oss-120b/i.test(id)) {
+    tier = 1;
+    score = 374;
   } else if (/(?:^|[-_/:])grok-3(?=$|[-_/:])/i.test(id)) {
     tier = 1;
     score = 372;
-  } else if (/qwen3-235b|qwq-32b|qwen-?2\.5-72b/i.test(id)) {
+  } else if (/qwq-32b|qwen-?2\.5-72b/i.test(id)) {
     tier = 1;
     score = 372;
   } else if (/nemotron-ultra|nemotron-253b|llama-3\.1-nemotron-ultra/i.test(id)) {
@@ -303,10 +361,10 @@ export function scoreModelCapability(
   } else if (/sonar-pro/i.test(id)) {
     tier = 1;
     score = 366;
-  } else if (/gemini-2\.0-pro|gemini-1\.5-pro|mistral-large/i.test(id)) {
+  } else if (/mistral-large/i.test(id)) {
     tier = 1;
     score = 364;
-  } else if (/kimi-k2|command-a/i.test(id)) {
+  } else if (/command-a/i.test(id)) {
     tier = 1;
     score = 362;
   } else if (/(?:^|[-_/:])o1(?=$|[-_/:])/i.test(id)) {
@@ -320,21 +378,19 @@ export function scoreModelCapability(
   else if (/(?:^|[-_/:])gpt-4o(?=$|[-_/:])/i.test(id)) {
     tier = 2;
     score = 292;
-  } else if (/gemini-2\.5-flash/i.test(id)) {
-    tier = 2;
-    score = 288;
   } else if (/nemotron-super|nemotron-70b|llama-3\.1-nemotron-70b/i.test(id)) {
     tier = 2;
     score = 286;
   } else if (/deepseek-v3|deepseek-chat/i.test(id)) {
     tier = 2;
     score = 284;
-  } else if (/llama-4-scout|llama-3\.1-70b|llama-3-70b/i.test(id) || paramSizeB >= 70) {
+  } else if (/llama-3\.3-70b/i.test(id)) {
+    // Demoted because meta/llama-3.3-70b-instruct returned HTTP 410 on live NVIDIA NIM
     tier = 2;
-    score = 278;
-  } else if (/gemini-2\.0-flash/i.test(id)) {
+    score = 276;
+  } else if (/llama-3\.1-70b|llama-3-70b/i.test(id) || paramSizeB >= 70) {
     tier = 2;
-    score = 272;
+    score = 274;
   } else if (/codestral|devstral|mistral-medium/i.test(id)) {
     tier = 2;
     score = 268;
@@ -403,11 +459,11 @@ export function rankAndFilterModels<T extends RankableModel>(
   scored.sort((a, b) => {
     if (a.rank.tier !== b.rank.tier) return a.rank.tier - b.rank.tier;
     if (b.rank.score !== a.rank.score) return b.rank.score - a.rank.score;
-    if (b.rank.paramSizeB !== a.rank.paramSizeB) {
-      return b.rank.paramSizeB - a.rank.paramSizeB;
-    }
     if (b.rank.versionScore !== a.rank.versionScore) {
       return b.rank.versionScore - a.rank.versionScore;
+    }
+    if (b.rank.paramSizeB !== a.rank.paramSizeB) {
+      return b.rank.paramSizeB - a.rank.paramSizeB;
     }
     return a.model.id.localeCompare(b.model.id);
   });

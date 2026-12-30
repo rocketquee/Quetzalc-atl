@@ -759,19 +759,30 @@ function createFakeByokDb(options?: {
       const tableName = getTableName(table);
       return {
         where(expr: SQL) {
+          const runDelete = () => {
+            try {
+              const bucket = getBucket(tableName);
+              const matched = filterRows(bucket, expr);
+              for (const row of matched) {
+                const idx = bucket.indexOf(row);
+                if (idx >= 0) bucket.splice(idx, 1);
+              }
+              return Promise.resolve(matched);
+            } catch (err) {
+              return Promise.reject(err);
+            }
+          };
           return {
             returning() {
-              try {
-                const bucket = getBucket(tableName);
-                const matched = filterRows(bucket, expr);
-                for (const row of matched) {
-                  const idx = bucket.indexOf(row);
-                  if (idx >= 0) bucket.splice(idx, 1);
-                }
-                return Promise.resolve(matched);
-              } catch (err) {
-                return Promise.reject(err);
-              }
+              return runDelete();
+            },
+            then<TResult1 = Record<string, unknown>[], TResult2 = never>(
+              onfulfilled?:
+                | ((value: Record<string, unknown>[]) => TResult1 | PromiseLike<TResult1>)
+                | null,
+              onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+            ) {
+              return runDelete().then(onfulfilled, onrejected);
             },
           };
         },
@@ -932,12 +943,12 @@ describe('PostgresDataStore NVIDIA NIM BYOK persistence & 42P01 resilience', () 
     expect(filteredJson.totalCount).toBe(6);
     expect(filteredJson.filteredOutCount).toBe(2);
     expect(filteredJson.recommendedModelId).toBe(
-      'meta/llama-3.3-70b-instruct',
+      'deepseek-ai/deepseek-r1',
     );
     expect(filteredJson.models.map((m: { id: string }) => m.id)).toEqual([
-      'meta/llama-3.3-70b-instruct',
       'deepseek-ai/deepseek-r1',
       'nvidia/llama-3.1-nemotron-ultra-253b-v1',
+      'meta/llama-3.3-70b-instruct',
       'meta/llama-3.1-8b-instruct',
     ]);
 
@@ -951,6 +962,45 @@ describe('PostgresDataStore NVIDIA NIM BYOK persistence & 42P01 resilience', () 
     expect(syncAll.statusCode).toBe(200);
     expect(syncAll.json().count).toBe(6);
     expect(syncAll.json().filteredOutCount).toBe(0);
+
+    // Saving the exact same NVIDIA key again deduplicates (200, updates label, no second row)
+    const dupSaveRes = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/keys`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        provider: 'nvidia',
+        scope: 'personal',
+        storageMode: 'server_vault',
+        label: 'NVIDIA Actualizada',
+        apiKey: mockNvidiaKey,
+      },
+    });
+    expect(dupSaveRes.statusCode).toBe(200);
+    expect(dupSaveRes.json().deduplicated).toBe(true);
+    expect(dupSaveRes.json().key.label).toBe('NVIDIA Actualizada');
+    expect(fake.providerKeyRows).toHaveLength(1);
+
+    // Simulate pre-existing duplicate rows and clean them via /keys/deduplicate
+    const existingEnvelope = fake.providerKeyRows[0]!.envelopeJson;
+    fake.providerKeyRows.push({
+      ...fake.providerKeyRows[0]!,
+      id: randomUUID(),
+      label: 'NVIDIA Copia Antigua',
+      createdAt: new Date('2026-12-20T00:00:00.000Z'),
+      envelopeJson: existingEnvelope,
+    });
+    expect(fake.providerKeyRows).toHaveLength(2);
+
+    const dedupeRes = await app.inject({
+      method: 'POST',
+      url: `/api/workspaces/${workspaceId}/keys/deduplicate`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(dedupeRes.statusCode).toBe(200);
+    expect(dedupeRes.json().removedCount).toBe(1);
+    expect(dedupeRes.json().keys).toHaveLength(1);
+    expect(fake.providerKeyRows).toHaveLength(1);
 
     await app.close();
   });
