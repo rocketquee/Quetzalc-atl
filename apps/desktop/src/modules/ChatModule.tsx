@@ -75,6 +75,7 @@ import {
 } from '../lib/documents.ts';
 import { keychainGet } from '../lib/keychain.ts';
 import type { ExecutionRun } from '../lib/executions.ts';
+import type { AppSettings } from '../lib/settings-store.ts';
 
 interface Props {
   workspaceId: string;
@@ -89,6 +90,7 @@ interface Props {
   externalSyncedModels?: Record<string, CatalogModel[]>;
   integrations?: UserIntegrationSummary[];
   sessionExecutions?: ExecutionRun[];
+  appSettings?: AppSettings;
   onNavigateToByok: () => void;
   onNavigateToExtensions?: () => void;
   draftPrompt?: string | null;
@@ -135,6 +137,7 @@ export function ChatModule({
   externalSyncedModels = {},
   integrations = [],
   sessionExecutions = [],
+  appSettings,
   onNavigateToByok,
   onNavigateToExtensions,
   draftPrompt,
@@ -247,6 +250,25 @@ export function ChatModule({
     [],
   );
 
+  useEffect(() => {
+    const onToggle = () => {
+      setInspectorOpen((prev) => {
+        const next = !prev;
+        if (next) setInspectorTab(activeInspectorItem ? 'viewer' : 'processes');
+        return next;
+      });
+    };
+    window.addEventListener('qtz:toggle-chat-inspector', onToggle);
+    return () => window.removeEventListener('qtz:toggle-chat-inspector', onToggle);
+  }, [activeInspectorItem]);
+
+  const chatWidthClass =
+    appSettings?.chatMaxWidth === 'full'
+      ? 'max-w-none'
+      : appSettings?.chatMaxWidth === 'standard'
+        ? 'max-w-3xl'
+        : 'max-w-5xl';
+
   const recordProcessFinish = useCallback(
     (
       id: string,
@@ -280,8 +302,22 @@ export function ChatModule({
             }
           : prev,
       );
+      if (status === 'error' && appSettings?.autoOpenInspectorOnError) {
+        setActiveInspectorItem({
+          id,
+          kind: 'process',
+          title: 'Error de proceso',
+          language: 'plaintext',
+          code: output,
+          status: 'error',
+          durationLabel,
+          subtitle,
+        });
+        setInspectorTab('viewer');
+        setInspectorOpen(true);
+      }
     },
-    [],
+    [appSettings?.autoOpenInspectorOnError],
   );
 
   const allInspectorProcesses = useMemo<InspectorItem[]>(() => {
@@ -1182,6 +1218,14 @@ export function ChatModule({
   }
 
   function handleComposerKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    const requireCtrl = appSettings?.sendShortcut === 'ctrl_enter';
+    if (requireCtrl) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        void handleSend();
+      }
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void handleSend();
@@ -1547,7 +1591,7 @@ export function ChatModule({
 
           {/* Messages */}
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-            <div className="mx-auto flex max-w-3xl flex-col gap-4">
+            <div className={`mx-auto flex ${chatWidthClass} flex-col gap-4`}>
               {hasMore && (
                 <div className="flex justify-center">
                   <button
@@ -1630,14 +1674,16 @@ export function ChatModule({
                           <span className="font-mono tabular-nums">
                             {formatMsgTime(msg.createdAt)}
                           </span>
-                          {!isUser && (msg.tokensIn > 0 || msg.tokensOut > 0) && (
-                            <span className="font-mono tabular-nums">
-                              · {msg.tokensIn + msg.tokensOut} tok
-                            </span>
-                          )}
+                          {!isUser &&
+                            appSettings?.showMetrics !== false &&
+                            (msg.tokensIn > 0 || msg.tokensOut > 0) && (
+                              <span className="font-mono tabular-nums">
+                                · {msg.tokensIn + msg.tokensOut} tok
+                              </span>
+                            )}
                         </div>
                         {isUser ? (
-                          <p className="qtz-chat-message whitespace-pre-wrap text-[14.5px] leading-[1.6] tracking-[0.01em]">
+                          <p className="qtz-chat-message whitespace-pre-wrap tracking-[0.01em]">
                             {msg.content}
                           </p>
                         ) : (
@@ -1855,7 +1901,7 @@ export function ChatModule({
           {/* Composer */}
           <div className="border-t border-[#E5E7EB]/80 bg-[#F8FAFA]/60 px-5 py-3">
             {citeOpen && (
-              <div className="mx-auto mb-2 max-w-3xl rounded-xl border border-[#E5E7EB] bg-white p-2.5">
+              <div className={`mx-auto mb-2 ${chatWidthClass} rounded-xl border border-[#E5E7EB] bg-white p-2.5`}>
                 <div className="flex items-center gap-2">
                   <Search className="h-3.5 w-3.5 text-[#647980]" />
                   <input
@@ -1908,7 +1954,7 @@ export function ChatModule({
               </div>
             )}
 
-            <div className="mx-auto max-w-3xl rounded-2xl border border-[#E5E7EB] bg-white p-2.5 shadow-[0_8px_24px_-18px_rgba(11,18,21,0.2)] focus-within:border-[#0F5C5C]">
+            <div className={`mx-auto ${chatWidthClass} rounded-2xl border border-[#E5E7EB] bg-white p-2.5 shadow-[0_8px_24px_-18px_rgba(11,18,21,0.2)] focus-within:border-[#0F5C5C]`}>
               {docNotice && (
                 <div className="mb-2 inline-flex items-center gap-1.5 rounded-lg border border-[#B8DADA] bg-[#EFF7F6] px-2.5 py-1 text-[11px] font-medium text-[#0B4747]">
                   <Check className="h-3 w-3" />
@@ -1995,13 +2041,16 @@ export function ChatModule({
                 rows={2}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                spellCheck={appSettings?.spellCheck ?? true}
                 onKeyDown={handleComposerKeyDown}
                 placeholder={
                   imageMode
                     ? 'Describe la imagen que quieres generar...'
-                    : activeThread?.scope === 'master'
-                      ? 'Escribe al Chat Maestro del equipo... (Enter envía, Shift+Enter salto de línea)'
-                      : 'Escribe tu mensaje... (Enter envía, Shift+Enter salto de línea)'
+                    : appSettings?.sendShortcut === 'ctrl_enter'
+                      ? 'Escribe tu mensaje... (Ctrl+Enter envía, Enter salto de línea)'
+                      : activeThread?.scope === 'master'
+                        ? 'Escribe al Chat Maestro del equipo... (Enter envía, Shift+Enter salto de línea)'
+                        : 'Escribe tu mensaje... (Enter envía, Shift+Enter salto de línea)'
                 }
                 className="w-full resize-none bg-transparent px-1.5 text-[14px] leading-[1.6] tracking-[0.01em] text-[#1e293b] placeholder:text-[#64748b] focus:outline-none"
               />

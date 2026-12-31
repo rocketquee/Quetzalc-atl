@@ -405,14 +405,14 @@ export function MarkdownMessage({
       i += 1;
     }
     blocks.push(
-      <p key={blockKey++} className="my-1.5 whitespace-pre-wrap leading-[1.6] text-[#1e293b]">
+      <p key={blockKey++} className="my-1.5 whitespace-pre-wrap text-[#1e293b]">
         {renderInline(paraLines.join('\n'))}
       </p>,
     );
   }
 
   return (
-    <div className="qtz-chat-message space-y-1 text-[14.5px] leading-[1.6] tracking-[0.01em] text-[#1e293b]">
+    <div className="qtz-chat-message space-y-1 tracking-[0.01em] text-[#1e293b]">
       {blocks}
     </div>
   );

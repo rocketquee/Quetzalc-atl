@@ -53,6 +53,11 @@ import {
 } from './components/workspace/CommandPalette.tsx';
 import { UpdateModal } from './components/workspace/UpdateModal.tsx';
 import {
+  SettingsModal,
+  type SettingsSectionId,
+} from './components/settings/SettingsModal.tsx';
+import { useAppSettings } from './lib/settings-store.ts';
+import {
   APP_FALLBACK_VERSION,
   checkForAppUpdate,
   downloadAndInstallUpdate,
@@ -213,6 +218,18 @@ export function App() {
   const [pendingInviteCode, setPendingInviteCode] = useState<string | undefined>();
   const [showJoinOtherWorkspace, setShowJoinOtherWorkspace] = useState(false);
 
+  const {
+    settings: appSettings,
+    lastSavedAt: settingsLastSavedAt,
+    updateSetting: updateAppSetting,
+    resetSettings: resetAppSettings,
+    importSettingsJson: importAppSettingsJson,
+  } = useAppSettings();
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] =
+    useState<SettingsSectionId>('general');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
   const [activeNav, setActiveNav] = useState<NavId>('overview');
   const [dockOpen, setDockOpen] = useState(false);
   const [dockTab, setDockTab] = useState<DockTab>('diff');
@@ -363,6 +380,7 @@ export function App() {
 
   useEffect(() => {
     void getCurrentAppVersion().then(setAppVersion);
+    if (!appSettings.checkUpdatesOnStart) return;
     const timer = window.setTimeout(() => {
       void handleCheckForUpdates({ manual: false });
     }, 2000);
@@ -556,9 +574,29 @@ export function App() {
   useEffect(() => {
     if (!session) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if (!appSettings.enableGlobalShortcuts) return;
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === 'k') {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
+      } else if (mod && e.key === ',') {
+        e.preventDefault();
+        setSettingsModalOpen((prev) => !prev);
+      } else if (mod && key === 'b') {
+        e.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
+      } else if (mod && key === 'n') {
+        e.preventDefault();
+        setActiveNav('chat');
+      } else if (mod && key === 'j') {
+        e.preventDefault();
+        if (activeNav === 'chat') {
+          window.dispatchEvent(new CustomEvent('qtz:toggle-chat-inspector'));
+        } else {
+          setExecDrawerOpen(false);
+          setDockOpen((prev) => !prev);
+        }
       } else if (e.ctrlKey && e.key === '`') {
         e.preventDefault();
         setTerminalDockOpen((prev) => !prev);
@@ -566,7 +604,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [session]);
+  }, [session, appSettings.enableGlobalShortcuts, activeNav]);
 
   const refreshActiveSession = useCallback(async (): Promise<string | null> => {
     const rt =
@@ -991,10 +1029,13 @@ export function App() {
 
   return (
     <div
-      data-density={uiDensity}
-      className="qtz-atmosphere flex h-screen w-full overflow-hidden text-[#1e293b]"
+      data-density={appSettings.density}
+      className={`qtz-atmosphere flex h-screen w-full overflow-hidden text-[#1e293b] ${
+        appSettings.sidebarPosition === 'right' ? 'flex-row-reverse' : ''
+      }`}
     >
       {/* Obsidian Sidebar with subtle codex stepped-fret ambient texture */}
+      {!sidebarCollapsed && (
       <aside className="qtz-codex-bg flex w-[252px] shrink-0 flex-col border-r border-white/10 bg-[#0A1210] text-[#e2e8f0]">
         <div className="border-b border-white/10 px-4 py-4">
           <div className="flex items-center justify-between gap-2">
@@ -1071,7 +1112,14 @@ export function App() {
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => setActiveNav(item.id)}
+                      onClick={() => {
+                        if (item.id === 'settings') {
+                          setSettingsInitialSection('general');
+                          setSettingsModalOpen(true);
+                        } else {
+                          setActiveNav(item.id);
+                        }
+                      }}
                       aria-current={active ? 'page' : undefined}
                       className={`flex h-9 w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] ${
                         active
@@ -1130,6 +1178,7 @@ export function App() {
           </div>
         </div>
       </aside>
+      )}
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -1302,7 +1351,23 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setActiveNav('settings')}
+              onClick={() => {
+                setSettingsInitialSection('general');
+                setSettingsModalOpen(true);
+              }}
+              title="Configuraciones (Ctrl+,)"
+              aria-label="Abrir configuraciones"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white/80 text-[#43565C] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+            >
+              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsInitialSection('privacy_updates');
+                setSettingsModalOpen(true);
+              }}
               title={session.user.displayName}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0A1210] text-[11px] font-semibold text-[#22D3EE]"
             >
@@ -1482,6 +1547,7 @@ export function App() {
                   externalSyncedModels={syncedModelsByProvider}
                   integrations={integrations}
                   sessionExecutions={executions}
+                  appSettings={appSettings}
                   onNavigateToByok={() => setActiveNav('byok')}
                   onNavigateToExtensions={() => setActiveNav('extensions')}
                   draftPrompt={draftPrompt}
@@ -1653,6 +1719,49 @@ export function App() {
           }
         }}
         onInstall={() => void handleInstallUpdate()}
+      />
+
+      <SettingsModal
+        open={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+        initialSection={settingsInitialSection}
+        settings={appSettings}
+        lastSavedAt={settingsLastSavedAt}
+        onUpdateSetting={updateAppSetting}
+        onResetSettings={resetAppSettings}
+        onImportSettingsJson={importAppSettingsJson}
+        session={session}
+        workspaceId={workspaceId}
+        role={role}
+        keys={keys}
+        integrations={integrations}
+        members={members}
+        invitations={invitations}
+        modelCatalog={modelCatalog}
+        health={health}
+        healthState={healthState}
+        healthLatencyMs={healthLatencyMs}
+        executions={executions}
+        onRefreshHealth={refreshHealth}
+        onRefreshWorkspace={loadWorkspaceData}
+        appVersion={appVersion}
+        availableUpdate={availableUpdate}
+        checkingUpdate={checkingUpdate}
+        lastUpdateCheckedAt={lastUpdateCheckedAt}
+        updateStatusNote={updateStatusNote}
+        onCheckUpdates={() => void handleCheckForUpdates({ manual: true })}
+        onOpenUpdateModal={() => {
+          setSettingsModalOpen(false);
+          setUpdateProgress({
+            stage: 'idle',
+            downloadedBytes: 0,
+            totalBytes: null,
+            percent: 0,
+          });
+          setUpdateModalOpen(true);
+        }}
+        onNavigateToByok={() => setActiveNav('byok')}
+        onNavigateToExtensions={() => setActiveNav('extensions')}
       />
 
       {showContextModal && (
