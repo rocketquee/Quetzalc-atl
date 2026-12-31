@@ -202,6 +202,87 @@ pre,
   letter-spacing: 0.01em;
 }
 
+/* Soft Light IDE Syntax Highlighting Theme (Quetzalcóatl palette) */
+.qtz-hljs {
+  color: #1e293b;
+  font-family:
+    'JetBrains Mono',
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  font-variation-settings: normal;
+  letter-spacing: 0;
+}
+
+.qtz-hljs .hljs-comment,
+.qtz-hljs .hljs-quote {
+  color: #94a3b8;
+  font-style: italic;
+}
+
+.qtz-hljs .hljs-keyword,
+.qtz-hljs .hljs-selector-tag,
+.qtz-hljs .hljs-subst {
+  color: #6d28d9;
+  font-weight: 500;
+}
+
+.qtz-hljs .hljs-string,
+.qtz-hljs .hljs-doctag,
+.qtz-hljs .hljs-regexp {
+  color: #047857;
+}
+
+.qtz-hljs .hljs-title,
+.qtz-hljs .hljs-title\.function_,
+.qtz-hljs .hljs-section {
+  color: #1d4ed8;
+}
+
+.qtz-hljs .hljs-type,
+.qtz-hljs .hljs-title\.class_,
+.qtz-hljs .hljs-built_in,
+.qtz-hljs .hljs-class .hljs-title {
+  color: #0e7490;
+}
+
+.qtz-hljs .hljs-number,
+.qtz-hljs .hljs-literal,
+.qtz-hljs .hljs-symbol,
+.qtz-hljs .hljs-bullet {
+  color: #b45309;
+}
+
+.qtz-hljs .hljs-attr,
+.qtz-hljs .hljs-attribute,
+.qtz-hljs .hljs-variable,
+.qtz-hljs .hljs-template-variable,
+.qtz-hljs .hljs-property {
+  color: #0f766e;
+}
+
+.qtz-hljs .hljs-tag,
+.qtz-hljs .hljs-name {
+  color: #0f5c5c;
+}
+
+.qtz-hljs .hljs-meta,
+.qtz-hljs .hljs-params {
+  color: #475569;
+}
+
+.qtz-hljs .hljs-addition {
+  color: #047857;
+  background-color: #ecfdf5;
+}
+
+.qtz-hljs .hljs-deletion {
+  color: #be123c;
+  background-color: #fff1f2;
+}
+
 button,
 [role="button"],
 a {

@@ -1467,6 +1467,7 @@ export function App() {
                   customProviders={customProviders}
                   externalSyncedModels={syncedModelsByProvider}
                   integrations={integrations}
+                  sessionExecutions={executions}
                   onNavigateToByok={() => setActiveNav('byok')}
                   onNavigateToExtensions={() => setActiveNav('extensions')}
                   draftPrompt={draftPrompt}

@@ -1,12 +1,84 @@
-import { useState, type ReactNode } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Check, Copy, PanelRightOpen } from 'lucide-react';
+import { highlightCodeHtml, normalizeLanguage } from '../../lib/syntax.ts';
+import { ProcessStepCard, type InspectorItem } from './CodeProcessInspector.tsx';
 
 interface MarkdownMessageProps {
   content: string;
+  onInspectItem?: (item: InspectorItem) => void;
 }
 
-function CodeBlock({ language, code }: { language: string; code: string }) {
+const PROCESS_LANGS = new Set([
+  'process',
+  'tool',
+  'step',
+  'output',
+  'log',
+  'terminal',
+  'console',
+  'diff',
+  'patch',
+]);
+
+function parseFenceMeta(rawInfo: string): {
+  lang: string;
+  isProcess: boolean;
+  title?: string;
+  status?: 'running' | 'success' | 'error';
+  durationLabel?: string;
+} {
+  const trimmed = rawInfo.trim();
+  const firstToken = (trimmed.split(/\s+/)[0] ?? '').toLowerCase();
+  const statusMatch = /\bstatus=(running|success|error|ok|failed)\b/i.exec(trimmed);
+  const durationMatch = /\bduration=([^\s]+)/i.exec(trimmed);
+  const titleMatch = /\btitle="([^"]+)"/i.exec(trimmed);
+  const isProcess =
+    PROCESS_LANGS.has(firstToken) ||
+    firstToken.startsWith('process:') ||
+    Boolean(statusMatch);
+
+  let status: 'running' | 'success' | 'error' | undefined;
+  if (statusMatch?.[1]) {
+    const s = statusMatch[1].toLowerCase();
+    if (s === 'running') status = 'running';
+    else if (s === 'error' || s === 'failed') status = 'error';
+    else status = 'success';
+  } else if (isProcess) {
+    status = 'success';
+  }
+
+  let title = titleMatch?.[1];
+  if (!title && firstToken.startsWith('process:')) {
+    title = firstToken.slice('process:'.length) || undefined;
+  }
+
+  return {
+    lang: firstToken.startsWith('process:') ? 'bash' : firstToken,
+    isProcess,
+    title,
+    status,
+    durationLabel: durationMatch?.[1],
+  };
+}
+
+function CodeBlock({
+  id,
+  language,
+  code,
+  onInspectItem,
+}: {
+  id: string;
+  language: string;
+  code: string;
+  onInspectItem?: (item: InspectorItem) => void;
+}) {
   const [copied, setCopied] = useState(false);
+  const langInfo = normalizeLanguage(language);
+  const lineCount = useMemo(() => code.split('\n').length, [code]);
+  const highlighted = useMemo(
+    () => highlightCodeHtml(code, language),
+    [code, language],
+  );
 
   async function handleCopy() {
     try {
@@ -18,27 +90,55 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
     }
   }
 
+  function handleExpand() {
+    onInspectItem?.({
+      id,
+      kind: 'code',
+      title: `${langInfo.label} · ${lineCount} línea${lineCount === 1 ? '' : 's'}`,
+      language: langInfo.id,
+      code,
+    });
+  }
+
   return (
-    <div className="my-2.5 overflow-hidden rounded-xl border border-white/10 bg-[#0A1210] text-[#E6F1F0]">
-      <div className="flex items-center justify-between border-b border-white/10 bg-[#111D1A] px-3 py-1.5 text-[10.5px] text-[#98ACB0]">
-        <span className="font-mono uppercase tracking-wide">
-          {language || 'code'}
-        </span>
-        <button
-          type="button"
-          onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-[#C8D8DA] transition-colors hover:bg-white/10 hover:text-white"
-        >
-          {copied ? (
-            <Check className="h-3 w-3 text-[#2DD4BF]" aria-hidden="true" />
-          ) : (
-            <Copy className="h-3 w-3" aria-hidden="true" />
+    <div className="my-3 overflow-hidden rounded-xl border border-[#e2e8f0] bg-[#f8fafc]">
+      <div className="flex items-center justify-between gap-2 border-b border-[#e2e8f0] bg-[#f1f5f9]/85 px-3 py-1.5 text-[11px] text-[#475569]">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="font-mono font-medium text-[#1e293b]">
+            {langInfo.label}
+          </span>
+          <span className="font-mono text-[10px] text-[#94a3b8] tabular-nums">
+            {lineCount} línea{lineCount === 1 ? '' : 's'}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[#475569] transition-colors hover:bg-white hover:text-[#1e293b]"
+          >
+            {copied ? (
+              <Check className="h-3 w-3 text-[#0f766e]" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3 w-3" aria-hidden="true" />
+            )}
+            {copied ? 'Copiado' : 'Copiar'}
+          </button>
+          {onInspectItem && (
+            <button
+              type="button"
+              onClick={handleExpand}
+              title="Ampliar código en el panel derecho con números de línea"
+              className="inline-flex items-center gap-1 rounded-md border border-[#e2e8f0] bg-white px-2 py-0.5 text-[11px] font-medium text-[#0f766e] transition-colors hover:border-[#0f766e] hover:bg-[#eff7f6]"
+            >
+              <PanelRightOpen className="h-3 w-3" aria-hidden="true" />
+              <span>Ampliar</span>
+            </button>
           )}
-          {copied ? 'Copiado' : 'Copiar'}
-        </button>
+        </div>
       </div>
-      <pre className="overflow-x-auto p-3 font-mono text-[12px] leading-relaxed">
-        <code>{code}</code>
+      <pre className="qtz-hljs overflow-x-auto bg-[#fbfcfd] p-3.5 font-mono text-[12.5px] leading-[1.6]">
+        <code dangerouslySetInnerHTML={{ __html: highlighted }} />
       </pre>
     </div>
   );
@@ -60,7 +160,7 @@ function renderInline(text: string): ReactNode[] {
       nodes.push(
         <code
           key={key++}
-          className="rounded bg-[#EBF1EF] px-1.5 py-0.5 font-mono text-[11.5px] text-[#0B4747]"
+          className="rounded bg-[#ebf1ef] px-1.5 py-0.5 font-mono text-[12px] text-[#0f5c5c]"
         >
           {token.slice(1, -1)}
         </code>,
@@ -84,7 +184,7 @@ function renderInline(text: string): ReactNode[] {
             href={href}
             target="_blank"
             rel="noreferrer"
-            className="text-[#0F5C5C] underline underline-offset-2 hover:text-[#0B4747]"
+            className="text-[#0f5c5c] underline underline-offset-2 hover:text-[#0b4747]"
           >
             {label}
           </a>,
@@ -115,7 +215,10 @@ function isTableSeparator(line: string): boolean {
   return /^\|?[\s:-]+\|[\s|:-]+\|?$/.test(line.trim());
 }
 
-export function MarkdownMessage({ content }: MarkdownMessageProps) {
+export function MarkdownMessage({
+  content,
+  onInspectItem,
+}: MarkdownMessageProps) {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   const blocks: ReactNode[] = [];
   let i = 0;
@@ -124,9 +227,10 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
   while (i < lines.length) {
     const line = lines[i] ?? '';
 
-    // Fenced code block
+    // Fenced code or process/diff/output block
     if (line.trim().startsWith('```')) {
-      const lang = line.trim().slice(3).trim();
+      const rawInfo = line.trim().slice(3).trim();
+      const meta = parseFenceMeta(rawInfo);
       const codeLines: string[] = [];
       i += 1;
       while (i < lines.length && !(lines[i] ?? '').trim().startsWith('```')) {
@@ -134,9 +238,45 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
         i += 1;
       }
       i += 1;
-      blocks.push(
-        <CodeBlock key={blockKey++} language={lang} code={codeLines.join('\n')} />,
-      );
+      const codeText = codeLines.join('\n');
+      const currentKey = blockKey++;
+      const blockId = `md-block-${currentKey}-${codeText.length}-${meta.lang || 'txt'}`;
+
+      if (meta.isProcess) {
+        const defaultTitle =
+          meta.lang === 'diff' || meta.lang === 'patch'
+            ? 'Cambios en archivos (diff)'
+            : meta.lang === 'terminal' || meta.lang === 'console'
+              ? 'Salida de terminal'
+              : 'Proceso ejecutado';
+        const procItem: InspectorItem = {
+          id: blockId,
+          kind: 'process',
+          title: meta.title ?? defaultTitle,
+          language: meta.lang || 'plaintext',
+          code: codeText,
+          status: meta.status ?? 'success',
+          durationLabel: meta.durationLabel,
+          subtitle: `${codeLines.length} línea${codeLines.length === 1 ? '' : 's'}`,
+        };
+        blocks.push(
+          <ProcessStepCard
+            key={currentKey}
+            item={procItem}
+            onExpandInPanel={onInspectItem}
+          />,
+        );
+      } else {
+        blocks.push(
+          <CodeBlock
+            key={currentKey}
+            id={blockId}
+            language={meta.lang}
+            code={codeText}
+            onInspectItem={onInspectItem}
+          />,
+        );
+      }
       continue;
     }
 
@@ -158,22 +298,22 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
       blocks.push(
         <div
           key={blockKey++}
-          className="my-2.5 overflow-x-auto rounded-xl border border-[#E5E7EB]"
+          className="my-2.5 overflow-x-auto rounded-xl border border-[#e2e8f0]"
         >
-          <table className="w-full border-collapse text-left text-[12px]">
-            <thead className="bg-[#F8FAFA] text-[#1e293b]">
+          <table className="w-full border-collapse text-left text-[12.5px]">
+            <thead className="bg-[#f8fafc] text-[#1e293b]">
               <tr>
                 {headers.map((h, idx) => (
                   <th
                     key={idx}
-                    className="border-b border-[#E5E7EB] px-3 py-2 font-semibold"
+                    className="border-b border-[#e2e8f0] px-3 py-2 font-semibold"
                   >
                     {renderInline(h)}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5E7EB]/70 bg-white">
+            <tbody className="divide-y divide-[#e2e8f0]/70 bg-white">
               {rows.map((r, rIdx) => (
                 <tr key={rIdx}>
                   {headers.map((_, cIdx) => (

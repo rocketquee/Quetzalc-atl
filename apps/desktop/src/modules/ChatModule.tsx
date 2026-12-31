@@ -21,6 +21,8 @@ import {
   Loader2,
   Lock,
   MessageSquare,
+  PanelRightClose,
+  PanelRightOpen,
   Paperclip,
   Pencil,
   Plug,
@@ -49,6 +51,13 @@ import type {
   WorkspaceRole,
 } from '@quetzalcoatl/contracts';
 import { MarkdownMessage } from '../components/chat/MarkdownMessage.tsx';
+import {
+  CodeProcessInspector,
+  formatDurationShort,
+  ProcessStepCard,
+  type InspectorItem,
+  type InspectorTab,
+} from '../components/chat/CodeProcessInspector.tsx';
 import { BrandIcon, resolveBrandId } from '../components/brand/BrandIcon.tsx';
 import {
   ApiHttpError,
@@ -65,6 +74,7 @@ import {
   saveGeneratedBlob,
 } from '../lib/documents.ts';
 import { keychainGet } from '../lib/keychain.ts';
+import type { ExecutionRun } from '../lib/executions.ts';
 
 interface Props {
   workspaceId: string;
@@ -78,6 +88,7 @@ interface Props {
   customProviders?: CustomProviderRecord[];
   externalSyncedModels?: Record<string, CatalogModel[]>;
   integrations?: UserIntegrationSummary[];
+  sessionExecutions?: ExecutionRun[];
   onNavigateToByok: () => void;
   onNavigateToExtensions?: () => void;
   draftPrompt?: string | null;
@@ -123,6 +134,7 @@ export function ChatModule({
   customProviders = [],
   externalSyncedModels = {},
   integrations = [],
+  sessionExecutions = [],
   onNavigateToByok,
   onNavigateToExtensions,
   draftPrompt,
@@ -191,6 +203,128 @@ export function ChatModule({
   const [docMarkdown, setDocMarkdown] = useState('');
   const [docNotice, setDocNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Expandable Code & Process Inspector (hidden by default so chat stays spacious)
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('viewer');
+  const [activeInspectorItem, setActiveInspectorItem] =
+    useState<InspectorItem | null>(null);
+  const [recentCodeItems, setRecentCodeItems] = useState<InspectorItem[]>([]);
+  const [chatProcesses, setChatProcesses] = useState<InspectorItem[]>([]);
+
+  const openInspectorItem = useCallback((item: InspectorItem) => {
+    setActiveInspectorItem(item);
+    if (item.kind === 'code') {
+      setRecentCodeItems((prev) =>
+        [item, ...prev.filter((x) => x.id !== item.id)].slice(0, 12),
+      );
+    }
+    setInspectorTab('viewer');
+    setInspectorOpen(true);
+  }, []);
+
+  const recordProcessStart = useCallback(
+    (title: string, language: string, commandPreview: string, subtitle?: string) => {
+      const id = `proc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const timestamp = new Date().toLocaleTimeString('es-MX', {
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const entry: InspectorItem = {
+        id,
+        kind: 'process',
+        title,
+        language,
+        code: commandPreview,
+        status: 'running',
+        subtitle,
+        timestamp,
+      };
+      setChatProcesses((prev) => [entry, ...prev].slice(0, 20));
+      return id;
+    },
+    [],
+  );
+
+  const recordProcessFinish = useCallback(
+    (
+      id: string,
+      status: 'success' | 'error',
+      output: string,
+      elapsedMs: number,
+      subtitle?: string,
+    ) => {
+      const durationLabel = formatDurationShort(elapsedMs);
+      setChatProcesses((prev) =>
+        prev.map((proc) =>
+          proc.id === id
+            ? {
+                ...proc,
+                status,
+                code: output,
+                durationLabel,
+                ...(subtitle ? { subtitle } : {}),
+              }
+            : proc,
+        ),
+      );
+      setActiveInspectorItem((prev) =>
+        prev && prev.id === id
+          ? {
+              ...prev,
+              status,
+              code: output,
+              durationLabel,
+              ...(subtitle ? { subtitle } : {}),
+            }
+          : prev,
+      );
+    },
+    [],
+  );
+
+  const allInspectorProcesses = useMemo<InspectorItem[]>(() => {
+    const mappedRuns: InspectorItem[] = sessionExecutions.slice(0, 20).map((run) => {
+      const outputText = [
+        run.commandOrTarget ? `$ ${run.commandOrTarget}` : '',
+        run.logs.length > 0
+          ? run.logs.map((l) => l.text).join('\n')
+          : run.summary || '(sin salida registrada)',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      return {
+        id: `exec-${run.id}`,
+        kind: 'process',
+        title: run.title,
+        language: run.kind === 'terminal' ? 'powershell' : 'plaintext',
+        code: outputText,
+        status:
+          run.status === 'running'
+            ? 'running'
+            : run.status === 'error'
+              ? 'error'
+              : 'success',
+        durationLabel:
+          run.durationMs > 0 ? formatDurationShort(run.durationMs) : undefined,
+        subtitle: run.kind,
+        timestamp: run.startedAt
+          ? new Date(run.startedAt).toLocaleTimeString('es-MX', {
+              hour12: false,
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : undefined,
+      };
+    });
+    return [...chatProcesses, ...mappedRuns].slice(0, 30);
+  }, [chatProcesses, sessionExecutions]);
+
+  const runningProcessCount = useMemo(
+    () => allInspectorProcesses.filter((p) => p.status === 'running').length,
+    [allInspectorProcesses],
+  );
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const isAdmin = role === 'owner' || role === 'admin';
@@ -638,6 +772,13 @@ export function ChatModule({
 
     setError(null);
     setExtractingDoc(true);
+    const procStarted = performance.now();
+    const procId = recordProcessStart(
+      `Extrayendo ${file.name}`,
+      'plaintext',
+      `Archivo: ${file.name}\nTamaño: ${formatBytes(file.size)}\nTipo: ${file.type || 'auto'}`,
+      'Adjunto de documento',
+    );
     try {
       const contentBase64 = await fileToBase64(file);
       const extracted = await api.extractDocument(token, {
@@ -649,11 +790,25 @@ export function ChatModule({
       setAttachedDocs((prev) => [...prev, extracted]);
       setDocNotice(`Adjuntado: ${extracted.fileName} (${extracted.format.toUpperCase()})`);
       window.setTimeout(() => setDocNotice(null), 2600);
+      recordProcessFinish(
+        procId,
+        'success',
+        `# ${extracted.fileName} (${extracted.format.toUpperCase()})\nTamaño: ${formatBytes(extracted.sizeBytes)}\n\n${extracted.text.slice(0, 12000)}`,
+        performance.now() - procStarted,
+        `Documento ${extracted.format.toUpperCase()}`,
+      );
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : 'No se pudo extraer contenido del documento.',
+          : 'No se pudo extraer contenido del documento.';
+      setError(msg);
+      recordProcessFinish(
+        procId,
+        'error',
+        `Error al extraer ${file.name}:\n${msg}`,
+        performance.now() - procStarted,
+        'Error de extracción',
       );
     } finally {
       setExtractingDoc(false);
@@ -669,6 +824,13 @@ export function ChatModule({
   ) {
     setError(null);
     setExportingKey(keyId);
+    const procStarted = performance.now();
+    const procId = recordProcessStart(
+      `Exportar ${format.toUpperCase()} · ${title.trim() || 'Documento'}`,
+      'markdown',
+      `Formato: .${format}\nTítulo: ${title}\n\n${markdown.slice(0, 4000)}`,
+      `Generación .${format}`,
+    );
     try {
       const result = await api.generateDocument(token, {
         workspaceId,
@@ -680,11 +842,25 @@ export function ChatModule({
       saveGeneratedBlob(result.blob, result.fileName);
       setDocNotice(`Descargado: ${result.fileName}`);
       window.setTimeout(() => setDocNotice(null), 3000);
+      recordProcessFinish(
+        procId,
+        'success',
+        `Archivo generado y descargado:\n${result.fileName}\nFormato: .${format}\nTamaño: ${formatBytes(result.blob.size)}`,
+        performance.now() - procStarted,
+        result.fileName,
+      );
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : `No se pudo generar el archivo .${format}.`,
+          : `No se pudo generar el archivo .${format}.`;
+      setError(msg);
+      recordProcessFinish(
+        procId,
+        'error',
+        `Error generando .${format}:\n${msg}`,
+        performance.now() - procStarted,
+        'Error de exportación',
       );
     } finally {
       setExportingKey(null);
@@ -777,6 +953,13 @@ export function ChatModule({
   ): Promise<boolean> {
     setError(null);
     setRunningExt(chip.id);
+    const procStarted = performance.now();
+    const procId = recordProcessStart(
+      `Extensión /${chip.id}${arg ? ` ${arg}` : ''}`,
+      'bash',
+      `/${chip.id}${arg ? ` ${arg}` : ''}\nAcción: ${chip.action}`,
+      chip.label,
+    );
     try {
       const params: Record<string, unknown> = {};
       if (chip.id === 'gmail' && arg) params.query = arg;
@@ -802,6 +985,13 @@ export function ChatModule({
       ]);
       setDocNotice(`Datos reales cargados desde ${chip.label}`);
       window.setTimeout(() => setDocNotice(null), 2600);
+      recordProcessFinish(
+        procId,
+        'success',
+        `$ /${chip.id}${arg ? ` ${arg}` : ''} (${action})\n\n${res.summary}`,
+        performance.now() - procStarted,
+        `${chip.label} · ${action}`,
+      );
       return true;
     } catch (err) {
       const isExtIssue =
@@ -820,10 +1010,17 @@ export function ChatModule({
             }
           : { provider: chip.label, isExtensionError: true },
       );
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : `No se pudo consultar ${chip.label}.`,
+          : `No se pudo consultar ${chip.label}.`;
+      setError(msg);
+      recordProcessFinish(
+        procId,
+        'error',
+        `$ /${chip.id}${arg ? ` ${arg}` : ''}\n\nError: ${msg}`,
+        performance.now() - procStarted,
+        `${chip.label} · error`,
       );
       return false;
     } finally {
@@ -906,6 +1103,14 @@ export function ChatModule({
     setAttachedDocs([]);
     setAttachedExtContexts([]);
 
+    const procStarted = performance.now();
+    const procId = recordProcessStart(
+      `${provider} · ${modelId}`,
+      'markdown',
+      `Proveedor: ${provider}\nModelo: ${modelId}\nContexto maestro: ${activeThread.scope === 'master' ? 'sí' : 'no'}\nAdjuntos: ${previousDocs.length} doc(s), ${previousExts.length} extensión(es)\n\nPrompt:\n${trimmed.slice(0, 1200)}`,
+      activeThread.scope === 'master' ? 'Chat Maestro' : 'Chat Privado',
+    );
+
     try {
       const localKey = await keychainGet(`byok:${provider}`);
       const res = await api.sendChatMessage(
@@ -928,6 +1133,16 @@ export function ChatModule({
           [res.thread, ...prev.filter((t) => t.id !== res.thread.id)],
         );
       }
+      const totalTok =
+        (res.assistantMessage.tokensIn ?? 0) +
+        (res.assistantMessage.tokensOut ?? 0);
+      recordProcessFinish(
+        procId,
+        'success',
+        `Proveedor: ${provider}\nModelo: ${modelId}\nTokens: ${res.assistantMessage.tokensIn} in / ${res.assistantMessage.tokensOut} out (${totalTok} total)\n\n--- Respuesta ---\n${res.assistantMessage.content.slice(0, 8000)}`,
+        performance.now() - procStarted,
+        `${totalTok} tokens`,
+      );
     } catch (err) {
       setInput(trimmed);
       setAttachedDocs(previousDocs);
@@ -949,10 +1164,17 @@ export function ChatModule({
             }
           : { provider, modelId },
       );
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : 'No se pudo obtener respuesta del proveedor.',
+          : 'No se pudo obtener respuesta del proveedor.';
+      setError(msg);
+      recordProcessFinish(
+        procId,
+        'error',
+        `Proveedor: ${provider}\nModelo: ${modelId}\n\nError: ${msg}`,
+        performance.now() - procStarted,
+        'Error de inferencia',
       );
     } finally {
       setSending(false);
@@ -1252,6 +1474,42 @@ export function ChatModule({
                 Crear documento
               </button>
 
+              <button
+                type="button"
+                onClick={() => {
+                  if (!inspectorOpen) {
+                    setInspectorTab(activeInspectorItem ? 'viewer' : 'processes');
+                    setInspectorOpen(true);
+                  } else {
+                    setInspectorOpen(false);
+                  }
+                }}
+                title={
+                  inspectorOpen
+                    ? 'Ocultar inspector de código y procesos'
+                    : 'Abrir inspector de código y procesos'
+                }
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors ${
+                  inspectorOpen
+                    ? 'border-[#0f766e] bg-[#eff7f6] text-[#0f766e]'
+                    : 'border-[#e2e8f0] bg-white text-[#475569] hover:border-[#0f766e] hover:text-[#0f766e]'
+                }`}
+              >
+                {inspectorOpen ? (
+                  <PanelRightClose className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Inspector</span>
+                {runningProcessCount > 0 ? (
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#0f766e]" />
+                ) : allInspectorProcesses.length > 0 ? (
+                  <span className="rounded-full bg-[#f1f5f9] px-1.5 py-0.5 font-mono text-[10px] text-[#475569] tabular-nums">
+                    {allInspectorProcesses.length}
+                  </span>
+                ) : null}
+              </button>
+
               {activeThread?.scope === 'master' && isAdmin && (
                 <button
                   type="button"
@@ -1384,7 +1642,10 @@ export function ChatModule({
                           </p>
                         ) : (
                           <>
-                            <MarkdownMessage content={msg.content} />
+                            <MarkdownMessage
+                              content={msg.content}
+                              onInspectItem={openInspectorItem}
+                            />
                             <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#E5E7EB]/70 pt-2">
                               <span className="mr-1 text-[10.5px] font-medium text-[#64748b]">
                                 Exportar:
@@ -1492,6 +1753,21 @@ export function ChatModule({
                   </div>
                 );
               })}
+
+              {chatProcesses.length > 0 && (
+                <div className="space-y-1 pt-1">
+                  {chatProcesses
+                    .slice(0, 2)
+                    .reverse()
+                    .map((proc) => (
+                      <ProcessStepCard
+                        key={proc.id}
+                        item={proc}
+                        onExpandInPanel={openInspectorItem}
+                      />
+                    ))}
+                </div>
+              )}
 
               {sending && (
                 <div className="flex items-center gap-2.5 text-[12.5px] text-[#43565C]">
@@ -1820,6 +2096,18 @@ export function ChatModule({
             </div>
           </div>
         </section>
+
+        {/* Expandable Right Inspector Panel (Code & Processes) */}
+        <CodeProcessInspector
+          open={inspectorOpen}
+          activeTab={inspectorTab}
+          onTabChange={setInspectorTab}
+          activeItem={activeInspectorItem}
+          onSelectItem={(item) => setActiveInspectorItem(item)}
+          recentCodeItems={recentCodeItems}
+          processes={allInspectorProcesses}
+          onClose={() => setInspectorOpen(false)}
+        />
       </div>
 
       {docModalOpen && (
