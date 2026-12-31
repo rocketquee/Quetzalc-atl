@@ -63,7 +63,7 @@ export function SettingsModule({
   uiDensity,
   onUiDensityChange,
   onRefresh,
-  appVersion = '0.2.1',
+  appVersion = '0.2.2',
   availableUpdate = null,
   checkingUpdate = false,
   lastUpdateCheckedAt = null,
