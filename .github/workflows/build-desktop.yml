@@ -174,6 +174,48 @@ jobs:
             exit $LASTEXITCODE
           }
 
+      - name: Normalize installer filenames to ASCII
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function ConvertTo-AsciiSafeFilename([string]$name) {
+            $normalized = $name.Normalize([System.Text.NormalizationForm]::FormD)
+            $sb = New-Object System.Text.StringBuilder
+            foreach ($ch in $normalized.ToCharArray()) {
+              $cat = [System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($ch)
+              if ($cat -ne [System.Globalization.UnicodeCategory]::NonSpacingMark) {
+                [void]$sb.Append($ch)
+              }
+            }
+            $ascii = $sb.ToString().Normalize([System.Text.NormalizationForm]::FormC)
+            $ascii = $ascii -replace '\s+', '-'
+            $ascii = $ascii -replace '[^A-Za-z0-9._-]', ''
+            return $ascii
+          }
+
+          $bundleRoot = "apps/desktop/src-tauri/target/release/bundle"
+          $files = Get-ChildItem -Path $bundleRoot -Include "*.exe","*.msi","*.sig" -Recurse -File -ErrorAction SilentlyContinue
+          foreach ($file in $files) {
+            $safeName = ConvertTo-AsciiSafeFilename $file.Name
+            if ([string]::IsNullOrWhiteSpace($safeName)) {
+              Write-Error "No se pudo normalizar el nombre de archivo: '$($file.Name)'"
+              exit 1
+            }
+            if ($file.Name -cne $safeName) {
+              $targetPath = Join-Path $file.DirectoryName $safeName
+              Move-Item -LiteralPath $file.FullName -Destination $targetPath -Force
+              Write-Host "Renamed '$($file.Name)' -> '$safeName'"
+            }
+          }
+
+          $remaining = Get-ChildItem -Path $bundleRoot -Include "*.exe","*.msi","*.sig" -Recurse -File -ErrorAction SilentlyContinue
+          foreach ($file in $remaining) {
+            if ($file.Name -notmatch '^[A-Za-z0-9._-]+$') {
+              Write-Error "Archivo con caracteres no-ASCII despues de normalizar: '$($file.Name)'"
+              exit 1
+            }
+          }
+
       - name: List generated installers
         shell: pwsh
         run: |
@@ -197,8 +239,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $bundleRoot = "apps/desktop/src-tauri/target/release/bundle"
-          $exeSig = Get-ChildItem -Path "$bundleRoot/nsis" -Filter "*.exe.sig" -ErrorAction SilentlyContinue | Select-Object -First 1
-          $msiSig = Get-ChildItem -Path "$bundleRoot/msi" -Filter "*.msi.sig" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $versionFromTag = $env:RELEASE_TAG -replace '^v', ''
+          $exeSigs = Get-ChildItem -Path "$bundleRoot/nsis" -Filter "*.exe.sig" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending
+          $msiSigs = Get-ChildItem -Path "$bundleRoot/msi" -Filter "*.msi.sig" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending
+
+          $exeSig = ($exeSigs | Where-Object { $_.Name -like "*$versionFromTag*" } | Select-Object -First 1)
+          if (-not $exeSig) { $exeSig = $exeSigs | Select-Object -First 1 }
+          $msiSig = ($msiSigs | Where-Object { $_.Name -like "*$versionFromTag*" } | Select-Object -First 1)
+          if (-not $msiSig) { $msiSig = $msiSigs | Select-Object -First 1 }
 
           $sigFile = if ($exeSig) { $exeSig } elseif ($msiSig) { $msiSig } else { $null }
           if (-not $sigFile) {
@@ -212,9 +260,17 @@ jobs:
           }
 
           $assetName = $sigFile.Name -replace '\.sig$', ''
-          $encodedAssetName = [System.Uri]::EscapeDataString($assetName)
+          if ($assetName -notmatch '^[A-Za-z0-9._-]+$') {
+            Write-Error "El nombre del instalador para latest.json no es ASCII seguro: '$assetName'"
+            exit 1
+          }
+          $assetPath = Join-Path $sigFile.DirectoryName $assetName
+          if (-not (Test-Path -LiteralPath $assetPath)) {
+            Write-Error "No se encontro el binario correspondiente al .sig: '$assetPath'"
+            exit 1
+          }
+          $downloadUrl = "https://github.com/$($env:REPO)/releases/download/$($env:RELEASE_TAG)/$assetName"
           $signature = (Get-Content -Raw $sigFile.FullName).Trim()
-          $versionFromTag = $env:RELEASE_TAG -replace '^v', ''
           $notes = if (-not [string]::IsNullOrWhiteSpace($env:RELEASE_NOTES)) {
             $env:RELEASE_NOTES
           } else {
@@ -228,7 +284,7 @@ jobs:
             platforms = @{
               "windows-x86_64" = @{
                 signature = $signature
-                url       = "https://github.com/$($env:REPO)/releases/download/$($env:RELEASE_TAG)/$encodedAssetName"
+                url       = $downloadUrl
               }
             }
           }
@@ -237,7 +293,7 @@ jobs:
           $jsonText = $manifest | ConvertTo-Json -Depth 6
           $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
           [System.IO.File]::WriteAllText($outPath, $jsonText, $utf8NoBom)
-          Write-Host "Generated $outPath for $assetName"
+          Write-Host "Generated $outPath for $assetName -> $downloadUrl"
           "created=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Upload Windows installers artifact
