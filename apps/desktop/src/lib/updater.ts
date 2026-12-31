@@ -1,4 +1,5 @@
 import { getVersion } from '@tauri-apps/api/app';
+import { invoke } from '@tauri-apps/api/core';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { check, type Update } from '@tauri-apps/plugin-updater';
 import { isTauriRuntime } from './keychain.ts';
@@ -15,6 +16,8 @@ export interface AvailableAppUpdate {
   date: string | null;
   body: string;
   releaseUrl: string;
+  installerDownloadUrl?: string | null;
+  nativeErrorDetail?: string | null;
   isNative: boolean;
   canAutoInstall: boolean;
   installHandle?: Update;
@@ -27,6 +30,7 @@ export interface UpdateCheckResult {
   checkedAt: string;
   source: 'tauri_updater' | 'github_api' | 'none';
   note?: string;
+  errorDetail?: string | null;
 }
 
 export interface UpdateDownloadProgress {
@@ -35,6 +39,63 @@ export interface UpdateDownloadProgress {
   totalBytes: number | null;
   percent: number;
   error?: string;
+}
+
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (typeof err === 'string' && err.trim().length > 0) return err.trim();
+  if (err instanceof Error && err.message.trim().length > 0) return err.message.trim();
+  if (err && typeof err === 'object') {
+    const asObj = err as { message?: unknown; error?: unknown };
+    if (typeof asObj.message === 'string' && asObj.message.trim().length > 0) {
+      return asObj.message.trim();
+    }
+    if (typeof asObj.error === 'string' && asObj.error.trim().length > 0) {
+      return asObj.error.trim();
+    }
+    try {
+      const json = JSON.stringify(err);
+      if (json && json !== '{}') return json.slice(0, 320);
+    } catch {
+      // ignore serialization errors
+    }
+  }
+  return fallback;
+}
+
+function classifyUpdaterError(raw: string): string {
+  const lower = raw.toLowerCase();
+  if (lower.includes('pubkey') || lower.includes('public key')) {
+    return `Falta o es inválida la clave pública de firma (pubkey): ${raw}`;
+  }
+  if (lower.includes('signature') || lower.includes('minisign') || lower.includes('verify')) {
+    return `Firma digital inválida o no coincide con pubkey: ${raw}`;
+  }
+  if (lower.includes('404') || lower.includes('not found') || lower.includes('valid release json')) {
+    return `No se encontró latest.json publicado en GitHub Releases (HTTP 404). Verifica que existan TAURI_SIGNING_PRIVATE_KEY y TAURI_UPDATER_PUBKEY en GitHub Secrets: ${raw}`;
+  }
+  if (lower.includes('permission') || lower.includes('denied') || lower.includes('access')) {
+    return `Permiso denegado durante la actualización: ${raw}`;
+  }
+  if (lower.includes('timeout') || lower.includes('timed out')) {
+    return `Tiempo de espera agotado al conectar con GitHub Releases: ${raw}`;
+  }
+  return raw;
+}
+
+/**
+ * Opens an external http(s) URL in the OS default browser on Tauri desktop
+ * (avoiding blocked `<a target="_blank">` inside WebView2) or in a new tab on web.
+ */
+export async function openExternalUrl(url: string): Promise<void> {
+  const cleaned = url.trim();
+  if (!cleaned.startsWith('https://') && !cleaned.startsWith('http://')) {
+    throw new Error('URL externa inválida.');
+  }
+  if (isTauriRuntime()) {
+    await invoke('open_external_url', { url: cleaned });
+    return;
+  }
+  window.open(cleaned, '_blank', 'noopener,noreferrer');
 }
 
 export function cleanVersion(raw: string): string {
@@ -72,14 +133,44 @@ export async function getCurrentAppVersion(): Promise<string> {
   }
 }
 
+interface GithubReleaseAsset {
+  name?: string;
+  browser_download_url?: string;
+}
+
+function pickWindowsInstallerUrl(assets?: GithubReleaseAsset[]): string | null {
+  if (!Array.isArray(assets) || assets.length === 0) return null;
+  const setupExe = assets.find(
+    (a) =>
+      typeof a.name === 'string' &&
+      /setup\.exe$/i.test(a.name) &&
+      typeof a.browser_download_url === 'string',
+  );
+  if (setupExe?.browser_download_url) return setupExe.browser_download_url;
+  const anyExe = assets.find(
+    (a) =>
+      typeof a.name === 'string' &&
+      /\.exe$/i.test(a.name) &&
+      typeof a.browser_download_url === 'string',
+  );
+  if (anyExe?.browser_download_url) return anyExe.browser_download_url;
+  const msi = assets.find(
+    (a) =>
+      typeof a.name === 'string' &&
+      /\.msi$/i.test(a.name) &&
+      typeof a.browser_download_url === 'string',
+  );
+  return msi?.browser_download_url ?? null;
+}
+
 async function checkGithubLatestReleaseReadOnly(
   currentVersion: string,
   checkedAt: string,
   isNative: boolean,
-  fallbackNote?: string,
+  nativeErrorDetail?: string | null,
 ): Promise<UpdateCheckResult> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 8000);
+  const timer = window.setTimeout(() => controller.abort(), 10_000);
   try {
     const res = await fetch(GITHUB_REPO_RELEASES_API, {
       method: 'GET',
@@ -93,19 +184,23 @@ async function checkGithubLatestReleaseReadOnly(
         update: null,
         checkedAt,
         source: 'github_api',
-        note: 'Aún no hay releases publicados en GitHub.',
+        note: nativeErrorDetail
+          ? `Aún no hay releases publicados (updater nativo: ${nativeErrorDetail}).`
+          : 'Aún no hay releases publicados en GitHub.',
+        errorDetail: nativeErrorDetail ?? null,
       };
     }
     if (!res.ok) {
+      const ghErr = `No se pudo consultar GitHub Releases (HTTP ${res.status}).`;
+      const combined = nativeErrorDetail ? `${ghErr} | Updater: ${nativeErrorDetail}` : ghErr;
       return {
         available: false,
         currentVersion,
         update: null,
         checkedAt,
         source: 'none',
-        note:
-          fallbackNote ??
-          `No se pudo consultar GitHub Releases (HTTP ${res.status}).`,
+        note: combined,
+        errorDetail: combined,
       };
     }
     const json = (await res.json()) as {
@@ -113,6 +208,7 @@ async function checkGithubLatestReleaseReadOnly(
       published_at?: string;
       body?: string;
       html_url?: string;
+      assets?: GithubReleaseAsset[];
     };
     const latestTag = cleanVersion(json.tag_name ?? '');
     if (!latestTag || compareSemver(latestTag, currentVersion) <= 0) {
@@ -122,9 +218,14 @@ async function checkGithubLatestReleaseReadOnly(
         update: null,
         checkedAt,
         source: 'github_api',
-        note: 'Ya tienes la versión más reciente.',
+        note: nativeErrorDetail
+          ? `Ya tienes la versión más reciente (v${currentVersion}). Nota del updater: ${nativeErrorDetail}`
+          : 'Ya tienes la versión más reciente.',
+        errorDetail: nativeErrorDetail ?? null,
       };
     }
+
+    const installerDownloadUrl = pickWindowsInstallerUrl(json.assets);
     return {
       available: true,
       currentVersion,
@@ -134,26 +235,34 @@ async function checkGithubLatestReleaseReadOnly(
         date: json.published_at ?? null,
         body: json.body?.trim() || 'Mejoras y correcciones en esta versión.',
         releaseUrl: json.html_url || GITHUB_RELEASES_PAGE,
+        installerDownloadUrl,
+        nativeErrorDetail: nativeErrorDetail ?? null,
         isNative,
         canAutoInstall: false,
       },
       checkedAt,
       source: 'github_api',
       note: isNative
-        ? fallbackNote ??
-          'Actualización detectada (instalación automática requiere firma Ed25519 configurada).'
-        : 'Modo vista previa web: puedes ver las novedades en solo lectura.',
+        ? nativeErrorDetail
+          ? `Actualización v${latestTag} disponible para descarga manual. Updater nativo: ${nativeErrorDetail}`
+          : `Actualización v${latestTag} detectada (sin firma Ed25519 para instalar en un clic).`
+        : 'Modo vista previa web: puedes descargar el instalador desde GitHub Releases.',
+      errorDetail: nativeErrorDetail ?? null,
     };
-  } catch {
+  } catch (err) {
+    const ghMsg = extractErrorMessage(
+      err,
+      'No se pudo comprobar actualizaciones (sin conexión o límite de API).',
+    );
+    const combined = nativeErrorDetail ? `${ghMsg} | Updater: ${nativeErrorDetail}` : ghMsg;
     return {
       available: false,
       currentVersion,
       update: null,
       checkedAt,
       source: 'none',
-      note:
-        fallbackNote ??
-        'No se pudo comprobar actualizaciones (sin conexión o límite de API).',
+      note: combined,
+      errorDetail: combined,
     };
   } finally {
     window.clearTimeout(timer);
@@ -165,7 +274,7 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
   const currentVersion = await getCurrentAppVersion();
 
   if (!isTauriRuntime()) {
-    return checkGithubLatestReleaseReadOnly(currentVersion, checkedAt, false);
+    return checkGithubLatestReleaseReadOnly(currentVersion, checkedAt, false, null);
   }
 
   try {
@@ -200,6 +309,8 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
         date: update.date ?? null,
         body: update.body?.trim() || 'Mejoras y correcciones en esta versión.',
         releaseUrl: GITHUB_RELEASES_PAGE,
+        installerDownloadUrl: null,
+        nativeErrorDetail: null,
         isNative: true,
         canAutoInstall: true,
         installHandle: update,
@@ -208,13 +319,18 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
       source: 'tauri_updater',
       note: `Nueva versión disponible: v${nextVersion}`,
     };
-  } catch {
-    // Safely fall back to read-only GitHub release check if pubkey or latest.json isn't published yet
+  } catch (err) {
+    const rawDetail = extractErrorMessage(
+      err,
+      'Error desconocido al consultar el updater nativo.',
+    );
+    const classified = classifyUpdaterError(rawDetail);
+    // Surface exact native error detail while offering direct installer download from GitHub Releases
     return checkGithubLatestReleaseReadOnly(
       currentVersion,
       checkedAt,
       true,
-      'Consulta directa vía GitHub Releases (configura pubkey y firma Ed25519 para instalar dentro de la app).',
+      classified,
     );
   }
 }
@@ -224,9 +340,17 @@ export async function downloadAndInstallUpdate(
   onProgress: (progress: UpdateDownloadProgress) => void,
 ): Promise<void> {
   if (!update.canAutoInstall || !update.installHandle) {
-    throw new Error(
-      'La instalación automática solo está disponible en la app de escritorio firmada (Tauri).',
-    );
+    const message =
+      update.nativeErrorDetail ||
+      'La instalación automática requiere un release firmado con TAURI_SIGNING_PRIVATE_KEY y pubkey.';
+    onProgress({
+      stage: 'error',
+      downloadedBytes: 0,
+      totalBytes: null,
+      percent: 0,
+      error: message,
+    });
+    throw new Error(message);
   }
 
   let downloadedBytes = 0;
@@ -279,17 +403,19 @@ export async function downloadAndInstallUpdate(
     });
     await relaunch();
   } catch (err) {
+    const rawMsg = extractErrorMessage(
+      err,
+      'No se pudo descargar o instalar la actualización.',
+    );
+    const classified = classifyUpdaterError(rawMsg);
     onProgress({
       stage: 'error',
       downloadedBytes,
       totalBytes,
       percent: 0,
-      error:
-        err instanceof Error
-          ? err.message
-          : 'No se pudo descargar o instalar la actualización.',
+      error: classified,
     });
-    throw err;
+    throw new Error(classified);
   }
 }
 

@@ -903,6 +903,17 @@ fn skills_install(
         .ok_or_else(|| "La skill se instaló pero no se pudo leer SKILL.md.".to_string())
 }
 
+#[tauri::command]
+fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+        return Err("Solo se permiten URLs http:// o https://.".to_string());
+    }
+    app.opener()
+        .open_url(trimmed, None::<&str>)
+        .map_err(|e| format!("No se pudo abrir el enlace en el navegador: {}", e))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -917,6 +928,7 @@ pub fn run() {
             oauth_reserve_loopback,
             oauth_open_and_wait_callback,
             oauth_cancel_loopback,
+            open_external_url,
             terminal_get_default_cwd,
             terminal_exec_command,
             skills_list_installed,
