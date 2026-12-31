@@ -1137,7 +1137,7 @@ export function ChatModule({
                   </span>
                 ) : null}
               </div>
-              <p className="mt-0.5 text-[11.5px] text-[#647980]">
+              <p className="mt-0.5 text-[11.5px] text-[#64748b]">
                 {activeThread?.scope === 'master'
                   ? `Comparte historial con todo el equipo e inyecta CONTEXT.md (${contextVersionId}).`
                   : 'Conversación privada persistida en PostgreSQL para tu usuario.'}
@@ -1356,12 +1356,12 @@ export function ChatModule({
                         className={`max-w-[85%] rounded-2xl px-4 py-3 ${
                           isUser
                             ? 'bg-[#0F5C5C] text-white'
-                            : 'border border-[#E5E7EB] bg-white text-[#0A1210]'
+                            : 'border border-[#E5E7EB] bg-white text-[#1e293b]'
                         }`}
                       >
                         <div
-                          className={`mb-1 flex items-center gap-2 text-[10.5px] ${
-                            isUser ? 'text-[#CCFBF1]' : 'text-[#647980]'
+                          className={`mb-1.5 flex items-center gap-2 text-[11px] ${
+                            isUser ? 'text-[#CCFBF1]' : 'text-[#64748b]'
                           }`}
                         >
                           <span className="font-semibold">
@@ -1379,14 +1379,14 @@ export function ChatModule({
                           )}
                         </div>
                         {isUser ? (
-                          <p className="whitespace-pre-wrap text-[13px] leading-relaxed">
+                          <p className="qtz-chat-message whitespace-pre-wrap text-[14.5px] leading-[1.6] tracking-[0.01em]">
                             {msg.content}
                           </p>
                         ) : (
                           <>
                             <MarkdownMessage content={msg.content} />
                             <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#E5E7EB]/70 pt-2">
-                              <span className="mr-1 text-[10.5px] font-medium text-[#647980]">
+                              <span className="mr-1 text-[10.5px] font-medium text-[#64748b]">
                                 Exportar:
                               </span>
                               {(
@@ -1727,7 +1727,7 @@ export function ChatModule({
                       ? 'Escribe al Chat Maestro del equipo... (Enter envía, Shift+Enter salto de línea)'
                       : 'Escribe tu mensaje... (Enter envía, Shift+Enter salto de línea)'
                 }
-                className="w-full resize-none bg-transparent px-1.5 text-[13px] text-[#0A1210] placeholder:text-[#647980] focus:outline-none"
+                className="w-full resize-none bg-transparent px-1.5 text-[14px] leading-[1.6] tracking-[0.01em] text-[#1e293b] placeholder:text-[#64748b] focus:outline-none"
               />
               <div className="mt-1.5 flex items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">

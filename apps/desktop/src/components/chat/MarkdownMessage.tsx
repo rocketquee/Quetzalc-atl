@@ -67,7 +67,7 @@ function renderInline(text: string): ReactNode[] {
       );
     } else if (token.startsWith('**') && token.endsWith('**')) {
       nodes.push(
-        <strong key={key++} className="font-semibold text-[#0A1210]">
+        <strong key={key++} className="font-semibold text-[#1e293b]">
           {token.slice(2, -2)}
         </strong>,
       );
@@ -161,7 +161,7 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
           className="my-2.5 overflow-x-auto rounded-xl border border-[#E5E7EB]"
         >
           <table className="w-full border-collapse text-left text-[12px]">
-            <thead className="bg-[#F8FAFA] text-[#0A1210]">
+            <thead className="bg-[#F8FAFA] text-[#1e293b]">
               <tr>
                 {headers.map((h, idx) => (
                   <th
@@ -177,7 +177,7 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
               {rows.map((r, rIdx) => (
                 <tr key={rIdx}>
                   {headers.map((_, cIdx) => (
-                    <td key={cIdx} className="px-3 py-2 text-[#43565C]">
+                    <td key={cIdx} className="px-3 py-2 text-[#334155]">
                       {renderInline(r[cIdx] ?? '')}
                     </td>
                   ))}
@@ -197,10 +197,10 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
       const text = headingMatch[2] ?? '';
       const cls =
         level === 1
-          ? 'mt-3 mb-1.5 font-display text-[16px] font-semibold text-[#0A1210]'
+          ? 'mt-3 mb-1.5 font-display text-[16px] font-semibold text-[#1e293b]'
           : level === 2
-            ? 'mt-2.5 mb-1 font-display text-[14.5px] font-semibold text-[#0A1210]'
-            : 'mt-2 mb-1 font-display text-[13.5px] font-semibold text-[#0A1210]';
+            ? 'mt-2.5 mb-1 font-display text-[15px] font-semibold text-[#1e293b]'
+            : 'mt-2 mb-1 font-display text-[14px] font-semibold text-[#1e293b]';
       blocks.push(
         <div key={blockKey++} className={cls}>
           {renderInline(text)}
@@ -265,11 +265,15 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
       i += 1;
     }
     blocks.push(
-      <p key={blockKey++} className="my-1.5 whitespace-pre-wrap leading-relaxed">
+      <p key={blockKey++} className="my-1.5 whitespace-pre-wrap leading-[1.6] text-[#1e293b]">
         {renderInline(paraLines.join('\n'))}
       </p>,
     );
   }
 
-  return <div className="space-y-0.5 text-[13px]">{blocks}</div>;
+  return (
+    <div className="qtz-chat-message space-y-1 text-[14.5px] leading-[1.6] tracking-[0.01em] text-[#1e293b]">
+      {blocks}
+    </div>
+  );
 }

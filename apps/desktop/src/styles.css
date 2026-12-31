@@ -6,15 +6,17 @@
 
 @theme {
   /* Layer 1: Primitive Tokens */
+  --font-sans: "Bahnschrift Light", "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+
   --color-qtz-white: #ffffff;
   --color-qtz-canvas: #ffffff;
   --color-qtz-raised: #f8fafa;
   --color-qtz-border: #e5e7eb;
   --color-qtz-border-muted: #d1d5db;
 
-  --color-qtz-ink-900: #0a1210;
-  --color-qtz-ink-600: #4b5a57;
-  --color-qtz-ink-500: #6b7b77;
+  --color-qtz-ink-900: #1e293b;
+  --color-qtz-ink-600: #475569;
+  --color-qtz-ink-500: #64748b;
 
   --color-qtz-obsidian-950: #0a1210;
   --color-qtz-obsidian-900: #111d1a;
@@ -81,9 +83,9 @@
   --sidebar-surface: var(--color-qtz-obsidian-900);
   --sidebar-hover: var(--color-qtz-obsidian-800);
   --sidebar-border: rgba(255, 255, 255, 0.08);
-  --sidebar-text: #edf5f3;
-  --sidebar-text-secondary: #9cb3ae;
-  --sidebar-text-muted: #76908a;
+  --sidebar-text: #e2e8f0;
+  --sidebar-text-secondary: #94a3b8;
+  --sidebar-text-muted: #94a3b8;
 
   /* Layer 3: Component Tokens */
   --card-bg: #ffffff;
@@ -113,7 +115,7 @@
 
   --sidebar-bg: var(--sidebar-shell);
   --sidebar-active-bg: var(--accent-primary);
-  --sidebar-active-fg: var(--color-qtz-white);
+  --sidebar-active-fg: #e2e8f0;
 
   --ease-control: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -123,31 +125,61 @@
   --border-subtle: var(--border-default);
 }
 
+html,
 body {
   font-family:
-    'Plus Jakarta Sans',
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
+    'Bahnschrift Light',
+    'Bahnschrift',
+    'Segoe UI Variable Text',
     'Segoe UI',
+    system-ui,
     sans-serif;
+  font-weight: 300;
+  font-variation-settings: 'wght' 320, 'wdth' 100;
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
   background-color: var(--canvas-page);
   color: var(--text-primary);
+}
+
+input,
+textarea,
+select,
+button {
+  font-family: inherit;
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 h1,
 h2,
 h3,
-.font-display {
+h4,
+strong,
+b,
+.font-display,
+.font-semibold,
+.font-bold {
   font-family:
-    'Plus Jakarta Sans',
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
+    'Bahnschrift Light',
+    'Bahnschrift',
+    'Segoe UI Variable Text',
     'Segoe UI',
+    system-ui,
     sans-serif;
+  font-weight: 500;
+  font-variation-settings: 'wght' 500, 'wdth' 100;
+}
+
+.font-medium {
+  font-weight: 400;
+  font-variation-settings: 'wght' 420, 'wdth' 100;
 }
 
 code,
@@ -160,6 +192,14 @@ pre,
     Menlo,
     Consolas,
     monospace;
+  font-variation-settings: normal;
+  letter-spacing: 0;
+}
+
+.qtz-chat-message {
+  font-size: 14.5px;
+  line-height: 1.6;
+  letter-spacing: 0.01em;
 }
 
 button,
@@ -203,7 +243,9 @@ a {
 .qtz-sidebar-active {
   background: #0f5c5c;
   box-shadow: inset 3px 0 0 #2dd4bf;
-  color: #ffffff;
+  color: #e2e8f0;
+  font-weight: 500;
+  font-variation-settings: 'wght' 500, 'wdth' 100;
 }
 
 /* Subtle stepped-fret (greca escalonada) codex ambient texture on obsidian */

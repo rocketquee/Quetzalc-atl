@@ -978,19 +978,19 @@ export function App() {
   return (
     <div
       data-density={uiDensity}
-      className="qtz-atmosphere flex h-screen w-full overflow-hidden text-[#0A1210]"
+      className="qtz-atmosphere flex h-screen w-full overflow-hidden text-[#1e293b]"
     >
       {/* Obsidian Sidebar with subtle codex stepped-fret ambient texture */}
-      <aside className="qtz-codex-bg flex w-[252px] shrink-0 flex-col border-r border-white/10 bg-[#0A1210] text-[#F2F7F6]">
+      <aside className="qtz-codex-bg flex w-[252px] shrink-0 flex-col border-r border-white/10 bg-[#0A1210] text-[#e2e8f0]">
         <div className="border-b border-white/10 px-4 py-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <QuetzalcoatlLogo className="h-8 w-8 shrink-0" variant="dark" />
               <div className="min-w-0">
-                <div className="truncate font-display text-[15px] font-semibold tracking-tight text-white">
+                <div className="truncate font-display text-[15px] font-semibold tracking-tight text-[#e2e8f0]">
                   Quetzalcóatl
                 </div>
-                <div className="text-[11px] text-[#98ACB0]">Control plane</div>
+                <div className="text-[11px] text-[#94a3b8]">Control plane</div>
               </div>
             </div>
             <span className="rounded-md border border-[#F59E0B]/30 bg-[#F59E0B]/10 px-2 py-0.5 text-[10px] font-medium capitalize text-[#FCD34D]">
@@ -1004,7 +1004,7 @@ export function App() {
                 value={workspaceId}
                 onChange={(e) => setSelectedWorkspaceId(e.target.value)}
                 aria-label="Seleccionar workspace"
-                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#111D1A] px-2.5 py-1.5 text-[12px] font-medium text-[#F2F7F6] focus:border-[#0F5C5C] focus:outline-none"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#111D1A] px-2.5 py-1.5 text-[12px] font-medium text-[#e2e8f0] focus:border-[#0F5C5C] focus:outline-none"
               >
                 {session.memberships.map((m) => (
                   <option key={m.workspaceId} value={m.workspaceId}>
@@ -1013,7 +1013,7 @@ export function App() {
                 ))}
               </select>
             ) : (
-              <div className="min-w-0 flex-1 truncate rounded-xl border border-white/10 bg-[#111D1A] px-2.5 py-1.5 text-[12px] font-medium text-[#F2F7F6]">
+              <div className="min-w-0 flex-1 truncate rounded-xl border border-white/10 bg-[#111D1A] px-2.5 py-1.5 text-[12px] font-medium text-[#e2e8f0]">
                 {activeMembership.workspaceName}
               </div>
             )}
@@ -1022,7 +1022,7 @@ export function App() {
               onClick={() => setShowJoinOtherWorkspace(true)}
               title="Canjear código de invitación"
               aria-label="Canjear código de invitación"
-              className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#111D1A] px-2 text-[#98ACB0] transition-colors hover:border-[#0F5C5C] hover:text-white"
+              className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#111D1A] px-2 text-[#94a3b8] transition-colors hover:border-[#0F5C5C] hover:text-[#e2e8f0]"
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -1035,7 +1035,7 @@ export function App() {
         >
           {NAV_GROUPS.map((group, groupIdx) => (
             <div key={group.label} className={groupIdx > 0 ? 'mt-5' : ''}>
-              <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#768E93]">
+              <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#94a3b8]">
                 {group.label}
               </div>
               <div className="space-y-0.5">
@@ -1059,10 +1059,10 @@ export function App() {
                       type="button"
                       onClick={() => setActiveNav(item.id)}
                       aria-current={active ? 'page' : undefined}
-                      className={`flex h-9 w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] ${
+                      className={`flex h-9 w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] ${
                         active
                           ? 'qtz-sidebar-active'
-                          : 'text-[#98ACB0] hover:bg-[#182925] hover:text-[#F2F7F6]'
+                          : 'text-[#94a3b8] hover:bg-[#182925] hover:text-[#e2e8f0]'
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
@@ -1077,10 +1077,10 @@ export function App() {
                         <span
                           className={`font-mono text-[11px] tabular-nums ${
                             active
-                              ? 'text-white/95'
+                              ? 'text-[#e2e8f0]'
                               : item.id === 'governance' && openWarnings.length > 0
                                 ? 'rounded-full bg-[#E11D48]/25 px-1.5 py-0.5 text-[#FDA4AF]'
-                                : 'text-[#768E93]'
+                                : 'text-[#94a3b8]'
                           }`}
                         >
                           {count}
@@ -1097,10 +1097,10 @@ export function App() {
         <div className="border-t border-white/10 p-3">
           <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#111D1A] px-3 py-2">
             <div className="min-w-0">
-              <div className="truncate text-[12px] font-medium text-[#F2F7F6]">
+              <div className="truncate text-[12px] font-medium text-[#e2e8f0]">
                 {session.user.displayName}
               </div>
-              <div className="truncate text-[11px] text-[#98ACB0]">
+              <div className="truncate text-[11px] text-[#94a3b8]">
                 {session.user.email}
               </div>
             </div>
@@ -1109,7 +1109,7 @@ export function App() {
               onClick={() => void handleLogout()}
               title="Cerrar sesión"
               aria-label="Cerrar sesión"
-              className="rounded-lg p-1.5 text-[#98ACB0] transition-colors hover:bg-[#182925] hover:text-[#FDA4AF]"
+              className="rounded-lg p-1.5 text-[#94a3b8] transition-colors hover:bg-[#182925] hover:text-[#FDA4AF]"
             >
               <LogOut className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </button>

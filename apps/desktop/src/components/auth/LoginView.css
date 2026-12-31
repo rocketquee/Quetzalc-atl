@@ -6,12 +6,18 @@
   --oro: #f59e0b;
   --bg: #ffffff;
   --card: #ffffff;
-  --ink: #0a1210;
-  --mute: #5c6b68;
+  --ink: #1e293b;
+  --mute: #64748b;
   --line: #e2e8e6;
 
   min-height: 100vh;
-  font: 15px/1.5 "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  font: 15px/1.5 "Bahnschrift Light", "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-weight: 300;
+  font-variation-settings: "wght" 320, "wdth" 100;
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   background: var(--bg);
   color: var(--ink);
 }
@@ -28,9 +34,11 @@
 
 .qtz-login-root h1,
 .qtz-login-root h2 {
-  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
+  font-family: "Bahnschrift Light", "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-weight: 500;
+  font-variation-settings: "wght" 500, "wdth" 100;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
   margin: 0;
 }
 
@@ -94,8 +102,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  font: 700 18px "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  color: #ffffff;
+  font: 500 18px "Bahnschrift Light", "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-variation-settings: "wght" 500, "wdth" 100;
+  color: #e2e8f0;
 }
 
 .qtz-login-root .hero-stage {
@@ -117,12 +126,13 @@
 .qtz-login-root .brand h1 {
   font-size: clamp(28px, 3vw, 42px);
   max-width: 13em;
-  font-weight: 700;
-  color: #ffffff;
+  font-weight: 500;
+  font-variation-settings: "wght" 500, "wdth" 100;
+  color: #e2e8f0;
 }
 
 .qtz-login-root .brand p {
-  color: #9cb3ae;
+  color: #94a3b8;
   margin-top: 12px;
   max-width: 34em;
 }
@@ -142,7 +152,8 @@
 
 .qtz-login-root .box h2 {
   font-size: 26px;
-  font-weight: 700;
+  font-weight: 500;
+  font-variation-settings: "wght" 500, "wdth" 100;
   margin-bottom: 6px;
   color: var(--ink);
 }
@@ -189,7 +200,8 @@
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 500;
+  font-variation-settings: "wght" 500, "wdth" 100;
   transition: border-color 0.15s, background 0.15s;
 }
 
@@ -224,7 +236,7 @@
   height: 20px;
   display: grid;
   place-items: center;
-  font: 700 12px "Plus Jakarta Sans", sans-serif;
+  font: 500 12px "Bahnschrift Light", "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   flex-shrink: 0;
 }
 
