@@ -315,11 +315,17 @@ export function App() {
   const handleCheckForUpdates = useCallback(
     async (options?: { manual?: boolean }) => {
       setCheckingUpdate(true);
+      setUpdateProgress({
+        stage: 'idle',
+        downloadedBytes: 0,
+        totalBytes: null,
+        percent: 0,
+      });
       try {
         const result = await checkForAppUpdate();
         setAppVersion(result.currentVersion);
         setLastUpdateCheckedAt(result.checkedAt);
-        setUpdateStatusNote(result.note ?? null);
+        setUpdateStatusNote(result.note ?? result.errorDetail ?? null);
         if (result.available && result.update) {
           setAvailableUpdate(result.update);
           if (
@@ -331,6 +337,14 @@ export function App() {
         } else {
           setAvailableUpdate(null);
         }
+      } catch (err) {
+        setUpdateStatusNote(
+          err instanceof Error
+            ? err.message
+            : typeof err === 'string'
+              ? err
+              : 'Error inesperado al buscar actualizaciones.',
+        );
       } finally {
         setCheckingUpdate(false);
       }
@@ -1555,7 +1569,15 @@ export function App() {
                   lastUpdateCheckedAt={lastUpdateCheckedAt}
                   updateStatusNote={updateStatusNote}
                   onCheckUpdates={() => void handleCheckForUpdates({ manual: true })}
-                  onOpenUpdateModal={() => setUpdateModalOpen(true)}
+                  onOpenUpdateModal={() => {
+                    setUpdateProgress({
+                      stage: 'idle',
+                      downloadedBytes: 0,
+                      totalBytes: null,
+                      percent: 0,
+                    });
+                    setUpdateModalOpen(true);
+                  }}
                 />
               )}
             </main>

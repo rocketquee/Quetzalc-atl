@@ -143,14 +143,27 @@ jobs:
           $hasKey = -not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)
           if ($hasKey) {
             Write-Host "Signing key detected: building signed updater artifacts."
-            if (-not [string]::IsNullOrWhiteSpace($env:TAURI_UPDATER_PUBKEY)) {
-              $overrideObj = @{ plugins = @{ updater = @{ pubkey = $env:TAURI_UPDATER_PUBKEY.Trim() } } }
-              $overridePath = Join-Path $env:RUNNER_TEMP "tauri.updater.override.json"
-              $overrideObj | ConvertTo-Json -Depth 5 | Set-Content -Path $overridePath -Encoding utf8NoBOM
-              pnpm --filter @quetzalcoatl/desktop tauri build --bundles $bundles --config $overridePath
+            $confRaw = Get-Content -Raw "apps/desktop/src-tauri/tauri.conf.json" | ConvertFrom-Json
+            $confPubkey = [string]$confRaw.plugins.updater.pubkey
+            $envPubkey = [string]$env:TAURI_UPDATER_PUBKEY
+            $resolvedPubkey = if (-not [string]::IsNullOrWhiteSpace($envPubkey)) {
+              $envPubkey.Trim()
+            } elseif (-not [string]::IsNullOrWhiteSpace($confPubkey)) {
+              $confPubkey.Trim()
             } else {
-              pnpm --filter @quetzalcoatl/desktop tauri build --bundles $bundles
+              ""
             }
+            if ([string]::IsNullOrWhiteSpace($resolvedPubkey)) {
+              Write-Error "TAURI_SIGNING_PRIVATE_KEY esta configurado, pero falta TAURI_UPDATER_PUBKEY (y plugins.updater.pubkey en tauri.conf.json esta vacio). Agrega TAURI_UPDATER_PUBKEY en GitHub Secrets."
+              exit 1
+            }
+            $overrideObj = @{
+              bundle = @{ createUpdaterArtifacts = $true }
+              plugins = @{ updater = @{ pubkey = $resolvedPubkey } }
+            }
+            $overridePath = Join-Path $env:RUNNER_TEMP "tauri.updater.override.json"
+            $overrideObj | ConvertTo-Json -Depth 5 | Set-Content -Path $overridePath -Encoding utf8NoBOM
+            pnpm --filter @quetzalcoatl/desktop tauri build --bundles $bundles --config $overridePath
           } else {
             Write-Host "No TAURI_SIGNING_PRIVATE_KEY secret set: building unsigned installers (createUpdaterArtifacts=false)."
             $overridePath = Join-Path $env:RUNNER_TEMP "tauri.unsigned.json"
@@ -180,6 +193,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.meta.outputs.version }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
           REPO: ${{ github.repository }}
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $bundleRoot = "apps/desktop/src-tauri/target/release/bundle"
@@ -188,12 +202,17 @@ jobs:
 
           $sigFile = if ($exeSig) { $exeSig } elseif ($msiSig) { $msiSig } else { $null }
           if (-not $sigFile) {
-            Write-Host "No .sig file found; skipping latest.json generation."
+            if ($env:HAS_SIGNING_KEY -eq 'true') {
+              Write-Error "TAURI_SIGNING_PRIVATE_KEY esta configurado pero no se genero ningun archivo .sig en $bundleRoot."
+              exit 1
+            }
+            Write-Host "No .sig file found (unsigned build); skipping latest.json generation."
             "created=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
             exit 0
           }
 
           $assetName = $sigFile.Name -replace '\.sig$', ''
+          $encodedAssetName = [System.Uri]::EscapeDataString($assetName)
           $signature = (Get-Content -Raw $sigFile.FullName).Trim()
           $versionFromTag = $env:RELEASE_TAG -replace '^v', ''
           $notes = if (-not [string]::IsNullOrWhiteSpace($env:RELEASE_NOTES)) {
@@ -209,7 +228,7 @@ jobs:
             platforms = @{
               "windows-x86_64" = @{
                 signature = $signature
-                url       = "https://github.com/$($env:REPO)/releases/download/$($env:RELEASE_TAG)/$assetName"
+                url       = "https://github.com/$($env:REPO)/releases/download/$($env:RELEASE_TAG)/$encodedAssetName"
               }
             }
           }
@@ -241,6 +260,9 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "Quetzalcóatl ${{ steps.meta.outputs.tag }}"
           body: ${{ inputs.release_notes }}
+          draft: false
+          prerelease: false
+          make_latest: "true"
           generate_release_notes: true
           fail_on_unmatched_files: false
           files: |

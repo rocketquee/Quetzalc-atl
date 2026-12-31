@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,6 +12,7 @@ import {
 import { MarkdownMessage } from '../chat/MarkdownMessage.tsx';
 import {
   formatMegabytes,
+  openExternalUrl,
   type AvailableAppUpdate,
   type UpdateDownloadProgress,
 } from '../../lib/updater.ts';
@@ -41,6 +43,9 @@ export function UpdateModal({
   onLater,
   onInstall,
 }: Props) {
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [openingUrl, setOpeningUrl] = useState(false);
+
   if (!open || !update) return null;
 
   const isBusy =
@@ -48,6 +53,25 @@ export function UpdateModal({
     progress.stage === 'installing' ||
     progress.stage === 'restarting';
   const dateLabel = formatReleaseDate(update.date);
+  const fallbackDownloadUrl = update.installerDownloadUrl || update.releaseUrl;
+
+  async function handleOpenExternal(url: string) {
+    setLinkError(null);
+    setOpeningUrl(true);
+    try {
+      await openExternalUrl(url);
+    } catch (err) {
+      setLinkError(
+        err instanceof Error
+          ? err.message
+          : typeof err === 'string'
+            ? err
+            : 'No se pudo abrir el enlace externo.',
+      );
+    } finally {
+      setOpeningUrl(false);
+    }
+  }
 
   return (
     <div
@@ -103,10 +127,10 @@ export function UpdateModal({
         {/* Changelog */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
           <div>
-            <div className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-[#647980]">
+            <div className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-[#64748b]">
               Qué cambió
             </div>
-            <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFA] p-4 text-[13px] leading-relaxed text-[#0A1210]">
+            <div className="rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-4 text-[13px] leading-relaxed text-[#1e293b]">
               <MarkdownMessage content={update.body} />
             </div>
           </div>
@@ -114,17 +138,22 @@ export function UpdateModal({
           {!update.canAutoInstall && (
             <div className="flex items-start gap-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-[12px] text-[#92400E]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" aria-hidden="true" />
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <p className="font-medium">
                   {update.isNative
-                    ? 'Instalación automática en espera de firma Ed25519.'
+                    ? 'Auto-instalación en espera de firma Ed25519 (puedes descargar el .exe directo).'
                     : 'Estás en vista previa web (solo lectura).'}
                 </p>
                 <p className="text-[11.5px] text-[#78350F]">
                   {update.isNative
-                    ? 'Configura TAURI_SIGNING_PRIVATE_KEY y pubkey en GitHub Secrets para habilitar la descarga directa dentro de la app.'
+                    ? 'Configura TAURI_SIGNING_PRIVATE_KEY y TAURI_UPDATER_PUBKEY en GitHub Secrets para habilitar la actualización en 1 clic sin navegador.'
                     : 'Puedes revisar las novedades aquí o descargar el instalador desde GitHub Releases.'}
                 </p>
+                {update.nativeErrorDetail && (
+                  <p className="mt-1 break-words rounded-md bg-white/70 px-2 py-1 font-mono text-[10.5px] text-[#78350F]">
+                    Diagnóstico: {update.nativeErrorDetail}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -156,7 +185,7 @@ export function UpdateModal({
                   }}
                 />
               </div>
-              <div className="flex justify-between font-mono text-[11px] text-[#43565C] tabular-nums">
+              <div className="flex justify-between font-mono text-[11px] text-[#475569] tabular-nums">
                 <span>
                   {formatMegabytes(progress.downloadedBytes)}
                   {progress.totalBytes
@@ -169,30 +198,51 @@ export function UpdateModal({
           )}
 
           {progress.stage === 'error' && progress.error && (
-            <div className="rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-3 text-[12px] text-[#BE123C]">
-              <strong>No se pudo completar la actualización:</strong> {progress.error}
+            <div className="space-y-2 rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-3 text-[12px] text-[#BE123C]">
+              <div>
+                <strong>No se pudo completar la actualización:</strong>{' '}
+                <span className="break-words font-mono text-[11.5px]">
+                  {progress.error}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleOpenExternal(fallbackDownloadUrl)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#FECDD3] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#BE123C] hover:bg-[#FFE4E6]"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                {update.installerDownloadUrl
+                  ? 'Descargar instalador (.exe) en navegador'
+                  : 'Abrir release en navegador'}
+              </button>
+            </div>
+          )}
+
+          {linkError && (
+            <div className="rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-2.5 text-[12px] text-[#BE123C]">
+              <strong>No se pudo abrir el navegador:</strong> {linkError}
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] bg-[#F8FAFA] px-6 py-4">
-          <a
-            href={update.releaseUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#43565C] hover:text-[#0F5C5C] hover:underline"
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e2e8f0] bg-[#f8fafc] px-6 py-4">
+          <button
+            type="button"
+            disabled={openingUrl}
+            onClick={() => void handleOpenExternal(update.releaseUrl)}
+            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#475569] hover:text-[#0F5C5C] hover:underline disabled:opacity-50"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             Ver en GitHub
-          </a>
+          </button>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={isBusy}
               onClick={onLater}
-              className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-2 text-[12.5px] font-medium text-[#0A1210] transition-colors hover:border-[#C2CECB] disabled:opacity-50"
+              className="rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-[12.5px] font-medium text-[#1e293b] transition-colors hover:border-[#cbd5e1] disabled:opacity-50"
             >
               Más tarde
             </button>
@@ -216,15 +266,21 @@ export function UpdateModal({
                   : 'Actualizar y reiniciar'}
               </button>
             ) : (
-              <a
-                href={update.releaseUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F5C5C] px-4 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[#0B4747]"
+              <button
+                type="button"
+                disabled={openingUrl}
+                onClick={() => void handleOpenExternal(fallbackDownloadUrl)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F5C5C] px-4 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[#0B4747] disabled:opacity-50"
               >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Abrir release
-              </a>
+                {openingUrl ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {update.installerDownloadUrl
+                  ? 'Descargar instalador (.exe)'
+                  : 'Abrir release'}
+              </button>
             )}
           </div>
         </div>
