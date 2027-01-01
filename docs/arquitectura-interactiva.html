@@ -852,6 +852,252 @@
       flex-shrink: 0;
     }
 
+    /* Language Distribution Section */
+    .lang-card {
+      border-radius: var(--radius-lg);
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      backdrop-filter: blur(12px);
+      box-shadow: var(--shadow-lg);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: relative;
+      overflow: hidden;
+    }
+    .lang-card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--jade), var(--gold), var(--turquoise));
+    }
+    .lang-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .lang-head-left h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 500;
+      font-variation-settings: "wght" 540, "wdth" 100;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .lang-head-left p {
+      margin: 3px 0 0;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+    .lang-top-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(212, 175, 55, 0.16);
+      border: 1px solid var(--border-gold);
+      color: var(--gold);
+    }
+    .lang-mode-toggle {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      border: 1px solid var(--border-soft);
+      background: var(--bg-elev);
+      gap: 2px;
+    }
+    .lang-mode-toggle button {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all var(--transition);
+    }
+    .lang-mode-toggle button.active {
+      background: var(--bg-card-solid);
+      color: var(--text);
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.16);
+    }
+    .lang-grid {
+      display: grid;
+      grid-template-columns: minmax(270px, 0.85fr) minmax(0, 1.55fr);
+      gap: 20px;
+      align-items: center;
+    }
+    .lang-donut-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+    }
+    svg#lang-donut {
+      width: 240px;
+      height: 240px;
+      display: block;
+    }
+    .donut-seg {
+      fill: none;
+      cursor: pointer;
+      transition: stroke-width 220ms ease, opacity 220ms ease, stroke-dasharray 450ms ease, stroke-dashoffset 450ms ease;
+    }
+    .donut-seg:hover,
+    .donut-seg.active {
+      stroke-width: 28;
+    }
+    .donut-seg.dim {
+      opacity: 0.3;
+    }
+    .lang-kpis {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      width: 100%;
+    }
+    .lang-kpi {
+      text-align: center;
+      padding: 8px 6px;
+      border-radius: 10px;
+      background: var(--bg-card-solid);
+      border: 1px solid var(--border-soft);
+    }
+    .lang-kpi strong {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .lang-kpi span {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .lang-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .lang-bar-row {
+      display: grid;
+      grid-template-columns: 152px minmax(0, 1fr) 172px;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      cursor: pointer;
+      transition: all 180ms ease;
+    }
+    .lang-bar-row:hover,
+    .lang-bar-row.active {
+      background: var(--bg-elev);
+      border-color: var(--border);
+    }
+    .lang-bar-name {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .lang-bar-name i {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .lang-bar-track {
+      height: 10px;
+      border-radius: 999px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      overflow: hidden;
+    }
+    .lang-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 520ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .lang-bar-val {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      text-align: right;
+      white-space: nowrap;
+    }
+    .lang-bar-row.active .lang-bar-val {
+      color: var(--jade);
+    }
+    .lang-detail {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 15px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      border-left: 3px solid var(--gold);
+    }
+    .lang-detail-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+      flex: 1;
+    }
+    .lang-detail-title {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--gold);
+    }
+    .lang-detail-desc {
+      font-size: 13px;
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .lang-detail-stats {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .lang-detail-stats span {
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--bg-card-solid);
+      border: 1px solid var(--border-soft);
+      color: var(--text);
+    }
+
     /* Footer */
     .footer {
       display: flex;
@@ -881,12 +1127,14 @@
     @media (max-width: 1100px) {
       .workspace { grid-template-columns: 1fr; }
       .sim-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .lang-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 640px) {
       .page { padding: 12px 12px 24px; }
       .sim-buttons { grid-template-columns: 1fr; }
       .narrative { flex-direction: column; align-items: flex-start; }
       .file-item span.desc { display: none; }
+      .lang-bar-row { grid-template-columns: 122px minmax(0, 1fr) 118px; gap: 6px; padding: 5px 6px; }
     }
   </style>
 </head>
@@ -1238,6 +1486,43 @@
         </div>
       </aside>
     </main>
+
+    <!-- Language Distribution Interactive Section -->
+    <section class="lang-card" aria-label="Distribución de lenguajes del proyecto">
+      <div class="lang-head">
+        <div class="lang-head-left">
+          <h2>
+            Distribución de Lenguajes del Proyecto
+            <span class="lang-top-badge">#1 TypeScript · 55.76% LOC</span>
+          </h2>
+          <p>Estadísticas reales de <code>git ls-files</code> (206 archivos · 59,825 líneas de código · sin lockfiles ni binarios)</p>
+        </div>
+        <div class="lang-mode-toggle" role="group" aria-label="Modo de visualización de lenguajes">
+          <button type="button" class="active" data-lang-mode="loc">Por Líneas de Código (%)</button>
+          <button type="button" data-lang-mode="files">Por Cantidad de Archivos</button>
+        </div>
+      </div>
+
+      <div class="lang-grid">
+        <div class="lang-donut-wrap">
+          <svg id="lang-donut" viewBox="0 0 260 260" role="img" aria-label="Gráfica donut de lenguajes"></svg>
+          <div class="lang-kpis">
+            <div class="lang-kpi"><strong>206</strong><span>Archivos</span></div>
+            <div class="lang-kpi"><strong style="color:var(--turquoise)">59,825</strong><span>LOC</span></div>
+            <div class="lang-kpi"><strong style="color:var(--gold)">15</strong><span>Lenguajes</span></div>
+          </div>
+        </div>
+        <div class="lang-bars" id="lang-bars"></div>
+      </div>
+
+      <div class="lang-detail" id="lang-detail" aria-live="polite">
+        <div class="lang-detail-info">
+          <span class="lang-detail-title" id="lang-detail-title"></span>
+          <span class="lang-detail-desc" id="lang-detail-desc"></span>
+        </div>
+        <div class="lang-detail-stats" id="lang-detail-stats"></div>
+      </div>
+    </section>
 
     <!-- Bottom Stepped Fret Divider -->
     <svg class="greca-bar" aria-hidden="true">
@@ -1832,9 +2117,230 @@
       }
 
       /* =====================================================================
+         INTERACTIVE LANGUAGE DISTRIBUTION CHART
+         ===================================================================== */
+      var LANGUAGES = [
+        { id: 'ts',     name: 'TypeScript',       ext: '.ts',            files: 109, lines: 33361, color: '#10B981', usage: 'Backend Fastify (apps/api/src), paquetes compartidos (ai-gateway, contracts, crypto, db), stores, adaptadores BYOK y tests.' },
+        { id: 'tsx',    name: 'TSX (React)',      ext: '.tsx',           files:  32, lines: 19713, color: '#06B6D4', usage: 'Interfaz de escritorio (apps/desktop/src), Centro de Control de Configuraciones (14 secciones), Chat, Inspector y módulos operativos.' },
+        { id: 'html',   name: 'HTML',             ext: '.html',          files:   4, lines:  1967, color: '#D4AF37', usage: 'Entrypoint de la app (apps/desktop/index.html), vistas de callback OAuth y este mapa interactivo (docs/arquitectura-interactiva.html).' },
+        { id: 'md',     name: 'Markdown',         ext: '.md',            files:   8, lines:  1335, color: '#34D399', usage: 'Fuente única de verdad (CONTEXT.md), README.md y documentación técnica/operativa en docs/*.md.' },
+        { id: 'rs',     name: 'Rust',             ext: '.rs',            files:   3, lines:   949, color: '#F59E0B', usage: 'Núcleo nativo Tauri v2 (apps/desktop/src-tauri/src/{lib.rs,main.rs} y build.rs): OS Keychain, OAuth loopback, IPC, updater y proceso.' },
+        { id: 'css',    name: 'CSS',              ext: '.css',           files:   2, lines:   930, color: '#38BDF8', usage: 'Sistema de diseño global, temas Claro/Oscuro/Sintaxis y tipografía Bahnschrift Light (apps/desktop/src/styles.css, LoginView.css).' },
+        { id: 'sql',    name: 'SQL (PostgreSQL)', ext: '.sql',           files:   9, lines:   492, color: '#818CF8', usage: 'Migraciones incrementales (packages/db/drizzle/0000–0008), extensión pgvector (1536) y colas de pg-boss.' },
+        { id: 'yaml',   name: 'YAML',             ext: '.yml / .yaml',   files:   4, lines:   491, color: '#A78BFA', usage: 'Workflows CI/CD (ci.yml, build-desktop.yml con scripts PowerShell/Bash inline), docker-compose.yml y pnpm-workspace.yaml.' },
+        { id: 'json',   name: 'JSON',             ext: '.json',          files:  17, lines:   348, color: '#FBBF24', usage: 'Manifiestos package.json, tsconfig*.json, turbo.json, tauri.conf.json y capabilities/default.json.' },
+        { id: 'git',    name: 'Git Config',       ext: '.gitattr / .ign',files:   2, lines:    76, color: '#94A3B8', usage: 'Reglas de GitHub Linguist (.gitattributes) y exclusión estricta de secretos/artefactos (.gitignore).' },
+        { id: 'dotenv', name: 'Dotenv',           ext: '.env.example',   files:   1, lines:    42, color: '#2DD4BF', usage: 'Plantilla documentada de variables de entorno del backend (apps/api/.env.example).' },
+        { id: 'mjs',    name: 'JavaScript (ESM)', ext: '.mjs',           files:   1, lines:    41, color: '#FACC15', usage: 'Configuración plana de ESLint (eslint.config.mjs), además de JS puro embebido en docs/arquitectura-interactiva.html.' },
+        { id: 'svg',    name: 'SVG',              ext: '.svg',           files:  12, lines:    39, color: '#FB923C', usage: 'Logotipo oficial (docs/assets/quetzalcoatl-logo.svg), gráfica de lenguajes y logos auténticos de marcas.' },
+        { id: 'toml',   name: 'TOML',             ext: '.toml',          files:   1, lines:    21, color: '#F472B6', usage: 'Manifiesto de crates y plugins nativos de Tauri v2 (apps/desktop/src-tauri/Cargo.toml).' },
+        { id: 'docker', name: 'Dockerfile',       ext: 'Dockerfile',     files:   1, lines:    20, color: '#22D3EE', usage: 'Contenedor de producción del backend Fastify desplegado en Render (apps/api/Dockerfile).' }
+      ];
+
+      var TOTAL_FILES = 206;
+      var TOTAL_LINES = 59825;
+      var langMode = 'loc';
+      var selectedLangId = 'ts';
+
+      var langDonut = document.getElementById('lang-donut');
+      var langBarsEl = document.getElementById('lang-bars');
+      var langDetailTitle = document.getElementById('lang-detail-title');
+      var langDetailDesc = document.getElementById('lang-detail-desc');
+      var langDetailStats = document.getElementById('lang-detail-stats');
+
+      function getLangPct(item, mode) {
+        return mode === 'loc'
+          ? (item.lines / TOTAL_LINES) * 100
+          : (item.files / TOTAL_FILES) * 100;
+      }
+
+      function renderLangDetail(id) {
+        var item = LANGUAGES.find(function (l) { return l.id === id; }) || LANGUAGES[0];
+        var pctLoc = ((item.lines / TOTAL_LINES) * 100).toFixed(2);
+        var pctFiles = ((item.files / TOTAL_FILES) * 100).toFixed(2);
+        langDetailTitle.textContent = item.name.toUpperCase() + '  ·  ' + item.ext;
+        langDetailDesc.textContent = item.usage;
+        langDetailStats.innerHTML = '';
+        [
+          { text: pctLoc + '% LOC', color: item.color },
+          { text: item.lines.toLocaleString('en-US') + ' líneas', color: '' },
+          { text: item.files + ' arch (' + pctFiles + '%)', color: '' }
+        ].forEach(function (pill) {
+          var s = document.createElement('span');
+          s.textContent = pill.text;
+          if (pill.color) {
+            s.style.borderColor = pill.color + '88';
+            s.style.color = pill.color;
+          }
+          langDetailStats.appendChild(s);
+        });
+      }
+
+      function renderLangChart() {
+        var sorted = LANGUAGES.slice().sort(function (a, b) {
+          return langMode === 'loc' ? (b.lines - a.lines) : (b.files - a.files || b.lines - a.lines);
+        });
+        var maxVal = langMode === 'loc' ? sorted[0].lines : sorted[0].files;
+        var activeItem = LANGUAGES.find(function (l) { return l.id === selectedLangId; }) || sorted[0];
+
+        /* Donut SVG */
+        var cx = 130, cy = 130, rad = 96, circ = 2 * Math.PI * rad;
+        while (langDonut.firstChild) langDonut.removeChild(langDonut.firstChild);
+
+        var bgRing = document.createElementNS(SVG_NS, 'circle');
+        bgRing.setAttribute('cx', cx);
+        bgRing.setAttribute('cy', cy);
+        bgRing.setAttribute('r', rad);
+        bgRing.setAttribute('fill', 'none');
+        bgRing.setAttribute('stroke', 'rgba(148,163,184,0.16)');
+        bgRing.setAttribute('stroke-width', '22');
+        langDonut.appendChild(bgRing);
+
+        var outerRing = document.createElementNS(SVG_NS, 'circle');
+        outerRing.setAttribute('cx', cx);
+        outerRing.setAttribute('cy', cy);
+        outerRing.setAttribute('r', '118');
+        outerRing.setAttribute('fill', 'none');
+        outerRing.setAttribute('stroke', 'var(--gold)');
+        outerRing.setAttribute('stroke-opacity', '0.28');
+        outerRing.setAttribute('stroke-width', '1');
+        outerRing.setAttribute('stroke-dasharray', '4 6');
+        langDonut.appendChild(outerRing);
+
+        var offset = 0;
+        sorted.forEach(function (item) {
+          var pct = getLangPct(item, langMode);
+          var segLen = circ * (pct / 100);
+          var drawLen = Math.max(segLen - (segLen > 5 ? 1.4 : 0.4), 0.7);
+          var c = document.createElementNS(SVG_NS, 'circle');
+          c.setAttribute('cx', cx);
+          c.setAttribute('cy', cy);
+          c.setAttribute('r', rad);
+          c.setAttribute('stroke', item.color);
+          c.setAttribute('stroke-width', item.id === selectedLangId ? '27' : '22');
+          c.setAttribute('stroke-dasharray', drawLen.toFixed(2) + ' ' + (circ - drawLen).toFixed(2));
+          c.setAttribute('stroke-dashoffset', (-offset).toFixed(2));
+          c.setAttribute('transform', 'rotate(-90 ' + cx + ' ' + cy + ')');
+          c.setAttribute('class', 'donut-seg' + (item.id === selectedLangId ? ' active' : ''));
+          c.addEventListener('mouseenter', function () {
+            selectedLangId = item.id;
+            renderLangChart();
+          });
+          c.addEventListener('click', function () {
+            selectedLangId = item.id;
+            renderLangChart();
+          });
+          langDonut.appendChild(c);
+          offset += segLen;
+        });
+
+        /* Center text */
+        var activePct = getLangPct(activeItem, langMode).toFixed(2) + '%';
+        var t1 = document.createElementNS(SVG_NS, 'text');
+        t1.setAttribute('x', cx); t1.setAttribute('y', cy - 22);
+        t1.setAttribute('text-anchor', 'middle');
+        t1.setAttribute('font-family', 'var(--font-mono)');
+        t1.setAttribute('font-size', '10');
+        t1.setAttribute('fill', 'var(--gold)');
+        t1.textContent = langMode === 'loc' ? 'LÍNEAS LOC' : 'ARCHIVOS';
+        langDonut.appendChild(t1);
+
+        var t2 = document.createElementNS(SVG_NS, 'text');
+        t2.setAttribute('x', cx); t2.setAttribute('y', cy + 12);
+        t2.setAttribute('text-anchor', 'middle');
+        t2.setAttribute('font-family', 'var(--font-sans)');
+        t2.setAttribute('font-size', '30');
+        t2.setAttribute('font-weight', '600');
+        t2.setAttribute('fill', 'var(--text)');
+        t2.textContent = activePct;
+        langDonut.appendChild(t2);
+
+        var t3 = document.createElementNS(SVG_NS, 'text');
+        t3.setAttribute('x', cx); t3.setAttribute('y', cy + 33);
+        t3.setAttribute('text-anchor', 'middle');
+        t3.setAttribute('font-family', 'var(--font-sans)');
+        t3.setAttribute('font-size', '13');
+        t3.setAttribute('font-weight', '500');
+        t3.setAttribute('fill', activeItem.color);
+        t3.textContent = activeItem.name;
+        langDonut.appendChild(t3);
+
+        var t4 = document.createElementNS(SVG_NS, 'text');
+        t4.setAttribute('x', cx); t4.setAttribute('y', cy + 50);
+        t4.setAttribute('text-anchor', 'middle');
+        t4.setAttribute('font-family', 'var(--font-mono)');
+        t4.setAttribute('font-size', '9.5');
+        t4.setAttribute('fill', 'var(--text-muted)');
+        t4.textContent = langMode === 'loc'
+          ? activeItem.lines.toLocaleString('en-US') + ' LOC'
+          : activeItem.files + ' / ' + TOTAL_FILES + ' arch';
+        langDonut.appendChild(t4);
+
+        /* Bars */
+        langBarsEl.innerHTML = '';
+        sorted.forEach(function (item) {
+          var val = langMode === 'loc' ? item.lines : item.files;
+          var pct = getLangPct(item, langMode);
+          var widthPct = Math.max((val / maxVal) * 100, 1.5);
+          var row = document.createElement('div');
+          row.className = 'lang-bar-row' + (item.id === selectedLangId ? ' active' : '');
+
+          var nameDiv = document.createElement('div');
+          nameDiv.className = 'lang-bar-name';
+          var dot = document.createElement('i');
+          dot.style.background = item.color;
+          nameDiv.appendChild(dot);
+          var nameTxt = document.createElement('span');
+          nameTxt.textContent = item.name;
+          nameDiv.appendChild(nameTxt);
+
+          var track = document.createElement('div');
+          track.className = 'lang-bar-track';
+          var fill = document.createElement('div');
+          fill.className = 'lang-bar-fill';
+          fill.style.width = widthPct.toFixed(1) + '%';
+          fill.style.background = item.color;
+          track.appendChild(fill);
+
+          var valDiv = document.createElement('div');
+          valDiv.className = 'lang-bar-val';
+          valDiv.textContent = langMode === 'loc'
+            ? pct.toFixed(2) + '% · ' + item.lines.toLocaleString('en-US') + ' LOC'
+            : pct.toFixed(1) + '% · ' + item.files + ' arch';
+
+          row.appendChild(nameDiv);
+          row.appendChild(track);
+          row.appendChild(valDiv);
+
+          row.addEventListener('mouseenter', function () {
+            selectedLangId = item.id;
+            renderLangChart();
+          });
+          row.addEventListener('click', function () {
+            selectedLangId = item.id;
+            renderLangChart();
+          });
+          langBarsEl.appendChild(row);
+        });
+
+        renderLangDetail(activeItem.id);
+      }
+
+      document.querySelectorAll('[data-lang-mode]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          langMode = btn.getAttribute('data-lang-mode');
+          document.querySelectorAll('[data-lang-mode]').forEach(function (b) {
+            b.classList.toggle('active', b === btn);
+          });
+          renderLangChart();
+        });
+      });
+
+      /* =====================================================================
          INIT
          ===================================================================== */
       renderInspector();
+      renderLangChart();
       startScenario('continuous');
       requestAnimationFrame(tick);
     })();

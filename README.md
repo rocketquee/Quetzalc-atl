@@ -152,23 +152,32 @@ Inventario real obtenido de los archivos rastreados del repositorio (`git ls-fil
   <img src="https://img.shields.io/badge/Dotenv-10B981?style=for-the-badge&logo=dotenv&logoColor=10B981&labelColor=070B0A" alt="Dotenv" />
 </div>
 
-| Lenguaje | Extensiones | Archivos | Dónde se usa en Quetzalcóatl |
-| --- | --- | :---: | --- |
-| **TypeScript** | `.ts` | `109` | Backend Fastify (`apps/api/src`), paquetes compartidos (`packages/ai-gateway`, `contracts`, `crypto`, `db`), stores, utilidades y tests. |
-| **TSX (React)** | `.tsx` | `32` | Interfaz de escritorio (`apps/desktop/src`), Centro de Control de Configuraciones (14 secciones), Chat, Inspector y módulos operativos. |
-| **HTML** | `.html` | `4` | Entrypoint de la app (`apps/desktop/index.html`), vistas de callback OAuth (`oauth_callback_*.html`) y [`docs/arquitectura-interactiva.html`](docs/arquitectura-interactiva.html). |
-| **Rust** | `.rs` | `3` | Núcleo nativo Tauri v2 (`apps/desktop/src-tauri/src/{lib.rs,main.rs}` y `build.rs`): OS Keychain, loopback OAuth, comandos IPC, updater y proceso. |
-| **CSS** | `.css` | `2` | Sistema de diseño global, temas Claro/Oscuro/Sintaxis y **Bahnschrift Light** (`apps/desktop/src/styles.css`, `LoginView.css`). |
-| **SQL (PostgreSQL)** | `.sql` | `9` | Migraciones incrementales (`packages/db/drizzle/0000_initial.sql` a `0008_custom_providers.sql`), `pgvector` y `pg-boss`. |
-| **Markdown** | `.md` | `8` | Contexto maestro ([`CONTEXT.md`](CONTEXT.md)), `README.md` y documentación técnica en `docs/*.md`. |
-| **SVG** | `.svg` | `12` | Logotipo oficial ([`docs/assets/quetzalcoatl-logo.svg`](docs/assets/quetzalcoatl-logo.svg)) e iconos auténticos de marcas en `apps/desktop/src/assets/brands/`. |
-| **YAML** *(+ PowerShell/Bash inline)* | `.yml`, `.yaml` | `4` | Workflows de CI/CD ([`ci.yml`](.github/workflows/ci.yml), [`build-desktop.yml`](.github/workflows/build-desktop.yml) con scripts `pwsh`/`bash` inline), `docker-compose.yml` y `pnpm-workspace.yaml`. |
-| **JSON** | `.json` | `17` | Manifiestos `package.json`, `tsconfig*.json`, `turbo.json`, `tauri.conf.json` y `capabilities/default.json`. |
-| **Dotenv** | `.env.example` | `1` | Plantilla documentada de variables de entorno del backend (`apps/api/.env.example`). |
-| **JavaScript (ES Modules)** | `.mjs` | `1` | Configuración plana de ESLint (`eslint.config.mjs`), además de JS puro embebido en [`docs/arquitectura-interactiva.html`](docs/arquitectura-interactiva.html). |
-| **Dockerfile** | `Dockerfile` | `1` | Imagen de producción del backend Fastify para despliegue en **Render** (`apps/api/Dockerfile`). |
-| **TOML** | `.toml` | `1` | Manifiesto de crates y plugins de Tauri v2 (`apps/desktop/src-tauri/Cargo.toml`). |
-| **Ignore List** | `.gitignore` | `1` | Exclusión estricta de secretos (`.env`), artefactos de build y archivos locales sin rastrear. |
+<br />
+
+<p align="center">
+  <a href="docs/languages-chart.svg">
+    <img src="docs/languages-chart.svg" alt="Distribución de lenguajes de Quetzalcóatl v0.2.3 — TypeScript 55.76% (#1 más utilizado), TSX 32.95%, HTML 3.29%, Markdown 2.23%, Rust 1.59%, CSS 1.55%" width="100%" />
+  </a>
+</p>
+
+| Lenguaje | Extensiones | Archivos | Líneas (LOC) | % LOC | Dónde se usa en Quetzalcóatl |
+| --- | --- | :---: | :---: | :---: | --- |
+| **#1 TypeScript** *(más utilizado)* | `.ts` | `109` | `33,361` | **`55.76%`** | Backend Fastify (`apps/api/src`), paquetes compartidos (`packages/ai-gateway`, `contracts`, `crypto`, `db`), stores, utilidades y tests. |
+| **TSX (React)** | `.tsx` | `32` | `19,713` | `32.95%` | Interfaz de escritorio (`apps/desktop/src`), Centro de Control de Configuraciones (14 secciones), Chat, Inspector y módulos operativos. |
+| **HTML** | `.html` | `4` | `1,967` | `3.29%` | Entrypoint de la app (`apps/desktop/index.html`), vistas de callback OAuth (`oauth_callback_*.html`) y [`docs/arquitectura-interactiva.html`](docs/arquitectura-interactiva.html). |
+| **Markdown** | `.md` | `8` | `1,335` | `2.23%` | Contexto maestro ([`CONTEXT.md`](CONTEXT.md)), `README.md` y documentación técnica en `docs/*.md`. |
+| **Rust** | `.rs` | `3` | `949` | `1.59%` | Núcleo nativo Tauri v2 (`apps/desktop/src-tauri/src/{lib.rs,main.rs}` y `build.rs`): OS Keychain, loopback OAuth, comandos IPC, updater y proceso. |
+| **CSS** | `.css` | `2` | `930` | `1.55%` | Sistema de diseño global, temas Claro/Oscuro/Sintaxis y **Bahnschrift Light** (`apps/desktop/src/styles.css`, `LoginView.css`). |
+| **SQL (PostgreSQL)** | `.sql` | `9` | `492` | `0.82%` | Migraciones incrementales (`packages/db/drizzle/0000_initial.sql` a `0008_custom_providers.sql`), `pgvector` y `pg-boss`. |
+| **YAML** *(+ PowerShell/Bash inline)* | `.yml`, `.yaml` | `4` | `491` | `0.82%` | Workflows de CI/CD ([`ci.yml`](.github/workflows/ci.yml), [`build-desktop.yml`](.github/workflows/build-desktop.yml) con scripts `pwsh`/`bash` inline), `docker-compose.yml` y `pnpm-workspace.yaml`. |
+| **JSON** | `.json` | `17` | `348` | `0.58%` | Manifiestos `package.json`, `tsconfig*.json`, `turbo.json`, `tauri.conf.json` y `capabilities/default.json`. |
+| **Git Config** | `.gitattributes`, `.gitignore` | `2` | `76` | `0.13%` | Reglas de **GitHub Linguist** ([`.gitattributes`](.gitattributes)) y exclusión estricta de secretos y artefactos ([`.gitignore`](.gitignore)). |
+| **Dotenv** | `.env.example` | `1` | `42` | `0.07%` | Plantilla documentada de variables de entorno del backend (`apps/api/.env.example`). |
+| **JavaScript (ES Modules)** | `.mjs` | `1` | `41` | `0.07%` | Configuración plana de ESLint (`eslint.config.mjs`), además de JS puro embebido en [`docs/arquitectura-interactiva.html`](docs/arquitectura-interactiva.html). |
+| **SVG** | `.svg` | `12` | `39` | `0.07%` | Logotipo oficial ([`docs/assets/quetzalcoatl-logo.svg`](docs/assets/quetzalcoatl-logo.svg)) e iconos auténticos de marcas en `apps/desktop/src/assets/brands/`. |
+| **TOML** | `.toml` | `1` | `21` | `0.04%` | Manifiesto de crates y plugins de Tauri v2 (`apps/desktop/src-tauri/Cargo.toml`). |
+| **Dockerfile** | `Dockerfile` | `1` | `20` | `0.03%` | Imagen de producción del backend Fastify para despliegue en **Render** (`apps/api/Dockerfile`). |
+| **Total** | **15 lenguajes** | **`206`** | **`59,825`** | **`100.00%`** | Excluyendo `pnpm-lock.yaml`, `Cargo.lock` y binarios (`*.png`, `*.ico`). |
 
 > **Excluidos en `.gitattributes`:** `pnpm-lock.yaml` (lockfile generado), `Cargo.lock`, `dist/**`, `target/**` y binarios gráficos (`*.png`, `*.ico`) para que las estadísticas de **GitHub Linguist** reflejen exclusivamente código y configuración real.
 
