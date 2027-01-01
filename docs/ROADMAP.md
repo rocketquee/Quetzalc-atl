@@ -1,7 +1,7 @@
 # Roadmap de Implementación — Quetzalcóatl
 
-> **Estado actual:** **Fase 0 Aprobada y Cerrada** — **Fase 1 en implementación**  
-> **Última actualización:** 2026-12-21
+> **Estado actual:** **`v0.2.3` publicada (Diciembre 2026)** — Fases 0, 1, 2, 3 y Suite Desktop Enterprise completadas  
+> **Última actualización:** Diciembre 2026 (`v0.2.3`)
 
 ---
 
@@ -10,10 +10,11 @@
 | Fase | Nombre | Enfoque Principal | Estado |
 | --- | --- | --- | --- |
 | **Fase 0** | Documentación & Riesgos | Arquitectura, riesgos, `CONTEXT.md` y aprobación del Admin. | **Completada** |
-| **Fase 1** | Núcleo, Auth, BYOK, Kanban & Multi-IA | Monorepo, Tauri v2, Auth PKCE extensible, invitaciones/offboarding, bóveda dual, router multi-IA y Tablero Kanban base. | **En progreso** |
-| **Fase 2** | Gobernanza, Auditoría & GitHub | `ChangeSets`, visor diff, rebase/conflictos, límite de diff, pipeline auditor (`pg-boss` + Actions) y GitHub App. | Pendiente |
-| **Fase 3** | Investigaciones & Calendario | Hub de hallazgos/ADRs, Calendario PostgreSQL + `.ics` + skill opcional **Google Calendar** (`calendar.events`). | Pendiente |
-| **Fase 4** | Producción Avanzada (Opcional) | Firma comercial OS, auto-updater Ed25519, Tauri Mobile, Redis/BullMQ opcional y analítica. | Futuro |
+| **Fase 1** | Núcleo, Auth, BYOK, Kanban & Multi-IA | Monorepo, Tauri v2, Auth PKCE extensible, invitaciones/offboarding, bóveda dual, router multi-IA y Tablero Kanban base. | **Completada** |
+| **Fase 2** | Gobernanza, Auditoría & GitHub | `ChangeSets`, visor diff, rebase/conflictos, límite de diff, pipeline auditor (`pg-boss` + Actions) y GitHub App. | **Completada** |
+| **Fase 3** | Investigaciones & Calendario | Hub de hallazgos/ADRs, búsqueda semántica `pgvector`, Calendario PostgreSQL + `.ics` + skill opcional **Google Calendar** (`calendar.events`). | **Completada** |
+| **Fase 3.5 / v0.2.3** | Enterprise Desktop & Suite Completa | BYOK unificado + NVIDIA NIM + proveedores personalizados, Chats Maestro/Privados, Suite Office/PDF, Extensiones OAuth, Settings de 14 secciones, Inspector `highlight.js`, Bahnschrift Light y Auto-Updater Ed25519 con nombres ASCII. | **Completada (`v0.2.3`)** |
+| **Fase 4** | Producción Avanzada (Opcional) | Firma comercial OS, Tauri Mobile, Redis/BullMQ opcional y analítica predictiva. | Futuro |
 
 ---
 

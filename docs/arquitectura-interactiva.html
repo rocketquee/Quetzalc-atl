@@ -1,0 +1,1843 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quetzalcóatl — Arquitectura Interactiva · v0.2.3</title>
+  <style>
+    /* =====================================================================
+       QUETZALCÓATL — NEO-AZTEC / TECH-ENTERPRISE DESIGN TOKENS
+       ===================================================================== */
+    :root {
+      --font-sans: "Bahnschrift Light", "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
+      --transition: 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html[data-theme="obsidian"] {
+      --bg: #070B0A;
+      --bg-elev: #0C1311;
+      --bg-card: rgba(13, 21, 19, 0.88);
+      --bg-card-solid: #0D1513;
+      --bg-code: #060908;
+      --border: rgba(16, 185, 129, 0.2);
+      --border-soft: rgba(248, 250, 252, 0.08);
+      --border-gold: rgba(212, 175, 55, 0.34);
+      --text: #F8FAFC;
+      --text-muted: #9DB2AC;
+      --text-dim: #6C857E;
+      --jade: #10B981;
+      --jade-deep: #059669;
+      --gold: #D4AF37;
+      --amber: #F59E0B;
+      --turquoise: #06B6D4;
+      --danger: #F43F5E;
+      --glow-jade: rgba(16, 185, 129, 0.22);
+      --glow-gold: rgba(212, 175, 55, 0.2);
+      --sun-opacity: 0.05;
+      --grid-line: rgba(16, 185, 129, 0.06);
+      --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.55);
+      --node-bg: #0E1715;
+      --node-bg-active: #12231E;
+      --tok-key: #34D399;
+      --tok-str: #FCD34D;
+      --tok-num: #38BDF8;
+      --tok-bool: #F472B6;
+      --tok-punct: #6C857E;
+    }
+
+    html[data-theme="codice"] {
+      --bg: #FAF8F3;
+      --bg-elev: #F2EEE4;
+      --bg-card: rgba(255, 255, 255, 0.94);
+      --bg-card-solid: #FFFFFF;
+      --bg-code: #101A17;
+      --border: rgba(15, 92, 92, 0.2);
+      --border-soft: rgba(17, 28, 25, 0.09);
+      --border-gold: rgba(180, 132, 24, 0.38);
+      --text: #111C19;
+      --text-muted: #435751;
+      --text-dim: #6B7F79;
+      --jade: #059669;
+      --jade-deep: #0F5C5C;
+      --gold: #B48418;
+      --amber: #D97706;
+      --turquoise: #0E7490;
+      --danger: #BE123C;
+      --glow-jade: rgba(5, 150, 105, 0.14);
+      --glow-gold: rgba(180, 132, 24, 0.14);
+      --sun-opacity: 0.06;
+      --grid-line: rgba(15, 92, 92, 0.06);
+      --shadow-lg: 0 20px 48px rgba(17, 28, 25, 0.08);
+      --node-bg: #FFFFFF;
+      --node-bg-active: #EFF8F5;
+      --tok-key: #6EE7B7;
+      --tok-str: #FDE68A;
+      --tok-num: #7DD3FC;
+      --tok-bool: #F9A8D4;
+      --tok-punct: #94A3B8;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-weight: 300;
+      font-variation-settings: "wght" 320, "wdth" 100;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+      min-height: 100vh;
+      overflow-x: hidden;
+      transition: background var(--transition), color var(--transition);
+    }
+
+    /* Ambient Sun Stone background + subtle Codex grid */
+    .bg-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+      background-image:
+        radial-gradient(circle at 18% 12%, var(--glow-jade), transparent 44%),
+        radial-gradient(circle at 82% 85%, var(--glow-gold), transparent 42%),
+        linear-gradient(var(--grid-line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+      background-size: auto, auto, 48px 48px, 48px 48px;
+    }
+
+    .sun-stone {
+      position: absolute;
+      width: min(860px, 110vw);
+      height: min(860px, 110vw);
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      opacity: var(--sun-opacity);
+      color: var(--gold);
+      animation: sun-spin 160s linear infinite;
+    }
+
+    @keyframes sun-spin {
+      from { transform: translate(-50%, -50%) rotate(0deg); }
+      to { transform: translate(-50%, -50%) rotate(360deg); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .sun-stone { animation: none; }
+    }
+
+    .page {
+      position: relative;
+      z-index: 1;
+      max-width: 1420px;
+      margin: 0 auto;
+      padding: 20px 24px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* Stepped Fret (Xicalcoliuhqui) divider */
+    .greca-bar {
+      width: 100%;
+      height: 14px;
+      color: var(--gold);
+      opacity: 0.42;
+      display: block;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 20px;
+      border-radius: var(--radius-lg);
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      backdrop-filter: blur(12px);
+      box-shadow: var(--shadow-lg);
+      position: relative;
+      overflow: hidden;
+    }
+    .topbar::before,
+    .topbar::after {
+      content: "";
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      border-color: var(--gold);
+      border-style: solid;
+      opacity: 0.55;
+      pointer-events: none;
+    }
+    .topbar::before { top: 8px; left: 8px; border-width: 2px 0 0 2px; border-top-left-radius: 6px; }
+    .topbar::after { bottom: 8px; right: 8px; border-width: 0 2px 2px 0; border-bottom-right-radius: 6px; }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .brand-mark {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(212, 175, 55, 0.16));
+      border: 1px solid var(--border-gold);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 21px;
+      font-weight: 500;
+      font-variation-settings: "wght" 540, "wdth" 100;
+      letter-spacing: 0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .ver-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: var(--jade);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .theme-toggle {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      border: 1px solid var(--border-soft);
+      background: var(--bg-elev);
+      gap: 2px;
+    }
+    .theme-toggle button {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all var(--transition);
+    }
+    .theme-toggle button.active {
+      background: var(--bg-card-solid);
+      color: var(--text);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+      border: 1px solid var(--border-gold);
+    }
+
+    .repo-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 500;
+      background: rgba(16, 185, 129, 0.08);
+      transition: all var(--transition);
+    }
+    .repo-link:hover {
+      border-color: var(--jade);
+      background: rgba(16, 185, 129, 0.16);
+      transform: translateY(-1px);
+    }
+
+    /* Simulation Controls Bar */
+    .controls-card {
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      backdrop-filter: blur(10px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .sim-buttons {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .sim-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-soft);
+      background: var(--bg-elev);
+      color: var(--text);
+      font-family: var(--font-sans);
+      text-align: left;
+      cursor: pointer;
+      transition: all var(--transition);
+      position: relative;
+      overflow: hidden;
+    }
+    .sim-btn:hover {
+      border-color: var(--jade);
+      transform: translateY(-1px);
+    }
+    .sim-btn.active {
+      border-color: var(--jade);
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(6, 182, 212, 0.08));
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.25), 0 8px 24px rgba(16, 185, 129, 0.12);
+    }
+    .sim-btn.active[data-sim="updater"] {
+      border-color: var(--gold);
+      background: linear-gradient(135deg, rgba(212, 175, 55, 0.18), rgba(16, 185, 129, 0.08));
+      box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.3), 0 8px 24px rgba(212, 175, 55, 0.12);
+    }
+    .sim-num {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(16, 185, 129, 0.14);
+      color: var(--jade);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      flex-shrink: 0;
+    }
+    .sim-btn[data-sim="updater"] .sim-num {
+      background: rgba(212, 175, 55, 0.16);
+      color: var(--gold);
+      border-color: rgba(212, 175, 55, 0.38);
+    }
+    .sim-btn[data-sim="session"] .sim-num {
+      background: rgba(6, 182, 212, 0.15);
+      color: var(--turquoise);
+      border-color: rgba(6, 182, 212, 0.35);
+    }
+    .sim-label {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+    .sim-label strong {
+      font-size: 13px;
+      font-weight: 500;
+      font-variation-settings: "wght" 520, "wdth" 100;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sim-label span {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Live Narrative Bar */
+    .narrative {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      border-left: 3px solid var(--jade);
+      min-height: 48px;
+    }
+    .narrative-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1;
+    }
+    .pulse-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--jade);
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.18);
+      flex-shrink: 0;
+      animation: dot-pulse 1.8s ease-in-out infinite;
+    }
+    .pulse-dot.paused {
+      background: var(--gold);
+      box-shadow: 0 0 0 4px rgba(212, 175, 55, 0.18);
+      animation: none;
+    }
+    @keyframes dot-pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.25); opacity: 0.72; }
+    }
+    .narrative-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .narrative-step {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--gold);
+      letter-spacing: 0.03em;
+    }
+    .narrative-desc {
+      font-size: 13px;
+      color: var(--text);
+      line-height: 1.4;
+    }
+    .narrative-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .latency-badge {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--turquoise);
+      background: rgba(6, 182, 212, 0.12);
+      border: 1px solid rgba(6, 182, 212, 0.3);
+      padding: 4px 9px;
+      border-radius: 999px;
+    }
+    .pause-btn {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border-soft);
+      background: var(--bg-card-solid);
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color var(--transition);
+    }
+    .pause-btn:hover { border-color: var(--jade); }
+
+    /* Main Workspace Grid: Diagram + Node Inspector */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(340px, 0.85fr);
+      gap: 18px;
+      align-items: stretch;
+    }
+
+    .canvas-card {
+      position: relative;
+      border-radius: var(--radius-lg);
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      backdrop-filter: blur(12px);
+      box-shadow: var(--shadow-lg);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+    }
+    .canvas-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 2px 6px;
+      flex-wrap: wrap;
+    }
+    .canvas-title {
+      font-size: 12px;
+      font-family: var(--font-mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .legend i {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .diagram-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 980 / 540;
+      border-radius: var(--radius-md);
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      overflow: hidden;
+    }
+    svg#arch-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* SVG Connectors & Nodes */
+    .conn-base {
+      fill: none;
+      stroke: var(--border-soft);
+      stroke-width: 2.2;
+      transition: stroke 260ms ease, opacity 260ms ease;
+    }
+    .conn-active {
+      fill: none;
+      stroke-width: 2.8;
+      stroke-linecap: round;
+      stroke-dasharray: 8 10;
+      opacity: 0.92;
+      animation: dash-move 1.4s linear infinite;
+    }
+    .conn-dim { opacity: 0.25; }
+    @keyframes dash-move {
+      from { stroke-dashoffset: 36; }
+      to { stroke-dashoffset: 0; }
+    }
+    .conn-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      fill: var(--text-muted);
+      text-anchor: middle;
+      pointer-events: none;
+    }
+    .conn-label-bg {
+      fill: var(--bg-card-solid);
+      stroke: var(--border-soft);
+      stroke-width: 1;
+    }
+
+    .node-group {
+      cursor: pointer;
+      transition: transform 200ms ease;
+    }
+    .node-group .node-rect {
+      fill: var(--node-bg);
+      stroke: var(--border-soft);
+      stroke-width: 1.5;
+      transition: all 240ms ease;
+    }
+    .node-group:hover .node-rect {
+      stroke: var(--jade);
+      filter: drop-shadow(0 8px 22px rgba(16, 185, 129, 0.2));
+    }
+    .node-group.selected .node-rect {
+      fill: var(--node-bg-active);
+      stroke: var(--gold);
+      stroke-width: 2.2;
+      filter: drop-shadow(0 10px 26px rgba(212, 175, 55, 0.24));
+    }
+    .node-group.lit .node-ring {
+      opacity: 1;
+      stroke-dasharray: 6 6;
+      animation: ring-spin 8s linear infinite;
+    }
+    .node-ring {
+      fill: none;
+      stroke-width: 1.6;
+      opacity: 0;
+      transform-origin: center;
+      transform-box: fill-box;
+      transition: opacity 220ms ease;
+    }
+    @keyframes ring-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .node-title {
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 500;
+      fill: var(--text);
+    }
+    .node-sub {
+      font-family: var(--font-sans);
+      font-size: 11px;
+      fill: var(--text-muted);
+    }
+    .node-status {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      fill: var(--jade);
+      letter-spacing: 0.04em;
+    }
+
+    .node-chips-mobile {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 2px 4px 0;
+    }
+    .node-chip-btn {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-soft);
+      background: var(--bg-elev);
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all var(--transition);
+    }
+    .node-chip-btn.active {
+      color: var(--text);
+      border-color: var(--gold);
+      background: rgba(212, 175, 55, 0.14);
+    }
+
+    /* Timeline steps under diagram */
+    .timeline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 2px;
+    }
+    .t-step {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      border: 1px solid var(--border-soft);
+      background: var(--bg-elev);
+      color: var(--text-dim);
+      transition: all 220ms ease;
+    }
+    .t-step.done {
+      border-color: rgba(16, 185, 129, 0.35);
+      color: var(--jade);
+      background: rgba(16, 185, 129, 0.08);
+    }
+    .t-step.current {
+      border-color: var(--gold);
+      color: var(--text);
+      background: rgba(212, 175, 55, 0.16);
+      box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.3);
+    }
+
+    /* Inspector Panel */
+    .inspector {
+      border-radius: var(--radius-lg);
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      backdrop-filter: blur(12px);
+      box-shadow: var(--shadow-lg);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      position: relative;
+      overflow: hidden;
+    }
+    .inspector::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--jade), var(--gold), var(--turquoise));
+    }
+    .insp-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .insp-glyph {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: var(--bg-elev);
+      border: 1px solid var(--border-gold);
+      flex-shrink: 0;
+    }
+    .insp-head h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 500;
+      font-variation-settings: "wght" 540, "wdth" 100;
+    }
+    .insp-tag {
+      margin-top: 3px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--jade);
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+    .insp-role {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--text-muted);
+    }
+    .insp-sec-title {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin: 0 0 6px;
+    }
+    .stack-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .stack-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 7px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border-soft);
+      color: var(--text);
+    }
+
+    /* Payload viewer */
+    .payload-box {
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-soft);
+      background: var(--bg-code);
+      overflow: hidden;
+    }
+    .payload-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.03);
+    }
+    .payload-tab-group {
+      display: flex;
+      gap: 4px;
+    }
+    .payload-tab {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #9DB2AC;
+      cursor: pointer;
+    }
+    .payload-tab.active {
+      color: #F8FAFC;
+      background: rgba(16, 185, 129, 0.2);
+      border-color: rgba(16, 185, 129, 0.4);
+    }
+    .copy-json-btn {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: transparent;
+      color: #D4AF37;
+      cursor: pointer;
+    }
+    .copy-json-btn:hover { background: rgba(212, 175, 55, 0.14); }
+    pre.json-pre {
+      margin: 0;
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.55;
+      overflow-x: auto;
+      max-height: 220px;
+      color: #E2E8F0;
+    }
+    .jk { color: var(--tok-key); }
+    .js { color: var(--tok-str); }
+    .jn { color: var(--tok-num); }
+    .jb { color: var(--tok-bool); }
+    .jp { color: var(--tok-punct); }
+
+    /* Repo Files */
+    .file-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .file-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-soft);
+      background: var(--bg-elev);
+      color: var(--text);
+      text-decoration: none;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      transition: all var(--transition);
+    }
+    .file-item:hover {
+      border-color: var(--jade);
+      transform: translateX(2px);
+    }
+    .file-item span.desc {
+      font-family: var(--font-sans);
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Footer */
+    .footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border-radius: var(--radius-md);
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+    .footer strong {
+      color: var(--text);
+      font-weight: 500;
+    }
+    .footer a {
+      color: var(--jade);
+      text-decoration: none;
+      font-weight: 500;
+    }
+    .footer a:hover { text-decoration: underline; }
+
+    /* Responsive */
+    @media (max-width: 1100px) {
+      .workspace { grid-template-columns: 1fr; }
+      .sim-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .page { padding: 12px 12px 24px; }
+      .sim-buttons { grid-template-columns: 1fr; }
+      .narrative { flex-direction: column; align-items: flex-start; }
+      .file-item span.desc { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- SVG Defs (shared gradients, stepped fret pattern & Sun Stone) -->
+  <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
+    <defs>
+      <pattern id="xical-pattern" x="0" y="0" width="56" height="14" patternUnits="userSpaceOnUse">
+        <path d="M0 12 H10 V4 H24 V8 H16 V10 H28 V2 H42 V12 H56"
+              fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="miter" />
+      </pattern>
+      <linearGradient id="grad-jade" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#10B981" />
+        <stop offset="100%" stop-color="#06B6D4" />
+      </linearGradient>
+      <linearGradient id="grad-gold" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#D4AF37" />
+        <stop offset="100%" stop-color="#F59E0B" />
+      </linearGradient>
+      <filter id="glow-particle" x="-100%" y="-100%" width="300%" height="300%">
+        <feGaussianBlur stdDeviation="3.2" result="blur" />
+        <feMerge>
+          <feMergeNode in="blur" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- Ambient Neo-Aztec Background -->
+  <div class="bg-layer" aria-hidden="true">
+    <svg class="sun-stone" viewBox="0 0 600 600" fill="none">
+      <circle cx="300" cy="300" r="286" stroke="currentColor" stroke-width="1.5" />
+      <circle cx="300" cy="300" r="264" stroke="currentColor" stroke-width="1" stroke-dasharray="6 6" />
+      <circle cx="300" cy="300" r="228" stroke="currentColor" stroke-width="2" />
+      <circle cx="300" cy="300" r="186" stroke="currentColor" stroke-width="1.2" stroke-dasharray="14 8" />
+      <circle cx="300" cy="300" r="134" stroke="currentColor" stroke-width="1.6" />
+      <circle cx="300" cy="300" r="82" stroke="currentColor" stroke-width="1.5" />
+      <circle cx="300" cy="300" r="36" stroke="currentColor" stroke-width="1.5" />
+      <!-- Cardinal Solar Rays -->
+      <g stroke="currentColor" stroke-width="1.6">
+        <path d="M300 18 L314 66 L286 66 Z" />
+        <path d="M300 582 L314 534 L286 534 Z" />
+        <path d="M18 300 L66 286 L66 314 Z" />
+        <path d="M582 300 L534 286 L534 314 Z" />
+        <path d="M101 101 L142 122 L122 142 Z" />
+        <path d="M499 101 L458 122 L478 142 Z" />
+        <path d="M101 499 L142 478 L122 458 Z" />
+        <path d="M499 499 L458 478 L478 458 Z" />
+      </g>
+      <!-- Geometric Ollin center emblem -->
+      <path d="M300 220 L380 300 L300 380 L220 300 Z" stroke="currentColor" stroke-width="1.6" />
+      <path d="M244 244 L356 356 M356 244 L244 356" stroke="currentColor" stroke-width="1.2" />
+    </svg>
+  </div>
+
+  <div class="page">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
+            <path d="M6 21C6 12.7 12 6 20 6C24.5 6 27 8.5 27 12.5C27 17.2 22.8 20.5 18 20.5C14.8 20.5 12.5 18.6 12.5 15.8C12.5 13.4 14.3 11.7 16.7 11.7C18.5 11.7 19.8 12.9 19.8 14.4"
+                  stroke="url(#grad-jade)" stroke-width="2.4" stroke-linecap="round" />
+            <circle cx="16.8" cy="14.6" r="2.1" fill="#D4AF37" />
+            <path d="M6 25C10.5 23.2 15.5 24.5 21.5 26" stroke="url(#grad-gold)" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div>
+          <h1>
+            Quetzalcóatl
+            <span class="ver-pill">v0.2.3 · Dic 2026</span>
+          </h1>
+          <p>Mapa interactivo de arquitectura Neo-Azteca — cómo viaja cada dato en el AI Control Plane de escritorio</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="theme-toggle" role="group" aria-label="Selector de tema">
+          <button type="button" id="btn-theme-obsidian" class="active" data-theme-btn="obsidian">Obsidiana</button>
+          <button type="button" id="btn-theme-codice" data-theme-btn="codice">Códice</button>
+        </div>
+        <a class="repo-link" href="https://github.com/rocketquee/Quetzalc-atl" target="_blank" rel="noopener noreferrer">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5a12 12 0 0 0-3.79 23.4c.6.1.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.33-1.76-1.33-1.76-1.09-.75.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5.99.1-.78.42-1.3.76-1.6-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.17 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.66 1.65.24 2.87.12 3.17.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.49 5.92.43.37.82 1.1.82 2.22v3.29c0 .32.22.69.83.57A12 12 0 0 0 12 .5Z"/>
+          </svg>
+          Repositorio GitHub
+        </a>
+      </div>
+    </header>
+
+    <!-- Xicalcoliuhqui Stepped Fret Divider -->
+    <svg class="greca-bar" aria-hidden="true">
+      <rect x="0" y="0" width="100%" height="14" fill="url(#xical-pattern)" />
+    </svg>
+
+    <!-- Simulator Controls & Live Narrative -->
+    <section class="controls-card" aria-label="Simulador interactivo de flujos">
+      <div class="sim-buttons">
+        <button type="button" class="sim-btn active" data-sim="continuous">
+          <span class="sim-num">✦</span>
+          <span class="sim-label">
+            <strong>Modo Flujo Continuo</strong>
+            <span>Todos los canales activos en vivo</span>
+          </span>
+        </button>
+        <button type="button" class="sim-btn" data-sim="prompt">
+          <span class="sim-num">1</span>
+          <span class="sim-label">
+            <strong>Enviar Prompt + Streaming IA</strong>
+            <span>Desktop → Render → IA/MCP → Aiven</span>
+          </span>
+        </button>
+        <button type="button" class="sim-btn" data-sim="session">
+          <span class="sim-num">2</span>
+          <span class="sim-label">
+            <strong>Persistencia y Sesión</strong>
+            <span>OAuth PKCE · JWT · Aiven TLS</span>
+          </span>
+        </button>
+        <button type="button" class="sim-btn" data-sim="updater">
+          <span class="sim-num">3</span>
+          <span class="sim-label">
+            <strong>Auto-Updater en 1 Clic (Ed25519)</strong>
+            <span>latest.json → .sig → .exe ASCII</span>
+          </span>
+        </button>
+      </div>
+
+      <div class="narrative" role="status" aria-live="polite">
+        <div class="narrative-left">
+          <span class="pulse-dot" id="pulse-dot"></span>
+          <div class="narrative-text">
+            <span class="narrative-step" id="narrative-step">CANAL ACTIVO · TELEMETRÍA EN VIVO</span>
+            <span class="narrative-desc" id="narrative-desc">Tráfico simultáneo entre Desktop (Tauri v2), Render API, Aiven PostgreSQL, Motores de IA/MCP y GitHub Releases. Elige un escenario o haz clic en cualquier nodo para inspeccionarlo.</span>
+          </div>
+        </div>
+        <div class="narrative-meta">
+          <span class="latency-badge" id="latency-badge">TLS 1.3 · Live</span>
+          <button type="button" class="pause-btn" id="btn-pause">Pausar</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Workspace: Animated SVG Diagram + Node Inspector -->
+    <main class="workspace">
+      <!-- Diagram Card -->
+      <section class="canvas-card" aria-label="Mapa animado de arquitectura">
+        <div class="canvas-header">
+          <div class="canvas-title">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 2L22 12L12 22L2 12Z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            Diagrama de flujo animado — clic en un nodo para inspeccionar
+          </div>
+          <div class="legend">
+            <span><i style="background:#10B981"></i>Datos / IA</span>
+            <span><i style="background:#06B6D4"></i>Sesión / DB</span>
+            <span><i style="background:#D4AF37"></i>Firma Ed25519 / Release</span>
+          </div>
+        </div>
+
+        <div class="diagram-wrap">
+          <svg id="arch-svg" viewBox="0 0 980 540" role="img" aria-label="Arquitectura de Quetzalcóatl con 5 nodos conectados">
+            <!-- Connectors (curved cubic paths) -->
+            <g id="connectors-layer">
+              <!-- desktop <-> render -->
+              <path id="path-desktop-render" class="conn-base" d="M 248 228 C 310 228, 330 228, 390 228" />
+              <!-- render <-> aiven -->
+              <path id="path-render-aiven" class="conn-base" d="M 590 250 C 645 250, 660 365, 718 365" />
+              <!-- render <-> ai_mcp -->
+              <path id="path-render-ai" class="conn-base" d="M 590 202 C 645 202, 660 112, 718 112" />
+              <!-- ai_mcp -> aiven (indexation / logs) -->
+              <path id="path-ai-aiven" class="conn-base" d="M 835 174 C 835 225, 835 255, 835 304" />
+              <!-- desktop <-> cicd (updater) -->
+              <path id="path-desktop-cicd" class="conn-base" d="M 145 292 C 145 390, 260 442, 378 442" />
+              <!-- render <-> cicd (webhooks HMAC) -->
+              <path id="path-render-cicd" class="conn-base" d="M 490 292 C 490 330, 490 350, 490 384" />
+
+              <!-- Active animated overlay paths (toggled by JS) -->
+              <path id="active-desktop-render" class="conn-active" stroke="url(#grad-jade)" d="M 248 228 C 310 228, 330 228, 390 228" />
+              <path id="active-render-aiven" class="conn-active" stroke="#06B6D4" d="M 590 250 C 645 250, 660 365, 718 365" />
+              <path id="active-render-ai" class="conn-active" stroke="url(#grad-jade)" d="M 590 202 C 645 202, 660 112, 718 112" />
+              <path id="active-ai-aiven" class="conn-active" stroke="#06B6D4" d="M 835 174 C 835 225, 835 255, 835 304" />
+              <path id="active-desktop-cicd" class="conn-active" stroke="url(#grad-gold)" d="M 145 292 C 145 390, 260 442, 378 442" />
+              <path id="active-render-cicd" class="conn-active" stroke="url(#grad-gold)" d="M 490 292 C 490 330, 490 350, 490 384" />
+            </g>
+
+            <!-- Connector labels -->
+            <g aria-hidden="true">
+              <rect class="conn-label-bg" x="275" y="198" width="88" height="20" rx="10" />
+              <text class="conn-label" x="319" y="212">HTTPS · SSE</text>
+
+              <rect class="conn-label-bg" x="606" y="128" width="90" height="20" rx="10" />
+              <text class="conn-label" x="651" y="142">BYOK · MCP</text>
+
+              <rect class="conn-label-bg" x="606" y="314" width="94" height="20" rx="10" />
+              <text class="conn-label" x="653" y="328">TLS · Drizzle</text>
+
+              <rect class="conn-label-bg" x="850" y="230" width="88" height="20" rx="10" />
+              <text class="conn-label" x="894" y="244">pgvector</text>
+
+              <rect class="conn-label-bg" x="176" y="408" width="136" height="20" rx="10" />
+              <text class="conn-label" x="244" y="422">latest.json · Ed25519</text>
+
+              <rect class="conn-label-bg" x="502" y="328" width="94" height="20" rx="10" />
+              <text class="conn-label" x="549" y="342">HMAC Webhook</text>
+            </g>
+
+            <!-- Energy Particles Layer (populated by requestAnimationFrame) -->
+            <g id="particles-layer"></g>
+
+            <!-- Nodes Layer -->
+            <!-- 1. Desktop -->
+            <g class="node-group selected" data-node="desktop" transform="translate(36, 166)" tabindex="0" role="button" aria-label="Cliente Desktop">
+              <rect class="node-ring" x="-6" y="-6" width="224" height="138" rx="22" stroke="#10B981" />
+              <rect class="node-rect" x="0" y="0" width="212" height="126" rx="16" />
+              <rect x="0" y="0" width="212" height="4" rx="2" fill="url(#grad-jade)" />
+              <!-- Glyph: Ehécatl Wind / Shell -->
+              <g transform="translate(14, 18)">
+                <rect width="38" height="38" rx="10" fill="rgba(16,185,129,0.14)" stroke="rgba(16,185,129,0.4)" />
+                <path d="M10 21C10 15 15 11 21 11C25 11 28 13.5 28 17C28 21 24 23.5 19.5 23.5C17 23.5 15.5 22 15.5 19.8" stroke="#10B981" stroke-width="2" fill="none" stroke-linecap="round" />
+                <circle cx="19.5" cy="18.2" r="2" fill="#D4AF37" />
+              </g>
+              <text class="node-title" x="62" y="33">Cliente Desktop</text>
+              <text class="node-sub" x="62" y="50">Tauri v2 · React 19 · Rust</text>
+              <text class="node-sub" x="14" y="79">Settings (14 sec.) · WebView2</text>
+              <text class="node-sub" x="14" y="96">Inspector highlight.js · Keychain</text>
+              <text class="node-status" x="14" y="115">● v0.2.3 · BAHNSCHRIFT LIGHT</text>
+            </g>
+
+            <!-- 2. Render API -->
+            <g class="node-group" data-node="render" transform="translate(390, 166)" tabindex="0" role="button" aria-label="Servidor API en Render">
+              <rect class="node-ring" x="-6" y="-6" width="212" height="138" rx="22" stroke="#10B981" />
+              <rect class="node-rect" x="0" y="0" width="200" height="126" rx="16" />
+              <rect x="0" y="0" width="200" height="4" rx="2" fill="url(#grad-jade)" />
+              <!-- Glyph: Ollin Movement -->
+              <g transform="translate(14, 18)">
+                <rect width="38" height="38" rx="10" fill="rgba(16,185,129,0.14)" stroke="rgba(16,185,129,0.4)" />
+                <path d="M19 8L30 19L19 30L8 19Z" stroke="#10B981" stroke-width="1.8" fill="none" />
+                <circle cx="19" cy="19" r="3" fill="#06B6D4" />
+              </g>
+              <text class="node-title" x="62" y="33">Servidor API</text>
+              <text class="node-sub" x="62" y="50">Render · Fastify 5</text>
+              <text class="node-sub" x="14" y="79">OAuth PKCE · JWT · SSE</text>
+              <text class="node-sub" x="14" y="96">AI Gateway · Office Docs</text>
+              <text class="node-status" x="14" y="115">● /health · TLS PROXY</text>
+            </g>
+
+            <!-- 3. AI Engines & Extensions -->
+            <g class="node-group" data-node="ai_mcp" transform="translate(718, 48)" tabindex="0" role="button" aria-label="Motores de IA y Extensiones MCP">
+              <rect class="node-ring" x="-6" y="-6" width="238" height="138" rx="22" stroke="#10B981" />
+              <rect class="node-rect" x="0" y="0" width="226" height="126" rx="16" />
+              <rect x="0" y="0" width="226" height="4" rx="2" fill="url(#grad-jade)" />
+              <!-- Glyph: Pluma Quetzal -->
+              <g transform="translate(14, 18)">
+                <rect width="38" height="38" rx="10" fill="rgba(16,185,129,0.14)" stroke="rgba(16,185,129,0.4)" />
+                <path d="M11 27C13 17 20 11 28 9C26 18 20 25 11 27Z" stroke="#10B981" stroke-width="1.8" fill="none" />
+                <path d="M11 27L24 14" stroke="#D4AF37" stroke-width="1.6" stroke-linecap="round" />
+              </g>
+              <text class="node-title" x="62" y="33">IA &amp; Extensiones</text>
+              <text class="node-sub" x="62" y="50">Protocol Adapters · MCP</text>
+              <text class="node-sub" x="14" y="79">NVIDIA · OpenAI · Claude · Gemini</text>
+              <text class="node-sub" x="14" y="96">Gmail · Drive · Calendar · GitHub</text>
+              <text class="node-status" x="14" y="115">● BYOK + OAUTH INCREMENTAL</text>
+            </g>
+
+            <!-- 4. Aiven Database -->
+            <g class="node-group" data-node="aiven" transform="translate(718, 304)" tabindex="0" role="button" aria-label="Base de Datos Aiven">
+              <rect class="node-ring" x="-6" y="-6" width="238" height="138" rx="22" stroke="#06B6D4" />
+              <rect class="node-rect" x="0" y="0" width="226" height="126" rx="16" />
+              <rect x="0" y="0" width="226" height="4" rx="2" fill="#06B6D4" />
+              <!-- Glyph: Codex / Tlalli Layers -->
+              <g transform="translate(14, 18)">
+                <rect width="38" height="38" rx="10" fill="rgba(6,182,212,0.14)" stroke="rgba(6,182,212,0.4)" />
+                <ellipse cx="19" cy="12" rx="9" ry="3.5" stroke="#06B6D4" stroke-width="1.7" fill="none" />
+                <path d="M10 12V19C10 21 14 22.5 19 22.5C24 22.5 28 21 28 19V12" stroke="#06B6D4" stroke-width="1.7" fill="none" />
+                <path d="M10 19V26C10 28 14 29.5 19 29.5C24 29.5 28 28 28 26V19" stroke="#10B981" stroke-width="1.7" fill="none" />
+              </g>
+              <text class="node-title" x="62" y="33">Base de Datos</text>
+              <text class="node-sub" x="62" y="50">Aiven PostgreSQL</text>
+              <text class="node-sub" x="14" y="79">pgvector (1536) · Migr. 0000–0008</text>
+              <text class="node-sub" x="14" y="96">pg-boss · AES-256-GCM Vault</text>
+              <text class="node-status" x="14" y="115" style="fill:#06B6D4">● ACID · TLS VERIFY-FULL</text>
+            </g>
+
+            <!-- 5. CI/CD & Auto-Updater -->
+            <g class="node-group" data-node="cicd" transform="translate(378, 384)" tabindex="0" role="button" aria-label="CI/CD y Auto-Updater">
+              <rect class="node-ring" x="-6" y="-6" width="236" height="134" rx="22" stroke="#D4AF37" />
+              <rect class="node-rect" x="0" y="0" width="224" height="122" rx="16" />
+              <rect x="0" y="0" width="224" height="4" rx="2" fill="url(#grad-gold)" />
+              <!-- Glyph: Solar Seal Ed25519 -->
+              <g transform="translate(14, 17)">
+                <rect width="38" height="38" rx="10" fill="rgba(212,175,55,0.16)" stroke="rgba(212,175,55,0.45)" />
+                <circle cx="19" cy="19" r="9" stroke="#D4AF37" stroke-width="1.8" fill="none" />
+                <path d="M15 19.5L18 22.5L24 16" stroke="#10B981" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+              </g>
+              <text class="node-title" x="62" y="32">CI/CD &amp; Updater</text>
+              <text class="node-sub" x="62" y="49">GitHub Actions · Releases</text>
+              <text class="node-sub" x="14" y="77">NSIS/MSI ASCII · Firma Ed25519</text>
+              <text class="node-sub" x="14" y="94">latest.json + .sig → 1 clic</text>
+              <text class="node-status" x="14" y="112" style="fill:#D4AF37">● TAG v0.2.3 PUBLISHED</text>
+            </g>
+          </svg>
+        </div>
+
+        <!-- Quick Accessible Node Chips -->
+        <div class="node-chips-mobile" id="node-chips" role="tablist" aria-label="Seleccionar nodo"></div>
+
+        <!-- Step Timeline -->
+        <div class="timeline" id="timeline" aria-label="Pasos del flujo simulado"></div>
+      </section>
+
+      <!-- Side Inspector Panel -->
+      <aside class="inspector" aria-label="Inspector de nodo">
+        <div class="insp-head">
+          <div class="insp-glyph" id="insp-glyph" aria-hidden="true"></div>
+          <div>
+            <h2 id="insp-title">Cliente Desktop</h2>
+            <span class="insp-tag" id="insp-tag">● TAURI v2 · NATIVE</span>
+          </div>
+        </div>
+
+        <p class="insp-role" id="insp-role"></p>
+
+        <div>
+          <h3 class="insp-sec-title">Stack exacto</h3>
+          <div class="stack-chips" id="insp-stack"></div>
+        </div>
+
+        <div>
+          <h3 class="insp-sec-title">Payload de ejemplo (sin secretos)</h3>
+          <div class="payload-box">
+            <div class="payload-tabs">
+              <div class="payload-tab-group">
+                <button type="button" class="payload-tab active" data-ptab="req">Entrada (Request)</button>
+                <button type="button" class="payload-tab" data-ptab="res">Salida (Response)</button>
+              </div>
+              <button type="button" class="copy-json-btn" id="btn-copy-json">Copiar</button>
+            </div>
+            <pre class="json-pre" id="insp-json"></pre>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="insp-sec-title">Archivos reales del repositorio</h3>
+          <div class="file-list" id="insp-files"></div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Bottom Stepped Fret Divider -->
+    <svg class="greca-bar" aria-hidden="true">
+      <rect x="0" y="0" width="100%" height="14" fill="url(#xical-pattern)" />
+    </svg>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div>
+        Creado, diseñado y desarrollado por <strong>Jonnatan Martinez Aquino</strong>
+      </div>
+      <div>
+        <strong>Quetzalcóatl</strong> · <code>v0.2.3</code> — Diciembre 2026
+      </div>
+      <div>
+        <a href="https://github.com/rocketquee/Quetzalc-atl" target="_blank" rel="noopener noreferrer">github.com/rocketquee/Quetzalc-atl</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var REPO_BLOB = 'https://github.com/rocketquee/Quetzalc-atl/blob/main/';
+
+      var NODES = {
+        desktop: {
+          title: 'Cliente Desktop (Quetzalcóatl App)',
+          tag: '● TAURI v2 · NATIVE',
+          color: '#10B981',
+          glyph: '<svg width="24" height="24" viewBox="0 0 32 32" fill="none"><path d="M6 21C6 12.7 12 6 20 6C24.5 6 27 8.5 27 12.5C27 17.2 22.8 20.5 18 20.5C14.8 20.5 12.5 18.6 12.5 15.8C12.5 13.4 14.3 11.7 16.7 11.7" stroke="#10B981" stroke-width="2.3" stroke-linecap="round"/><circle cx="16.8" cy="14.6" r="2.2" fill="#D4AF37"/></svg>',
+          role: 'Aplicación instalable nativa en Windows con núcleo Rust y UI en React 19. Gestiona el Centro de Control de Configuraciones (14 secciones), Inspector de Código/Procesos con highlight.js, tipografía Bahnschrift Light, terminal PowerShell segura, OS Keychain y actualización firmada Ed25519 en 1 clic.',
+          stack: ['Tauri v2', 'Rust + keyring', 'React 19', 'TypeScript', 'WebView2', 'highlight.js', 'Bahnschrift Light', 'Tailwind v4'],
+          req: {
+            source: 'desktop/chat-composer',
+            workspaceId: 'ws_quetzalcoatl_main',
+            threadScope: 'master',
+            provider: 'nvidia',
+            model: 'deepseek-ai/deepseek-r1',
+            settings: {
+              density: 'comfortable',
+              syntaxTheme: 'light_soft',
+              sendShortcut: 'enter',
+              autoOpenInspectorOnError: true
+            },
+            keyOrigin: 'local_keychain_or_vault'
+          },
+          res: {
+            status: 'streaming_sse',
+            uiUpdates: ['MarkdownMessage (highlight.js)', 'ProcessStepCard', 'CodeProcessInspector'],
+            updaterState: {
+              currentVersion: '0.2.3',
+              channel: 'stable',
+              signatureAlgorithm: 'Ed25519'
+            },
+            latencyMs: 142
+          },
+          files: [
+            { path: 'apps/desktop/src/App.tsx', desc: 'Shell + atajos globales' },
+            { path: 'apps/desktop/src/components/settings/SettingsModal.tsx', desc: 'Settings 14 secciones' },
+            { path: 'apps/desktop/src/lib/settings-store.ts', desc: 'Store + CSS variables' },
+            { path: 'apps/desktop/src/components/chat/CodeProcessInspector.tsx', desc: 'Inspector código/procesos' },
+            { path: 'apps/desktop/src/lib/updater.ts', desc: 'Auto-Updater Tauri v2' },
+            { path: 'apps/desktop/src-tauri/src/lib.rs', desc: 'IPC Rust, OAuth y Keychain' }
+          ]
+        },
+        render: {
+          title: 'Servidor API (Render)',
+          tag: '● FASTIFY 5 · RENDER LIVE',
+          color: '#10B981',
+          glyph: '<svg width="24" height="24" viewBox="0 0 32 32" fill="none"><path d="M16 4L28 16L16 28L4 16Z" stroke="#10B981" stroke-width="2.2"/><circle cx="16" cy="16" r="3.5" fill="#06B6D4"/></svg>',
+          role: 'Orquestador central desplegado en Render con TLS 1.3 y CORS estricto para orígenes Tauri v2. Valida OAuth 2.0 + PKCE y JWT, enruta streaming SSE hacia el AI Gateway BYOK, procesa documentos reales de Office/PDF y verifica webhooks HMAC-SHA256 de GitHub.',
+          stack: ['Fastify 5', 'Node.js 22', 'Zod Contracts', 'SSE Streaming', 'OAuth 2.0 PKCE', 'Office Suite', 'HMAC-SHA256'],
+          req: {
+            method: 'POST',
+            endpoint: '/api/chats/master/messages',
+            origin: 'http://tauri.localhost',
+            authorization: 'Bearer <JWT_CORTO>',
+            body: {
+              content: 'Resume las decisiones de arquitectura en v0.2.3',
+              contextVersionId: 'v0.2.3',
+              attachments: ['docs/ARQUITECTURA.md']
+            }
+          },
+          res: {
+            httpStatus: 200,
+            headers: {
+              'content-type': 'text/event-stream',
+              'x-store-mode': 'postgres',
+              'x-queue-engine': 'pg-boss'
+            },
+            streamEvents: ['delta', 'tool_call', 'process_step', 'done'],
+            tokensIn: 612,
+            tokensOut: 428
+          },
+          files: [
+            { path: 'apps/api/src/app.ts', desc: 'Fastify, CORS y rutas' },
+            { path: 'apps/api/src/routes/auth.ts', desc: 'OAuth PKCE / Magic Link' },
+            { path: 'apps/api/src/routes/ai.ts', desc: 'Modelos, sync y test BYOK' },
+            { path: 'apps/api/src/routes/chat.ts', desc: 'Chat Maestro y privados' },
+            { path: 'apps/api/src/routes/documents.ts', desc: 'Suite Office y PDF real' },
+            { path: 'apps/api/src/routes/integrations.ts', desc: 'Extensiones OAuth' }
+          ]
+        },
+        aiven: {
+          title: 'Base de Datos (Aiven)',
+          tag: '● POSTGRESQL · PGVECTOR',
+          color: '#06B6D4',
+          glyph: '<svg width="24" height="24" viewBox="0 0 32 32" fill="none"><ellipse cx="16" cy="9" rx="10" ry="3.8" stroke="#06B6D4" stroke-width="2"/><path d="M6 9V16.5C6 18.7 10.5 20.5 16 20.5C21.5 20.5 26 18.7 26 16.5V9" stroke="#06B6D4" stroke-width="2"/><path d="M6 16.5V23.5C6 25.7 10.5 27.5 16 27.5C21.5 27.5 26 25.7 26 23.5V16.5" stroke="#10B981" stroke-width="2"/></svg>',
+          role: 'Clúster PostgreSQL administrado en Aiven con conexión TLS. Persiste usuarios, sesiones, invitaciones QTZ, hilos y mensajes de chat, métricas históricas, bóveda BYOK cifrada con AES-256-GCM, vectores semánticos (pgvector 1536) y la cola de trabajos pg-boss.',
+          stack: ['Aiven PostgreSQL', 'pgvector (1536)', 'Drizzle ORM', 'pg-boss', 'AES-256-GCM', 'TLS verify-full', 'Migr. 0000–0008'],
+          req: {
+            operation: 'UPSERT_AND_INDEX',
+            sslMode: 'verify-full',
+            tables: ['chat_messages', 'usage_ledger', 'context_chunks'],
+            envelopeEncryption: {
+              algorithm: 'AES-256-GCM',
+              keyRef: 'vault://workspace/provider_key'
+            }
+          },
+          res: {
+            schemaMigrations: '0000_initial .. 0008_custom_providers',
+            extensions: ['pgcrypto', 'vector'],
+            queueJobsEnqueued: ['reindex-context'],
+            vectorMatches: 4,
+            commitDurationMs: 18
+          },
+          files: [
+            { path: 'packages/db/src/schema.ts', desc: 'Esquema Drizzle ORM' },
+            { path: 'packages/db/src/migrate.ts', desc: 'Runner SQL idempotente' },
+            { path: 'packages/db/src/queue.ts', desc: 'Cola pg-boss en Postgres' },
+            { path: 'packages/crypto/src/index.ts', desc: 'Cifrado AES-256-GCM' },
+            { path: 'apps/api/src/store/postgres-store.ts', desc: 'Adaptador PostgreSQL' }
+          ]
+        },
+        ai_mcp: {
+          title: 'Motores de IA y Extensiones (MCP)',
+          tag: '● ADAPTER REGISTRY · OAUTH',
+          color: '#10B981',
+          glyph: '<svg width="24" height="24" viewBox="0 0 32 32" fill="none"><path d="M7 25C10 13 18 7 26 6C24 16 17 23 7 25Z" stroke="#10B981" stroke-width="2"/><path d="M7 25L21 11" stroke="#D4AF37" stroke-width="2" stroke-linecap="round"/></svg>',
+          role: 'Capa desacoplada de adaptadores por protocolo para modelos cloud y locales, más integraciones externas con OAuth incremental independiente del login. Soporta streaming, razonamiento (<think>), sincronización automática de catálogos y ejecución de herramientas.',
+          stack: ['NVIDIA NIM', 'OpenAI / Anthropic', 'Google Gemini', 'Groq / OpenRouter', 'Ollama / Custom', 'Gmail & Drive', 'Calendar & GitHub'],
+          req: {
+            protocol: 'openai-compatible',
+            providerId: 'nvidia',
+            model: 'deepseek-ai/deepseek-r1',
+            capabilities: {
+              streaming: true,
+              reasoning: true,
+              tools: true
+            },
+            activeIntegrations: ['google_workspace', 'github', 'notion']
+          },
+          res: {
+            providerStatus: '200 OK',
+            reasoningExtracted: true,
+            toolResult: {
+              extension: 'google_calendar',
+              action: 'list_upcoming_events',
+              count: 3
+            },
+            catalogModelsSynced: 37
+          },
+          files: [
+            { path: 'packages/ai-gateway/src/index.ts', desc: 'Router multi-proveedor' },
+            { path: 'apps/api/src/modules/integrations/executors.ts', desc: 'Gmail, Drive, GitHub, Slack' },
+            { path: 'apps/api/src/modules/calendar/google-calendar.ts', desc: 'Conector Google Calendar' },
+            { path: 'apps/desktop/src/lib/providers-catalog.ts', desc: 'Catálogo de 17+ proveedores' }
+          ]
+        },
+        cicd: {
+          title: 'CI/CD & Auto-Updater (GitHub Actions)',
+          tag: '● ED25519 SIGNED · RELEASE',
+          color: '#D4AF37',
+          glyph: '<svg width="24" height="24" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="10.5" stroke="#D4AF37" stroke-width="2.1"/><path d="M11.5 16.5L14.8 19.8L21.5 13" stroke="#10B981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+          role: 'Pipeline automatizado en windows-latest con caché de pnpm y Rust. Compila instaladores .exe (NSIS) y .msi (WiX), normaliza los nombres a ASCII seguro (sin tildes para evitar 404), firma con Ed25519 (.sig), genera latest.json y publica GitHub Releases para actualización en 1 clic.',
+          stack: ['GitHub Actions', 'windows-latest', 'Ed25519 Signer', 'ASCII Normalizer', 'NSIS .exe / .msi', 'latest.json'],
+          req: {
+            trigger: 'push tag v0.2.3',
+            workflow: '.github/workflows/build-desktop.yml',
+            normalizedAsset: 'Quetzalcoatl_0.2.3_x64-setup.exe',
+            signingSecrets: ['TAURI_SIGNING_PRIVATE_KEY', 'TAURI_UPDATER_PUBKEY']
+          },
+          res: {
+            manifestUrl: 'https://github.com/rocketquee/Quetzalc-atl/releases/latest/download/latest.json',
+            manifestSample: {
+              version: '0.2.3',
+              pub_date: '2026-12-31T23:24:00Z',
+              platforms: {
+                'windows-x86_64': {
+                  signature: '<FIRMA_ED25519_VERIFICADA>',
+                  url: 'https://github.com/rocketquee/Quetzalc-atl/releases/download/v0.2.3/Quetzalcoatl_0.2.3_x64-setup.exe'
+                }
+              }
+            }
+          },
+          files: [
+            { path: '.github/workflows/build-desktop.yml', desc: 'Build, ASCII, firma y release' },
+            { path: '.github/workflows/ci.yml', desc: 'CI, Gitleaks y supply chain' },
+            { path: 'apps/desktop/src-tauri/tauri.conf.json', desc: 'Endpoint updater y CSP' },
+            { path: 'apps/desktop/src/components/workspace/UpdateModal.tsx', desc: 'Modal de progreso y reinicio' }
+          ]
+        }
+      };
+
+      var CONNECTOR_META = {
+        'desktop-render': { pathId: 'path-desktop-render', activeId: 'active-desktop-render', color: '#10B981' },
+        'render-aiven':   { pathId: 'path-render-aiven',   activeId: 'active-render-aiven',   color: '#06B6D4' },
+        'render-ai':      { pathId: 'path-render-ai',      activeId: 'active-render-ai',      color: '#10B981' },
+        'ai-aiven':       { pathId: 'path-ai-aiven',       activeId: 'active-ai-aiven',       color: '#06B6D4' },
+        'desktop-cicd':   { pathId: 'path-desktop-cicd',   activeId: 'active-desktop-cicd',   color: '#D4AF37' },
+        'render-cicd':    { pathId: 'path-render-cicd',    activeId: 'active-render-cicd',    color: '#D4AF37' }
+      };
+
+      var SCENARIOS = {
+        continuous: {
+          mode: 'continuous',
+          badge: 'TLS 1.3 · Live',
+          stepLabel: 'CANAL ACTIVO · TELEMETRÍA EN VIVO',
+          desc: 'Tráfico simultáneo entre Desktop (Tauri v2), Render API, Aiven PostgreSQL, Motores de IA/MCP y GitHub Releases. Elige un escenario o haz clic en cualquier nodo para inspeccionarlo.',
+          steps: []
+        },
+        prompt: {
+          mode: 'sequence',
+          badge: 'SSE · 480ms avg',
+          steps: [
+            { edge: 'desktop-render', dir: 1, nodes: ['desktop', 'render'], duration: 2400, label: 'PASO 1/5 · DESKTOP → RENDER', desc: 'El usuario envía un prompt desde ChatModule con context_version_id, preferencias del Settings Store y llave BYOK resuelta.' },
+            { edge: 'render-ai', dir: 1, nodes: ['render', 'ai_mcp'], duration: 2500, label: 'PASO 2/5 · RENDER → IA & MCP', desc: 'Fastify enruta la solicitud por el adaptador de protocolo (NVIDIA NIM, OpenAI, Claude, Gemini o herramienta OAuth/MCP).' },
+            { edge: 'ai-aiven', dir: 1, nodes: ['ai_mcp', 'aiven'], duration: 2200, label: 'PASO 3/5 · IA/MCP → AIVEN', desc: 'Se indexan citas semánticas en pgvector (context_chunks) y se registran tokens/costo en usage_ledger.' },
+            { edge: 'render-aiven', dir: -1, nodes: ['aiven', 'render'], duration: 2000, label: 'PASO 4/5 · AIVEN → RENDER', desc: 'PostgreSQL confirma la transacción ACID del mensaje y devuelve el estado persistido del hilo Maestro o Privado.' },
+            { edge: 'desktop-render', dir: -1, nodes: ['render', 'desktop'], duration: 2600, label: 'PASO 5/5 · STREAMING SSE → INSPECTOR', desc: 'La respuesta llega en streaming SSE palabra por palabra, resalta código con highlight.js y actualiza el Inspector derecho.' }
+          ]
+        },
+        session: {
+          mode: 'sequence',
+          badge: 'OAuth PKCE · JWT',
+          steps: [
+            { edge: 'desktop-render', dir: 1, nodes: ['desktop', 'render'], duration: 2400, label: 'PASO 1/4 · PKCE EXCHANGE', desc: 'El navegador del sistema devuelve el authorization_code al loopback local de Rust y Tauri lo envía a POST /api/auth/pkce/exchange.' },
+            { edge: 'render-aiven', dir: 1, nodes: ['render', 'aiven'], duration: 2400, label: 'PASO 2/4 · RENDER → AIVEN TLS', desc: 'Render valida usuario, rol (owner/admin/member) o código QTZ-XXXX-XXXX y cifra la sesión/tokens con AES-256-GCM en PostgreSQL.' },
+            { edge: 'render-aiven', dir: -1, nodes: ['aiven', 'render'], duration: 2100, label: 'PASO 3/4 · CONFIRMACIÓN ACID', desc: 'Aiven confirma la membresía activa y devuelve la configuración del workspace y metadatos enmascarados.' },
+            { edge: 'desktop-render', dir: -1, nodes: ['render', 'desktop'], duration: 2400, label: 'PASO 4/4 · OS KEYCHAIN GUARD', desc: 'El refresh_token se almacena exclusivamente en el OS Keychain nativo (keyring), nunca en localStorage ni en texto plano.' }
+          ]
+        },
+        updater: {
+          mode: 'sequence',
+          badge: 'Ed25519 · 1 clic',
+          steps: [
+            { edge: 'desktop-cicd', dir: 1, nodes: ['desktop', 'cicd'], duration: 2400, label: 'PASO 1/4 · CONSULTA LATEST.JSON', desc: 'Tauri Updater consulta https://github.com/rocketquee/Quetzalc-atl/releases/latest/download/latest.json en busca de una versión mayor.' },
+            { edge: 'desktop-cicd', dir: -1, nodes: ['cicd', 'desktop'], duration: 2500, label: 'PASO 2/4 · VERIFICACIÓN FIRMA .SIG', desc: 'La app valida la firma criptográfica Ed25519 del manifiesto usando TAURI_UPDATER_PUBKEY compilada en el binario.' },
+            { edge: 'desktop-cicd', dir: -1, nodes: ['cicd', 'desktop'], duration: 2600, label: 'PASO 3/4 · DESCARGA .EXE ASCII', desc: 'Descarga Quetzalcoatl_0.2.3_x64-setup.exe (sin tildes, cero errores 404) mostrando progreso real en UpdateModal.' },
+            { edge: 'desktop-render', dir: 1, nodes: ['desktop', 'render'], duration: 2200, label: 'PASO 4/4 · INSTALACIÓN Y REINICIO', desc: 'Ejecuta instalación pasiva, reinicia con @tauri-apps/plugin-process y reconecta /health conservando sesión y ajustes.' }
+          ]
+        }
+      };
+
+      /* =====================================================================
+         DOM REFERENCES
+         ===================================================================== */
+      var particlesLayer = document.getElementById('particles-layer');
+      var narrativeStep = document.getElementById('narrative-step');
+      var narrativeDesc = document.getElementById('narrative-desc');
+      var latencyBadge = document.getElementById('latency-badge');
+      var pulseDot = document.getElementById('pulse-dot');
+      var btnPause = document.getElementById('btn-pause');
+      var timelineEl = document.getElementById('timeline');
+      var nodeChipsEl = document.getElementById('node-chips');
+
+      var inspGlyph = document.getElementById('insp-glyph');
+      var inspTitle = document.getElementById('insp-title');
+      var inspTag = document.getElementById('insp-tag');
+      var inspRole = document.getElementById('insp-role');
+      var inspStack = document.getElementById('insp-stack');
+      var inspJson = document.getElementById('insp-json');
+      var inspFiles = document.getElementById('insp-files');
+      var btnCopyJson = document.getElementById('btn-copy-json');
+
+      var selectedNodeId = 'desktop';
+      var selectedPayloadTab = 'req';
+      var currentScenario = 'continuous';
+      var seqIndex = 0;
+      var seqElapsed = 0;
+      var paused = false;
+      var lastTs = performance.now();
+
+      /* =====================================================================
+         JSON SYNTAX HIGHLIGHTER
+         ===================================================================== */
+      function escapeHtml(s) {
+        return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      function highlightJson(obj) {
+        var raw = JSON.stringify(obj, null, 2);
+        var esc = escapeHtml(raw);
+        return esc.replace(
+          /(&quot;(?:\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\&])*&quot;|"(?:\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?/g,
+          function (match, str, colon, boolNull) {
+            if (colon) {
+              return '<span class="jk">' + str + '</span><span class="jp">:</span>';
+            }
+            if (str) {
+              return '<span class="js">' + str + '</span>';
+            }
+            if (boolNull) {
+              return '<span class="jb">' + boolNull + '</span>';
+            }
+            return '<span class="jn">' + match + '</span>';
+          }
+        );
+      }
+
+      /* =====================================================================
+         NODE INSPECTOR
+         ===================================================================== */
+      function renderNodeChips() {
+        var keys = Object.keys(NODES);
+        nodeChipsEl.innerHTML = '';
+        keys.forEach(function (id) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'node-chip-btn' + (id === selectedNodeId ? ' active' : '');
+          btn.textContent = NODES[id].title.split(' (')[0];
+          btn.addEventListener('click', function () {
+            selectNode(id);
+          });
+          nodeChipsEl.appendChild(btn);
+        });
+      }
+
+      function renderInspector() {
+        var data = NODES[selectedNodeId];
+        if (!data) return;
+        inspGlyph.innerHTML = data.glyph;
+        inspTitle.textContent = data.title;
+        inspTag.textContent = data.tag;
+        inspTag.style.color = data.color;
+        inspTag.style.borderColor = data.color + '55';
+        inspTag.style.background = data.color + '1c';
+        inspRole.textContent = data.role;
+
+        inspStack.innerHTML = '';
+        data.stack.forEach(function (item) {
+          var span = document.createElement('span');
+          span.className = 'stack-chip';
+          span.textContent = item;
+          inspStack.appendChild(span);
+        });
+
+        inspJson.innerHTML = highlightJson(data[selectedPayloadTab]);
+
+        inspFiles.innerHTML = '';
+        data.files.forEach(function (f) {
+          var a = document.createElement('a');
+          a.className = 'file-item';
+          a.href = REPO_BLOB + f.path;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          var nameSpan = document.createElement('span');
+          nameSpan.textContent = f.path;
+          var descSpan = document.createElement('span');
+          descSpan.className = 'desc';
+          descSpan.textContent = f.desc;
+          a.appendChild(nameSpan);
+          a.appendChild(descSpan);
+          inspFiles.appendChild(a);
+        });
+
+        document.querySelectorAll('.node-group').forEach(function (g) {
+          g.classList.toggle('selected', g.getAttribute('data-node') === selectedNodeId);
+        });
+        renderNodeChips();
+      }
+
+      function selectNode(id) {
+        if (!NODES[id]) return;
+        selectedNodeId = id;
+        renderInspector();
+      }
+
+      document.querySelectorAll('.node-group').forEach(function (g) {
+        g.addEventListener('click', function () {
+          selectNode(g.getAttribute('data-node'));
+        });
+        g.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            selectNode(g.getAttribute('data-node'));
+          }
+        });
+      });
+
+      document.querySelectorAll('.payload-tab').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          selectedPayloadTab = btn.getAttribute('data-ptab');
+          document.querySelectorAll('.payload-tab').forEach(function (b) {
+            b.classList.toggle('active', b === btn);
+          });
+          inspJson.innerHTML = highlightJson(NODES[selectedNodeId][selectedPayloadTab]);
+        });
+      });
+
+      btnCopyJson.addEventListener('click', function () {
+        var text = JSON.stringify(NODES[selectedNodeId][selectedPayloadTab], null, 2);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            btnCopyJson.textContent = '¡Copiado!';
+            setTimeout(function () { btnCopyJson.textContent = 'Copiar'; }, 1400);
+          });
+        }
+      });
+
+      /* =====================================================================
+         THEME SWITCHER (Obsidiana / Códice)
+         ===================================================================== */
+      document.querySelectorAll('[data-theme-btn]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var theme = btn.getAttribute('data-theme-btn');
+          document.documentElement.setAttribute('data-theme', theme);
+          document.querySelectorAll('[data-theme-btn]').forEach(function (b) {
+            b.classList.toggle('active', b === btn);
+          });
+        });
+      });
+
+      /* =====================================================================
+         PARTICLE ANIMATION ENGINE (requestAnimationFrame)
+         ===================================================================== */
+      var pathEls = {};
+      Object.keys(CONNECTOR_META).forEach(function (key) {
+        pathEls[key] = document.getElementById(CONNECTOR_META[key].pathId);
+      });
+
+      var SVG_NS = 'http://www.w3.org/2000/svg';
+      var particles = [];
+
+      function createDot(color, r) {
+        var c = document.createElementNS(SVG_NS, 'circle');
+        c.setAttribute('r', String(r));
+        c.setAttribute('fill', color);
+        c.setAttribute('filter', 'url(#glow-particle)');
+        particlesLayer.appendChild(c);
+        return c;
+      }
+
+      function spawnParticle(edgeKey, dir, speed, color, r) {
+        var el = pathEls[edgeKey];
+        if (!el) return;
+        particles.push({
+          edgeKey: edgeKey,
+          el: el,
+          len: el.getTotalLength(),
+          t: dir > 0 ? 0 : 1,
+          dir: dir,
+          speed: speed,
+          dot: createDot(color, r)
+        });
+      }
+
+      function clearParticles() {
+        particles.forEach(function (p) {
+          if (p.dot && p.dot.parentNode) p.dot.parentNode.removeChild(p.dot);
+        });
+        particles = [];
+      }
+
+      function setEdgeHighlights(activeEdgeKey) {
+        Object.keys(CONNECTOR_META).forEach(function (key) {
+          var activePath = document.getElementById(CONNECTOR_META[key].activeId);
+          if (!activePath) return;
+          if (!activeEdgeKey) {
+            activePath.style.opacity = '0.78';
+            activePath.classList.remove('conn-dim');
+          } else if (key === activeEdgeKey) {
+            activePath.style.opacity = '1';
+            activePath.classList.remove('conn-dim');
+          } else {
+            activePath.style.opacity = '0.16';
+            activePath.classList.add('conn-dim');
+          }
+        });
+      }
+
+      function setLitNodes(litList) {
+        document.querySelectorAll('.node-group').forEach(function (g) {
+          var id = g.getAttribute('data-node');
+          g.classList.toggle('lit', litList.indexOf(id) !== -1);
+        });
+      }
+
+      function renderTimeline(scenario) {
+        timelineEl.innerHTML = '';
+        if (scenario.mode !== 'sequence') return;
+        scenario.steps.forEach(function (step, idx) {
+          var chip = document.createElement('span');
+          chip.className = 't-step' + (idx < seqIndex ? ' done' : (idx === seqIndex ? ' current' : ''));
+          chip.textContent = step.label.replace(/^PASO \d+\/\d+ · /, (idx + 1) + '. ');
+          timelineEl.appendChild(chip);
+        });
+      }
+
+      function applySequenceStep() {
+        var scenario = SCENARIOS[currentScenario];
+        if (!scenario || scenario.mode !== 'sequence') return;
+        var step = scenario.steps[seqIndex];
+        narrativeStep.textContent = step.label;
+        narrativeDesc.textContent = step.desc;
+        latencyBadge.textContent = scenario.badge;
+        setEdgeHighlights(step.edge);
+        setLitNodes(step.nodes);
+        renderTimeline(scenario);
+
+        clearParticles();
+        var col = CONNECTOR_META[step.edge].color;
+        spawnParticle(step.edge, step.dir, 0.72, col, 5.2);
+        spawnParticle(step.edge, step.dir, 0.56, '#F8FAFC', 3.4);
+      }
+
+      function seedContinuousParticles() {
+        clearParticles();
+        Object.keys(CONNECTOR_META).forEach(function (key, i) {
+          var col = CONNECTOR_META[key].color;
+          spawnParticle(key, i % 2 === 0 ? 1 : -1, 0.24 + (i % 3) * 0.06, col, 4.4);
+          spawnParticle(key, i % 2 === 0 ? -1 : 1, 0.19 + (i % 2) * 0.07, '#F8FAFC', 2.8);
+        });
+      }
+
+      function startScenario(name) {
+        var scenario = SCENARIOS[name];
+        if (!scenario) return;
+        currentScenario = name;
+        seqIndex = 0;
+        seqElapsed = 0;
+
+        document.querySelectorAll('.sim-btn').forEach(function (btn) {
+          btn.classList.toggle('active', btn.getAttribute('data-sim') === name);
+        });
+
+        if (scenario.mode === 'continuous') {
+          narrativeStep.textContent = scenario.stepLabel;
+          narrativeDesc.textContent = scenario.desc;
+          latencyBadge.textContent = scenario.badge;
+          setEdgeHighlights(null);
+          setLitNodes([]);
+          renderTimeline(scenario);
+          seedContinuousParticles();
+        } else {
+          applySequenceStep();
+        }
+      }
+
+      document.querySelectorAll('.sim-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          startScenario(btn.getAttribute('data-sim'));
+        });
+      });
+
+      btnPause.addEventListener('click', function () {
+        paused = !paused;
+        btnPause.textContent = paused ? 'Reanudar' : 'Pausar';
+        pulseDot.classList.toggle('paused', paused);
+      });
+
+      function tick(now) {
+        var dt = Math.min((now - lastTs) / 1000, 0.08);
+        lastTs = now;
+
+        if (!paused) {
+          var scenario = SCENARIOS[currentScenario];
+          if (scenario.mode === 'sequence') {
+            seqElapsed += dt * 1000;
+            var step = scenario.steps[seqIndex];
+            if (seqElapsed >= step.duration) {
+              seqElapsed = 0;
+              seqIndex = (seqIndex + 1) % scenario.steps.length;
+              applySequenceStep();
+            }
+          }
+
+          for (var i = 0; i < particles.length; i++) {
+            var p = particles[i];
+            p.t += p.dir * p.speed * dt;
+            if (p.t > 1) p.t -= 1;
+            if (p.t < 0) p.t += 1;
+            var pt = p.el.getPointAtLength(p.t * p.len);
+            p.dot.setAttribute('cx', pt.x.toFixed(1));
+            p.dot.setAttribute('cy', pt.y.toFixed(1));
+          }
+        }
+
+        requestAnimationFrame(tick);
+      }
+
+      /* =====================================================================
+         INIT
+         ===================================================================== */
+      renderInspector();
+      startScenario('continuous');
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

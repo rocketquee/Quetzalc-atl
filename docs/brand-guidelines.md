@@ -1,7 +1,7 @@
 # Brand Guidelines — Quetzalcóatl
 
 > **Fuente de verdad visual y de identidad** (alineada con `.agents/skills/brand`, `.agents/skills/design-system` y `.agents/skills/ui-styling`).  
-> **Última actualización:** 2026-12-21
+> **Última actualización:** Diciembre 2026 (`v0.2.3`)
 
 ---
 

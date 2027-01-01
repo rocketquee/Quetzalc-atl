@@ -1,8 +1,9 @@
 # Arquitectura Técnica — Quetzalcóatl
 
-> **Versión:** `v0.2.0-phase1`  
-> **Estado:** Arquitectura **Aprobada** (Fase 0 cerrada — Fase 1 en implementación)  
-> **Última actualización:** 2026-12-21
+> **Versión:** `v0.2.3`  
+> **Estado:** En producción (**Render** + **Aiven PostgreSQL** + **Tauri v2 Windows**)  
+> **Última actualización:** Diciembre 2026  
+> **Mapa interactivo:** [`docs/arquitectura-interactiva.html`](arquitectura-interactiva.html) ([vista previa](https://htmlpreview.github.io/?https://github.com/rocketquee/Quetzalc-atl/blob/main/docs/arquitectura-interactiva.html))
 
 Este documento define la arquitectura definitiva de **Quetzalcóatl**, justificando el stack, flujos de seguridad, autenticación extensible, bóveda BYOK dual, Tablero Kanban, Calendario integrado, gobernanza de merges y despliegue.
 

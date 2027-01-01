@@ -1,7 +1,7 @@
 # Quetzalcóatl — Inconsistencias, Riesgos y Decisiones Técnicas
 
 > **Estado:** Fase 0 **Aprobada y Cerrada** — decisiones integradas en Fase 1  
-> **Última actualización:** 2026-12-21  
+> **Última actualización:** Diciembre 2026 (`v0.2.3`)  
 > **Propósito:** Registrar las inconsistencias, huecos de seguridad, limitaciones técnicas, riesgos de supply chain y decisiones definitivas aprobadas por el Administrador para **Quetzalcóatl**.
 
 ---

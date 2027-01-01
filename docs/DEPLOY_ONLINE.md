@@ -1,5 +1,8 @@
 # Guía de Despliegue en Línea — Quetzalcóatl
 
+> **Versión:** `v0.2.3` · **Última actualización:** Diciembre 2026  
+> **Arquitectura visual interactiva:** [`docs/arquitectura-interactiva.html`](arquitectura-interactiva.html) ([vista previa](https://htmlpreview.github.io/?https://github.com/rocketquee/Quetzalc-atl/blob/main/docs/arquitectura-interactiva.html))
+
 Esta guía documenta la arquitectura actual de producción (**Render** + **Aiven PostgreSQL**) y cómo compilar y conectar los instaladores nativos de escritorio (**Tauri v2** para Windows `.exe` / `.msi`).
 
 > **Regla de seguridad:** Nunca guardes secretos reales en el repositorio ni en `apps/desktop`. Usa únicamente placeholders (`<TU_...>`) en documentación y carga los valores reales desde el panel de variables de entorno de tu proveedor.
@@ -45,7 +48,7 @@ ORDER BY extname;
 
 ---
 
-## 2. Ejecutar migraciones (`0000`–`0007`)
+## 2. Ejecutar migraciones (`0000`–`0008`)
 
 El runner `packages/db/src/migrate.ts` es idempotente: registra cada migración aplicada en `schema_migrations` dentro de su propia transacción (`BEGIN` / `COMMIT` con `ROLLBACK` ante fallos).
 
@@ -219,12 +222,14 @@ No necesitas instalar Rust ni Windows SDK en tu máquina local; el workflow `.gi
 
 ### Auto-Updater en Tauri v2 (Releases en GitHub)
 
-El workflow `.github/workflows/build-desktop.yml` ya está preparado para publicar **GitHub Releases** automáticamente al empujar un tag `v*` (ej. `git tag v0.2.1 && git push origin v0.2.1`), adjuntando los instaladores `.exe` / `.msi` y cualquier firma `.sig` o `latest.json` cuando la firma esté activa.
+El workflow `.github/workflows/build-desktop.yml` ya está integrado con **`@tauri-apps/plugin-updater`** y **`@tauri-apps/plugin-process`** para publicar **GitHub Releases** automáticamente al empujar un tag `v*` (ej. `git tag v0.2.3 && git push origin v0.2.3`):
 
-Para activar actualizaciones automáticas sin reinstalación manual en la siguiente iteración:
-1. Genera un par de llaves **Ed25519** con `pnpm --filter @quetzalcoatl/desktop tauri signer generate -w ~/.tauri/quetzalcoatl.key`.
-2. Registra el contenido privado en GitHub Secrets como `TAURI_SIGNING_PRIVATE_KEY` (y opcionalmente `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
-3. Instala `@tauri-apps/plugin-updater` y `tauri-plugin-updater`, agrega `bundle.createUpdaterArtifacts: true` y `plugins.updater` en `apps/desktop/src-tauri/tauri.conf.json` con la llave pública (`<PUBKEY_ED25519>`) y `endpoints: ["https://github.com/<OWNER>/<REPO>/releases/latest/download/latest.json"]`.
+1. **Normalización ASCII automática:** antes de generar `latest.json` y subir los assets, el workflow renombra `.exe`, `.msi` y `.sig` eliminando tildes y espacios (ej. `Quetzalcóatl_0.2.3_x64-setup.exe` → `Quetzalcoatl_0.2.3_x64-setup.exe`) para que el nombre coincida exactamente con GitHub Releases y evite errores `404 Not Found`.
+2. **Firma Ed25519:**
+   - Genera un par de llaves **Ed25519** con `pnpm --filter @quetzalcoatl/desktop tauri signer generate -w ~/.tauri/quetzalcoatl.key`.
+   - Registra la llave privada en GitHub Secrets como `TAURI_SIGNING_PRIVATE_KEY` (y opcionalmente `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
+   - Registra la llave pública en GitHub Secrets como `TAURI_UPDATER_PUBKEY`.
+3. Al compilar con firma activa, `build-desktop.yml` inyecta `bundle.createUpdaterArtifacts: true` y `plugins.updater.pubkey`, genera `.sig` + `latest.json` con la URL ASCII normalizada y marca el Release como `make_latest: "true"`.
 
 ---
 
@@ -237,7 +242,7 @@ Para activar actualizaciones automáticas sin reinstalación manual en la siguie
 
 ### Checklist de producción y rotación de secretos
 - [ ] Extensiones `pgcrypto` y `vector` verificadas en Aiven.
-- [ ] Migraciones `0000`–`0007` registradas en `schema_migrations`.
+- [ ] Migraciones `0000`–`0008` registradas en `schema_migrations`.
 - [ ] `GET https://quetzalc-atl.onrender.com/health` responde `200 OK` con `storeMode: "postgres"` y `queueEngine: "pg-boss"`.
 - [ ] `CORS_ALLOWED_ORIGINS` incluye `http://tauri.localhost,https://tauri.localhost,tauri://localhost`.
 - [ ] `ALLOW_DEV_AUTH=false`, `NODE_ENV=production`, `TRUST_PROXY=true`.

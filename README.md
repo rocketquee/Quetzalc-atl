@@ -1,214 +1,271 @@
 <div align="center">
-  <img src="docs/assets/quetzalcoatl-logo.svg" alt="Quetzalcóatl Logo" width="96" height="96" />
+  <img src="apps/desktop/src/assets/quetzalcoatl-hero.png" alt="Quetzalcóatl — AI Control Plane de Escritorio" width="420" />
+
   <h1>Quetzalcóatl</h1>
-  <p><strong>AI Control Plane colaborativo de escritorio</strong></p>
+  <p><strong>AI Control Plane nativo de escritorio — Estándar Enterprise / IDE</strong></p>
   <p>
-    Orquesta múltiples modelos de IA, terminal nativa, skills y auditoría automática sobre un único contexto maestro versionado, sin exponer llaves ni escribir directamente en <code>main</code>.
+    Plataforma instalable que unifica IA multi-modelo (BYOK + OS Keychain), inspección de código y procesos en vivo, extensiones reales, suite Office y actualizaciones automáticas firmadas en 1 clic.
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Desktop-Tauri%20v2-0B1215?style=flat-square&logo=tauri&logoColor=22D3EE" alt="Tauri v2" />
-    <img src="https://img.shields.io/badge/UI-React%2019%20%2B%20TypeScript-0D9488?style=flat-square&logo=react&logoColor=FFFFFF" alt="React + TypeScript" />
-    <img src="https://img.shields.io/badge/API-Fastify%205%20%2B%20Render-0F766E?style=flat-square&logo=fastify&logoColor=FFFFFF" alt="Fastify + Render" />
-    <img src="https://img.shields.io/badge/DB-PostgreSQL%20%2B%20Aiven-0891B2?style=flat-square&logo=postgresql&logoColor=FFFFFF" alt="PostgreSQL + Aiven" />
-    <img src="https://img.shields.io/badge/Queue-pg--boss-06B6D4?style=flat-square" alt="pg-boss" />
-    <img src="https://img.shields.io/badge/Windows-.exe%20%2F%20.msi-D97706?style=flat-square&logo=windows&logoColor=FFFFFF" alt="Windows .exe / .msi" />
-    <img src="https://img.shields.io/badge/Security-BYOK%20%2B%20OS%20Keychain-BE123C?style=flat-square" alt="BYOK + OS Keychain" />
+    <img src="https://img.shields.io/badge/Versi%C3%B3n-v0.2.3-070B0A?style=flat-square&labelColor=070B0A&color=10B981" alt="Versión v0.2.3" />
+    <img src="https://img.shields.io/badge/Release-Diciembre%202026-070B0A?style=flat-square&labelColor=070B0A&color=D4AF37" alt="Diciembre 2026" />
+    <img src="https://img.shields.io/badge/Desktop-Tauri%20v2-070B0A?style=flat-square&logo=tauri&logoColor=06B6D4&color=06B6D4" alt="Tauri v2" />
+    <img src="https://img.shields.io/badge/UI-React%2019%20%2B%20TypeScript-059669?style=flat-square&logo=react&logoColor=FFFFFF" alt="React 19 + TypeScript" />
+    <img src="https://img.shields.io/badge/API-Render%20%2B%20Fastify%205-070B0A?style=flat-square&logo=fastify&logoColor=10B981&color=10B981" alt="Render API" />
+    <img src="https://img.shields.io/badge/DB-Aiven%20PostgreSQL%20%2B%20pgvector-0891B2?style=flat-square&logo=postgresql&logoColor=FFFFFF" alt="Aiven PostgreSQL + pgvector" />
+    <img src="https://img.shields.io/badge/Updater-Ed25519%20Signed-D4AF37?style=flat-square&labelColor=070B0A&color=D4AF37" alt="Ed25519 Signed Updater" />
+  </p>
+
+  <br />
+
+  <p>
+    <a href="https://htmlpreview.github.io/?https://github.com/rocketquee/Quetzalc-atl/blob/main/docs/arquitectura-interactiva.html">
+      <img src="https://img.shields.io/badge/%E2%9C%A6%20Explorar%20Arquitectura%20Interactiva%20(Vista%20en%20vivo)-10B981?style=for-the-badge&labelColor=070B0A" alt="Explorar Arquitectura Interactiva" />
+    </a>
+    &nbsp;
+    <a href="docs/arquitectura-interactiva.html">
+      <img src="https://img.shields.io/badge/Abrir%20archivo%20HTML%20en%20el%20repo-D4AF37?style=for-the-badge&labelColor=070B0A" alt="Ver docs/arquitectura-interactiva.html" />
+    </a>
   </p>
 
   <p>
+    <a href="#el-reto">El Reto</a> ·
+    <a href="#lo-nuevo-en-v023-diciembre-2026">Lo Nuevo (v0.2.3)</a> ·
     <a href="#arquitectura">Arquitectura</a> ·
-    <a href="#seguridad-y-byok">Seguridad y BYOK</a> ·
-    <a href="#módulos">Módulos</a> ·
-    <a href="#instalación">Instalación</a> ·
-    <a href="#variables-de-entorno">Variables de entorno</a> ·
-    <a href="#desarrollo-local">Desarrollo local</a>
+    <a href="#estructura-del-repositorio">Estructura</a> ·
+    <a href="#despliegue-propio-self-hosting">Self-Hosting</a> ·
+    <a href="#autor-y-colaboradores">Autor</a>
   </p>
 </div>
 
 ---
 
-## Qué es Quetzalcóatl
+## El Reto
 
-**Quetzalcóatl** es una **aplicación de escritorio instalable** (Tauri v2 + React + Rust), no un sitio web ni un SaaS de navegador, pensada para equipos que trabajan en paralelo con múltiples modelos de IA y requieren trazabilidad, seguridad y control humano (*human-in-the-loop*).
+> **¿Por qué nació Quetzalcóatl?**
 
-- **Contexto maestro único:** conversaciones, investigaciones, Prompt Studio y auditorías leen el mismo [`CONTEXT.md`](CONTEXT.md) versionado (`context_version_id`) con memoria semántica en `pgvector`.
-- **Protección de `main`:** ningún agente ni integrante sobrescribe `main`. Cada propuesta viaja como `ChangeSet` en una rama temporal (`ai/<id>`), pasa por checks de GitHub Actions y requiere aprobación explícita (`owner` / `admin`) con validación anti-TOCTOU (`expected_head_sha`).
-- **Control local + nube:** el binario nativo accede a `powershell.exe`, `.agents/skills/` y al **OS Keychain**; la API en **Render** y **Aiven PostgreSQL** sincronizan estado, bóveda cifrada, colas y gobernanza para todo el equipo.
+Trabajar hoy con múltiples modelos de IA y herramientas de ingeniería suele fragmentarse en decenas de pestañas del navegador: un chat para razonar, otro para escribir código, documentos dispersos, llaves API copiadas sin control y cero trazabilidad sobre lo que llega a `main`.
+
+**Quetzalcóatl** nace para resolver ese problema de raíz como una **aplicación de escritorio nativa e instalable** (Tauri v2 + Rust + React 19), rápida y con estándares de **IDE Enterprise**:
+
+- **Un solo centro de mando nativo:** acceso real al sistema de archivos, terminal `powershell.exe` con guardas contra comandos destructivos, `.agents/skills/` y **OS Keychain** (`keyring`), sin depender de una web pesada ni de suscripciones aisladas.
+- **Contexto maestro compartido y verificable:** todos los chats (maestro e individuales), Prompt Studio, investigaciones y auditorías consumen el mismo [`CONTEXT.md`](CONTEXT.md) versionado (`context_version_id`) respaldado por búsqueda semántica en **`pgvector`**.
+- **Inspección de código y procesos en vivo:** bloques de código con resaltado de sintaxis (`highlight.js`), pasos de ejecución colapsables y un panel derecho redimensionable para auditar salidas sin saturar la conversación.
+- **Integraciones reales y entregas seguras:** extensiones con OAuth incremental (**Gmail, Google Drive, Google Calendar, GitHub, Notion, Slack**), lectura/generación binaria real de **Office / PDF** y **actualizaciones automáticas firmadas con Ed25519** en un solo clic.
+
+---
+
+## Lo Nuevo en `v0.2.3` (Diciembre 2026)
+
+| Capacidad | Qué incluye hoy |
+| --- | --- |
+| **Centro de Control de Configuraciones (14 secciones)** | Modal flotante estilo Enterprise/IDE (`max-w-[1060px]`, `rounded-2xl`, `backdrop-blur-md`) dividido en 4 bloques: *Espacio de Trabajo*, *Agentes y Herramientas*, *Productividad* e *Infraestructura y Sistema*. Buscador en tiempo real (`/`), atajos (`Ctrl+,`, `Esc`), indicador *Guardado automáticamente*, vistas previas interactivas en vivo para **Apariencia** y **Editor**, 6 colores de acento, 5 temas de sintaxis y store tipado en `localStorage` con exportar/importar JSON. |
+| **Inspector de Código y Procesos (`highlight.js`)** | Resaltado de sintaxis limpio y adaptable en todos los bloques del chat, barra con lenguaje, botón **Copiar** y **Ampliar en panel**, tarjetas colapsables de procesos/comandos (`ProcessStepCard`) y panel lateral derecho redimensionable (`Ctrl+J`) con números de línea. |
+| **Tipografía Bahnschrift Light** | Renderizado global suavizado (`wght 320/500`, `optimizeLegibility`, `antialiased`) con jerarquía slate de alto confort visual tanto en modo **Obsidiana** (oscuro) como en modo **Claro / Códice**. |
+| **Auto-Updater Tauri v2 (Ed25519)** | Actualización dentro de la app en 1 clic consultando `latest.json` en GitHub Releases con verificación criptográfica `.sig` (Ed25519), barra de progreso, reinicio nativo (`@tauri-apps/plugin-process`) y **normalización automática a nombres ASCII** (`Quetzalcoatl_X.Y.Z_x64-setup.exe`) en CI para eliminar errores `404` por tildes. |
+| **Arquitectura Multi-Entorno** | Cambio en caliente entre **Producción (Render)**, **Staging** y **Localhost** desde *Settings → Entorno y Servidor*, con backoff automático y diagnóstico claro ante *cold starts* (`502/503`). |
+
+### Capacidades completas del ecosistema
+
+- **Motor BYOK Unificado + Proveedores Personalizados:** patrón adapter por protocolo (`openai-compatible`, `google-gemini`, `anthropic`, `ollama`) con soporte nativo para **NVIDIA NIM**, OpenAI, Anthropic (Claude), Google Gemini, Groq, OpenRouter, modelos locales y endpoints personalizados. Incluye sincronización automática de catálogos, persistencia de modelos, auto-recuperación ante `410/404`, deduplicación de llaves y prueba de conexión real con latencia en `ms`.
+- **Multi-AI Chat (Maestro + Privados):** hilos compartidos por workspace (*Chat Maestro*) y chats privados aislados por usuario persistidos en PostgreSQL (`0006_chat_threads_and_messages.sql`), streaming SSE, generación de imágenes y métricas de tokens.
+- **Suite Office y PDF real:** extracción y generación binaria (`.docx` con `mammoth`/`docx`, `.xlsx`/`.csv` con `exceljs`, `.pptx` con `jszip`/`pptxgenjs` y `.pdf` con `pdf-parse`/`pdf-lib`) directamente desde el chat y la API.
+- **Extensiones reales (OAuth incremental):** **Google Workspace** (Gmail, Drive, Calendar, Docs/Sheets), **GitHub**, **Notion** y **Slack** con tokens cifrados (`AES-256-GCM`) en `user_integrations` (`0007_user_integrations.sql`), independientes del login principal.
+- **Gobernanza y Operaciones:** **Audit & ChangeSets** (ramas `ai/<id>`, checks deterministas, webhook `HMAC-SHA256`, validación anti-TOCTOU `expected_head_sha`), **Tablero Kanban**, **Research** (`pgvector`), **Prompt Studio**, **Governance / ADRs**, **Calendar** (`.ics` + Google Calendar), **Skills & Agents** (`.agents/skills/`) y **Terminal nativa** con confirmaciones de seguridad.
 
 ---
 
 ## Arquitectura
 
+> **Versión animada e interactiva:** abre la experiencia **Neo-Azteca Tech** en [`docs/arquitectura-interactiva.html`](docs/arquitectura-interactiva.html) (o en [vista previa directa en navegador](https://htmlpreview.github.io/?https://github.com/rocketquee/Quetzalc-atl/blob/main/docs/arquitectura-interactiva.html)) para simular flujos paso a paso, ver partículas en vivo e inspeccionar payloads JSON y archivos reales de cada nodo.
+
 ```mermaid
 flowchart LR
-  subgraph DESKTOP["Cliente de escritorio (Tauri v2)"]
-    UI["UI React 19 + TypeScript (Control Plane)"]
-    IPC["IPC Nativo Rust"]
-    SH["powershell.exe (streaming + guardas)"]
-    SK[".agents/skills/ (lectura e instalación)"]
-    KC["OS Keychain (keyring)"]
-    UI --> IPC
-    IPC --> SH
-    IPC --> SK
-    IPC --> KC
+  subgraph DESKTOP["Cliente Desktop (Tauri v2)"]
+    UI["React 19 + TypeScript + Bahnschrift Light"]
+    SET["Settings Store (14 secciones)"]
+    INSP["Inspector Código/Procesos (highlight.js)"]
+    RUST["Núcleo Rust (Keychain · OAuth · Terminal)"]
+    UI --- SET
+    UI --- INSP
+    UI --> RUST
   end
 
-  subgraph RENDER["Backend en la nube (Render)"]
+  subgraph RENDER["Backend API (Render)"]
     API["apps/api (Fastify 5)"]
-    AUTH["OAuth 2.0 + PKCE / Magic Link"]
-    GW["AI Gateway BYOK"]
-    AUD["Audit & ChangeSets"]
-    GOV["Governance / ADRs / Metrics"]
+    AUTH["OAuth 2.0 PKCE / Magic Link / JWT"]
+    GW["AI Gateway (Adapter Registry BYOK)"]
+    DOCS["Office Docs (.docx / .xlsx / .pptx / .pdf)"]
+    EXTAPI["Integraciones OAuth + Webhooks HMAC"]
     API --> AUTH
     API --> GW
-    API --> AUD
-    API --> GOV
+    API --> DOCS
+    API --> EXTAPI
   end
 
-  subgraph AIVEN["Datos y colas (Aiven)"]
-    PG["PostgreSQL + pgvector"]
+  subgraph AIVEN["Datos y Colas (Aiven)"]
+    PG["PostgreSQL + pgvector (0000–0008)"]
     BOSS["pg-boss (audit, reindex, calendar)"]
     PG --- BOSS
   end
 
-  subgraph EXT["Proveedores externos"]
-    CLOUD["OpenAI / Anthropic / Gemini / Groq / OpenRouter"]
-    LOCAL["Ollama / LM Studio"]
-    GH["GitHub App & Webhooks HMAC"]
-    GCAL["Google Calendar (scope mínimo)"]
+  subgraph AI["Motores de IA y Extensiones"]
+    LLM["NVIDIA NIM / OpenAI / Anthropic / Gemini / Groq / OpenRouter / Ollama"]
+    TOOLS["Gmail · Drive · Calendar · GitHub · Notion · Slack · MCP"]
   end
 
-  UI -->|"HTTPS + Bearer JWT"| API
-  UI -.->|"Opcional loopback"| LOCAL
-  API --> PG
-  GW --> CLOUD
-  AUD --> GH
-  BOSS --> GCAL
+  subgraph CICD["CI/CD & Auto-Updater"]
+    GHA["GitHub Actions (windows-latest)"]
+    REL["GitHub Releases (ASCII .exe/.msi + .sig + latest.json)"]
+    GHA -->|"Firma Ed25519"| REL
+  end
+
+  UI -->|"HTTPS + Bearer JWT + SSE"| API
+  API -->|"TLS + Drizzle ORM"| PG
+  GW --> LLM
+  EXTAPI --> TOOLS
+  RUST -.->|"check() · Ed25519 · 1 clic"| REL
 ```
 
 ---
 
-## Seguridad y BYOK
+## Estructura del Repositorio
 
-```mermaid
-flowchart TD
-  U["Usuario"] -->|"1. Google OAuth 2.0 + PKCE / Magic Link"| L["Navegador del sistema (loopback RFC 8252)"]
-  L -->|"refresh_token"| KC["OS Keychain local (nunca localStorage)"]
-  U -->|"2. Vincula API key BYOK"| CHOICE{"Modo de almacenamiento"}
-  CHOICE -->|"Solo local"| KC
-  CHOICE -->|"Bóveda de equipo / personal"| VAULT["AES-256-GCM + Envelope Encryption"]
-  U -->|"3. Ejecuta comando en Terminal"| GUARD{"¿Comando destructivo?"}
-  GUARD -->|"No"| RUN["powershell.exe (timeout 120s)"]
-  GUARD -->|"Sí"| CONFIRM["Modal de confirmación explícita"]
-  CONFIRM -->|"Aprobado"| RUN
+```text
+Quetzalcóatl/
+├── .github/workflows/
+│   ├── ci.yml                           # Lint, typecheck, test, build, Gitleaks y rutas protegidas
+│   └── build-desktop.yml                # Build Windows (.exe/.msi), normalización ASCII, firma Ed25519 y latest.json
+├── apps/
+│   ├── api/                             # Backend Fastify 5 (Dockerfile, OAuth PKCE, AI Gateway, Office Docs, webhooks)
+│   └── desktop/                         # App nativa Tauri v2 + React 19 + Vite + Tailwind v4
+│       ├── src/assets/quetzalcoatl-hero.png
+│       ├── src/components/settings/     # Centro de Control de 14 secciones (SettingsModal + SettingsControls)
+│       ├── src/components/chat/         # MarkdownMessage (highlight.js) + CodeProcessInspector
+│       ├── src/lib/settings-store.ts    # Store tipado en localStorage conectado a CSS variables
+│       ├── src/lib/updater.ts           # Auto-Updater Tauri v2 (Ed25519 + fallback releases)
+│       └── src-tauri/                   # Rust, keyring, loopback OAuth, updater, process, capabilities
+├── packages/
+│   ├── ai-gateway/                      # Adaptadores unificados por protocolo, NVIDIA NIM, custom providers e imágenes
+│   ├── contracts/                       # Esquemas Zod y tipos TypeScript compartidos
+│   ├── crypto/                          # Envelope encryption AES-256-GCM (KMS master key)
+│   └── db/                              # Esquema Drizzle, pg-boss y migraciones SQL (0000–0008)
+├── docs/
+│   ├── arquitectura-interactiva.html    # Experiencia visual interactiva Neo-Azteca (autocontenida)
+│   ├── ARQUITECTURA.md                  # Diseño técnico y decisiones de ingeniería
+│   ├── DEPLOY_ONLINE.md                 # Despliegue detallado en Render + Aiven + OAuth
+│   ├── INCONSISTENCIAS_Y_RIESGOS.md     # Análisis de riesgos I-01 a I-14 y mitigaciones
+│   ├── ROADMAP.md                       # Estado del producto y hoja de ruta
+│   ├── brand-guidelines.md              # Guía visual y tono de marca
+│   └── HANDOFF.md                       # Notas históricas de cierre de fases
+├── CONTEXT.md                           # Fuente única de verdad (SSOT) versionada
+├── docker-compose.yml                   # PostgreSQL + pgvector local para desarrollo
+└── turbo.json                           # Orquestación de tareas del monorepo
 ```
 
-| Capa | Cómo se protege |
-| --- | --- |
-| **Sesión de usuario (`Login ≠ API Keys`)** | Google OAuth 2.0 + PKCE (`prompt=select_account`) en el navegador del sistema, o Magic Link. El `refresh_token` se resguarda en el **OS Keychain**. |
-| **Precedencia BYOK** | Resolución determinista por solicitud: `local_keychain` → `personal_vault` → `workspace_vault` → `none`. Los valores completos nunca se reenvían ni imprimen en logs. |
-| **Bóveda cifrada** | Envelope encryption (`AES-256-GCM`) en `provider_keys` usando `QUETZALCOATL_KMS_MASTER_KEY`. Las llaves locales nunca se persisten en base de datos. |
-| **Terminal integrada** | Captura de salida en vivo con timeout de 120 s. Comandos destructivos (`rm -rf`, `Remove-Item -Recurse/-Force`, `git reset --hard`, `git push --force`, `DROP TABLE`, etc.) exigen confirmación explícita. |
-| **Rutas protegidas y merges** | Webhooks verificados con `HMAC-SHA256`, auditoría en GitHub Actions (`lint`, `typecheck`, `test`, `gitleaks`, supply chain) y merge bloqueado (`409 Conflict`) si cambia `expected_head_sha`. |
-| **Control de acceso** | Roles `owner` / `admin` / `member`, invitaciones `QTZ-XXXX-XXXX` con expiración/límite de usos y offboarding con revocación inmediata de sesiones. |
-
 ---
 
-## Módulos
+## Despliegue Propio (Self-Hosting)
 
-### Dashboards
+Cualquier equipo puede clonar **Quetzalcóatl** y operar su propia instancia independiente usando **Aiven** (base de datos) + **Render** (API) + **GitHub Actions** (compilación y firma de escritorio).
 
-| Módulo | Capacidades principales |
-| --- | --- |
-| **Overview** | 3 KPIs tabulares, salud en vivo de Render (`Live` / `Sleeping` / `Error` + latencia), gráfica apilada Recharts (`Datos reales` / `Demo`) y panel rápido de **Proveedores y servicios**. |
-| **Analytics** | Distribución de tareas Kanban, desglose de auditorías, capacidad BYOK y actividad por integrante con ejes de alto contraste y estados vacíos accionables. |
-| **Skills & Agents** | Catálogo curado + lectura real de `.agents/skills/`, chips de permisos (`Solo lectura`, `Terminal`, `Archivos`, `Red`, `Prompt`), visor `SKILL.md` vía IPC, toggle por workspace e importación desde Git/ruta local. |
-| **Terminal** | Consola acoplable (`Ctrl+\``) y vista completa sobre `powershell.exe` con streaming en vivo, selector de CWD, presets seguros, copiar/limpiar buffer y modal de confirmación para comandos destructivos. |
+### 1. Base de datos en **Aiven** (PostgreSQL + `pgvector`)
 
-### General
-
-| Módulo | Capacidades principales |
-| --- | --- |
-| **Providers & Keys** | Catálogo extendido de 17 proveedores (**LLMs Cloud**, **Modelos Locales** y **Infraestructura**) + **proveedores personalizados** (OpenAI-compatible / REST), toggle activo, modelo predeterminado y prueba de conexión con latencia real en `ms`. |
-| **Executions** | Historial persistido de corridas (`terminal`, `skill`, `api`) con filtros por estado, duración, exit code, visor completo de logs, re-ejecución y launchpad de inicio rápido. |
-| **Settings** | Cuadrícula 2×2: invitaciones `QTZ-XXXX-XXXX`, gestión de miembros/offboarding, integraciones GitHub/Render (URL de Webhook lista para copiar) y preferencias de interfaz (densidad `Cómoda` / `Compacta` y atajos). |
-
-### Workspace
-
-| Módulo | Capacidades principales |
-| --- | --- |
-| **Audit & ChangeSets** | Bandeja de propuestas en ramas `ai/<id>`, visor de diff, semáforo de checks deterministas + auditor IA y acciones de aprobación/rechazo exclusivas para `owner` / `admin`. |
-| **Multi-AI Chat** | Conversaciones con streaming SSE conectadas al `context_version_id` activo, selector unificado de proveedor/modelo (incluyendo OpenRouter) y generación nativa de imágenes (`/imagen`). |
-| **Prompt Studio** | Generador de prompts enriquecido con `CONTEXT.md`, rutas protegidas y adjuntos (`@tarea`, `@investigación`, `@archivo`), más historial y envío directo a Chat. |
-| **Kanban** | Tablero de 4 columnas (`Por hacer`, `En progreso`, `En auditoría`, `Hecho`), drag & drop, creación inline, filtros rápidos, vínculo a ChangeSets y plantilla de sprint de 1 clic. |
-| **Governance** | Resumen de alertas críticas, filtro por severidad, **chequeo rápido de gobernanza** (Render, BYOK, rutas protegidas) y registro estructurado de ADRs (Contexto, Decisión, Consecuencias, Estado). |
-| **Research** | Base de conocimiento editorial con filtros por tipo (`Hallazgo`, `ADR`, `Benchmark`, `RFC`), Markdown con fuentes, indexación `pgvector`, plantillas iniciales y envío a Prompt Studio / Chat. |
-| **Calendar** | Mini-calendario mensual interactivo con hitos sincronizados desde Kanban, notas rápidas por día, exportación `.ics` y conector opcional **Google Calendar** (`calendar.events`). |
-
----
-
-## Instalación
-
-### Ruta A — Instalar en Windows (`.exe` / `.msi`)
-
-No necesitas instalar Rust ni el Windows SDK en tu equipo para obtener el instalador:
-
-1. Abre el repositorio en GitHub y entra a **Actions → Build Desktop (Windows)**.
-2. Pulsa **Run workflow**, deja `api_url` en `https://quetzalc-atl.onrender.com` (o usa tu propia instancia) y confirma.
-3. Cuando finalice el job **Build Windows Installers (.exe / .msi)**, baja a **Artifacts** y descarga **`quetzalcoatl-windows-installers`**.
-4. Descomprime el `.zip` y ejecuta el instalador `.exe` (NSIS) o `.msi` (WiX).
-5. Verifica que el backend responda antes de entrar:
-   ```text
-   https://quetzalc-atl.onrender.com/health
+1. Crea un servicio **PostgreSQL** en [Aiven Console](https://aiven.io/) y espera a que el estado sea **`Running`**.
+2. Habilita las extensiones **`pgcrypto`** y **`vector`** en `defaultdb`:
+   ```sql
+   CREATE EXTENSION IF NOT EXISTS pgcrypto;
+   CREATE EXTENSION IF NOT EXISTS vector;
    ```
-6. Abre **Quetzalcóatl** e inicia sesión con **Google OAuth** o **Magic Link**. El primer usuario bootstrap del workspace queda como `owner`; los siguientes se unen con un código `QTZ-XXXX-XXXX`.
+3. Descarga el certificado **`ca.pem`** del servicio para validar TLS estricto (`sslmode=verify-full` / `NODE_EXTRA_CA_CERTS`).
+4. Aplica las migraciones `0000`–`0008` (idempotentes vía `schema_migrations`):
+   ```powershell
+   $env:DATABASE_URL="<TU_DATABASE_URL>"
+   pnpm db:migrate
+   ```
 
-### Ruta B — Desarrollo local
+### 2. Backend API en **Render**
 
-#### Prerrequisitos
-- **Node.js** `>= 22`
-- **pnpm** `>= 9` (repo fijado en `pnpm@12.4.2`)
-- *(Opcional)* **Docker** para levantar PostgreSQL 16 + `pgvector` en local
-- *(Opcional)* **Rust / Cargo** + WebView2 / Windows SDK para compilar Tauri nativo
+1. Crea un **Web Service** conectado a tu fork del repositorio usando **`apps/api/Dockerfile`** (Docker runtime).
+2. Configura **Health Check Path** en `/health`.
+3. Define las variables de entorno en el panel de Render (usa siempre placeholders seguros, nunca los commitees):
 
-#### Pasos
+| Variable | Requerida | Ejemplo / Placeholder | Uso |
+| --- | :---: | --- | --- |
+| `NODE_ENV` | Sí | `production` | Activa modo producción y validaciones estrictas. |
+| `HOST` / `PORT` | Sí | `0.0.0.0` / `3001` | Binding HTTP dentro del contenedor. |
+| `DATABASE_URL` | Sí | `<TU_DATABASE_URL>` | Conexión PostgreSQL TLS de Aiven. |
+| `JWT_SECRET` | Sí | `<TU_JWT_SECRET>` | Firma de access tokens (mínimo 32 caracteres aleatorios). |
+| `QUETZALCOATL_KMS_MASTER_KEY` | Sí | `<TU_KMS_MASTER_KEY_64_HEX>` | Llave de 32 bytes (64 hex) para cifrado `AES-256-GCM` de llaves BYOK y tokens. |
+| `CORS_ALLOWED_ORIGINS` | Sí | `http://tauri.localhost,https://tauri.localhost,tauri://localhost` | Orígenes estrictos permitidos para Tauri v2. |
+| `TRUST_PROXY` | Sí | `true` | Respeta cabeceras HTTPS detrás del proxy de Render. |
+| `ALLOW_DEV_AUTH` | Sí | `false` | Obligatorio en `false` en producción. |
+| `GOOGLE_CLIENT_ID` | OAuth | `<TU_GOOGLE_CLIENT_ID>` | Cliente OAuth 2.0 (Desktop app / PKCE) para login y Google Workspace. |
+| `GOOGLE_CLIENT_SECRET` | OAuth | `<TU_GOOGLE_CLIENT_SECRET>` | Secreto OAuth del backend (nunca en el cliente). |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Opcional | `<TU_GITHUB_CLIENT_ID>` / `<TU_GITHUB_CLIENT_SECRET>` | Inicio de sesión e integración con GitHub. |
+| `GITHUB_WEBHOOK_SECRET` | Recomendada | `<TU_GITHUB_WEBHOOK_SECRET>` | Validación `HMAC-SHA256` en `/api/webhooks/github`. |
+
+4. Verifica que tu servicio responda:
+   ```text
+   https://<tu-servicio>.onrender.com/health
+   ```
+   Debe devolver HTTP `200` con `storeMode: "postgres"` y `queueEngine: "pg-boss"`.
+
+### 3. Cliente Desktop (`apps/desktop`)
+
+Apunta el frontend a tu backend mediante `VITE_API_URL` (si se omite en producción, el fallback por defecto es `https://quetzalc-atl.onrender.com`; también puede cambiarse en vivo desde **Settings → Entorno y Servidor**):
+
 ```bash
+# Compilar UI apuntando a tu instancia
+VITE_API_URL=https://<tu-servicio>.onrender.com pnpm --filter @quetzalcoatl/desktop build
+
+# Compilar instalador nativo (requiere Rust/MSVC o usar GitHub Actions)
+pnpm --filter @quetzalcoatl/desktop tauri build
+```
+
+> **Sin instalar Rust en local:** ve a **GitHub → Actions → Build Desktop (Windows)**, pulsa **Run workflow**, indica tu `api_url` y descarga los instaladores desde **Artifacts** (`quetzalcoatl-windows-installers`).
+
+### 4. Firma criptográfica **Ed25519** y Auto-Updater en GitHub Actions
+
+1. Genera tu par de llaves Ed25519:
+   ```bash
+   pnpm --filter @quetzalcoatl/desktop tauri signer generate -w ~/.tauri/quetzalcoatl.key
+   ```
+2. En **GitHub → Settings → Secrets and variables → Actions**, agrega:
+   - `TAURI_SIGNING_PRIVATE_KEY`: contenido completo de la llave privada generada.
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: contraseña de la llave (si definiste una).
+   - `TAURI_UPDATER_PUBKEY`: contenido completo de la llave pública (`.pub`).
+3. Para publicar una nueva actualización firmada, actualiza la versión (`package.json`, `tauri.conf.json`, `Cargo.toml`, `updater.ts`, `SettingsModule.tsx`), haz push a `main` y sube el tag:
+   ```bash
+   git tag v0.2.4
+   git push origin v0.2.4
+   ```
+   El workflow [`.github/workflows/build-desktop.yml`](.github/workflows/build-desktop.yml) compila los instaladores, normaliza sus nombres a ASCII (`Quetzalcoatl_0.2.4_x64-setup.exe`), genera la firma `.sig` + `latest.json` y los publica en **GitHub Releases**. Las apps instaladas detectarán la actualización y permitirán instalarla en 1 clic.
+
+---
+
+## Desarrollo Local
+
+```bash
+# 1. Clonar e instalar dependencias (Node >= 22, pnpm@12.4.2)
 git clone https://github.com/rocketquee/Quetzalc-atl.git
 cd Quetzalc-atl
 pnpm install --frozen-lockfile
-```
 
-Copia el archivo de entorno del backend y completa tus placeholders locales (nunca subas `.env` a Git):
-
-```bash
+# 2. Preparar variables locales (nunca commitear apps/api/.env)
 cp apps/api/.env.example apps/api/.env
-```
 
-Arranque rápido (frontend web + API):
-
-```bash
-pnpm dev:api            # Backend Fastify en http://127.0.0.1:3001
-pnpm dev:desktop:web    # UI React en http://localhost:1420 (proxy /api)
-```
-
-App de escritorio nativa (si tienes Rust instalado):
-
-```bash
-pnpm dev:desktop
-```
-
-Con PostgreSQL local + migraciones:
-
-```bash
+# 3. Levantar PostgreSQL + pgvector local (opcional) y migrar
 docker compose up -d postgres
 pnpm db:migrate
-pnpm dev:api
-```
 
-Verificación completa del monorepo:
+# 4. Ejecutar API y Desktop
+pnpm dev:api            # Backend Fastify en http://127.0.0.1:3001
+pnpm dev:desktop:web    # Vista previa React en http://localhost:1420
+pnpm dev:desktop        # Ventana nativa Tauri v2 (requiere Rust/MSVC)
 
-```bash
+# 5. Verificación completa
 pnpm lint
 pnpm typecheck
 pnpm test
@@ -217,63 +274,38 @@ pnpm build
 
 ---
 
-## Variables de entorno
+## Documentación Adicional
 
-Las variables siguientes se configuran únicamente en el entorno del backend (`apps/api/.env` en local o variables seguras en **Render**). Nunca incluyas secretos en `apps/desktop`.
-
-| Variable | Obligatoria | Valor / Placeholder | Propósito |
-| --- | :---: | --- | --- |
-| `DATABASE_URL` | Sí | `<TU_DATABASE_URL>` | Cadena PostgreSQL + `pgvector` (ej. Aiven con TLS). |
-| `JWT_SECRET` | Sí | `<TU_JWT_SECRET>` | Secreto de firma JWT (mínimo 32 caracteres aleatorios). |
-| `QUETZALCOATL_KMS_MASTER_KEY` | Sí | `<TU_KMS_MASTER_KEY_64_HEX>` | Llave maestra (32 bytes hex) para cifrado `AES-256-GCM` de llaves BYOK. |
-| `GOOGLE_CLIENT_ID` | OAuth Google | `<TU_GOOGLE_CLIENT_ID>` | Client ID OAuth 2.0 (Desktop app / PKCE). |
-| `GOOGLE_CLIENT_SECRET` | OAuth Google | `<TU_GOOGLE_CLIENT_SECRET>` | Client Secret OAuth 2.0 en backend. |
-| `GITHUB_CLIENT_ID` | OAuth GitHub | `<TU_GITHUB_CLIENT_ID>` | Client ID de OAuth / GitHub App. |
-| `GITHUB_CLIENT_SECRET` | OAuth GitHub | `<TU_GITHUB_CLIENT_SECRET>` | Client Secret de GitHub. |
-| `GITHUB_WEBHOOK_SECRET` | Recomendada | `<TU_GITHUB_WEBHOOK_SECRET>` | Verifica firmas `HMAC-SHA256` en `/api/webhooks/github`. |
-| `CORS_ALLOWED_ORIGINS` | Sí | `http://tauri.localhost,https://tauri.localhost,tauri://localhost` | Orígenes permitidos estrictos para Tauri v2 (Windows, macOS y Linux). |
-| `TRUST_PROXY` | Sí (prod) | `true` | Respeta `X-Forwarded-*` detrás del proxy TLS de Render. |
-| `ALLOW_DEV_AUTH` | Sí (prod) | `false` | Debe permanecer en `false` en producción. |
-
-> En el frontend (`apps/desktop`), la única variable opcional de build es `VITE_API_URL`. Si se omite en producción, la app apunta automáticamente a `https://quetzalc-atl.onrender.com`.
-
----
-
-## Estructura del monorepo
-
-```text
-Quetzalcóatl/
-├── .github/workflows/
-│   ├── ci.yml                     # Lint, typecheck, test, build, Gitleaks y rutas protegidas
-│   └── build-desktop.yml          # Build Windows (.exe / .msi) con Tauri v2
-├── apps/
-│   ├── api/                       # Backend Fastify 5, OAuth PKCE, AI Gateway, webhooks y pg-boss
-│   └── desktop/                   # App Tauri v2 + React 19 + Tailwind CSS v4 + src-tauri/
-├── packages/
-│   ├── ai-gateway/                # Router multi-proveedor y generación de imágenes
-│   ├── contracts/                 # Esquemas Zod y tipos compartidos
-│   ├── crypto/                    # Envelope encryption AES-256-GCM
-│   └── db/                        # Esquema Drizzle, migraciones (0000–0004) y pg-boss
-├── docs/
-│   ├── assets/quetzalcoatl-logo.svg
-│   ├── ARQUITECTURA.md
-│   ├── DEPLOY_ONLINE.md
-│   ├── HANDOFF.md
-│   ├── INCONSISTENCIAS_Y_RIESGOS.md
-│   └── ROADMAP.md
-├── CONTEXT.md                     # Contexto maestro versionado del proyecto
-├── docker-compose.yml
-└── turbo.json
-```
-
----
-
-## Documentación adicional
-
-| Documento | Contenido |
+| Recurso | Descripción |
 | --- | --- |
-| [`docs/DEPLOY_ONLINE.md`](docs/DEPLOY_ONLINE.md) | Despliegue en producción con **Render + Aiven**, `CORS_ALLOWED_ORIGINS`, OAuth, webhook GitHub y build Windows. |
-| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Decisiones técnicas, flujos de datos, gobernanza de merges y diseño de capas. |
-| [`docs/INCONSISTENCIAS_Y_RIESGOS.md`](docs/INCONSISTENCIAS_Y_RIESGOS.md) | Riesgos identificados y mitigaciones de seguridad (I-01 a I-14). |
-| [`CONTEXT.md`](CONTEXT.md) | Reglas inviolables, convenciones y lista canónica de rutas protegidas. |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Hoja de ruta y estado por fases. |
+| [`docs/arquitectura-interactiva.html`](docs/arquitectura-interactiva.html) | Mapa animado interactivo Neo-Azteca con simulador de flujos e inspector de nodos ([vista previa](https://htmlpreview.github.io/?https://github.com/rocketquee/Quetzalc-atl/blob/main/docs/arquitectura-interactiva.html)). |
+| [`docs/DEPLOY_ONLINE.md`](docs/DEPLOY_ONLINE.md) | Guía detallada de producción (**Render + Aiven**), OAuth, migraciones `0000`–`0008` y releases firmados. |
+| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Diseño técnico, contratos, seguridad, BYOK y capas del monorepo. |
+| [`docs/INCONSISTENCIAS_Y_RIESGOS.md`](docs/INCONSISTENCIAS_Y_RIESGOS.md) | Matriz de riesgos técnicos y mitigaciones de seguridad (`I-01` a `I-14`). |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Evolución por fases hasta **`v0.2.3` (Diciembre 2026)**. |
+| [`docs/brand-guidelines.md`](docs/brand-guidelines.md) | Lineamientos visuales, paleta Neo-Azteca y voz del producto. |
+| [`CONTEXT.md`](CONTEXT.md) | Fuente Única de Verdad (SSOT) y reglas inviolables de ingeniería. |
+
+---
+
+## Autor y Colaboradores
+
+<div align="center">
+
+**Creado, diseñado y desarrollado por**
+
+### **Jonnatan Martinez Aquino**
+*Creador, Arquitecto de Software y Desarrollador Principal de **Quetzalcóatl***
+
+[![GitHub Repository](https://img.shields.io/badge/GitHub-rocketquee%2FQuetzalc--atl-070B0A?style=flat-square&logo=github&logoColor=10B981)](https://github.com/rocketquee/Quetzalc-atl)
+[![Release](https://img.shields.io/badge/Release-v0.2.3%20%C2%B7%20Diciembre%202026-D4AF37?style=flat-square&labelColor=070B0A)](https://github.com/rocketquee/Quetzalc-atl/releases/latest)
+
+</div>
+
+> **¿Quieres contribuir?** Abre una rama desde `main`, respeta las reglas de [`CONTEXT.md`](CONTEXT.md) (sin secretos, sin cambios no revisados en rutas protegidas) y envía un **Pull Request**. Todos los PRs se validan automáticamente mediante CI (`lint`, `typecheck`, `test`, `build`, `gitleaks` y supply chain).
+
+---
+
+<div align="center">
+  <sub>Quetzalcóatl · v0.2.3 · Diciembre 2026</sub>
+</div>
