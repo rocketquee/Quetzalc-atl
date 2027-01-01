@@ -33,6 +33,7 @@
     <a href="#el-reto">El Reto</a> ·
     <a href="#lo-nuevo-en-v023-diciembre-2026">Lo Nuevo (v0.2.3)</a> ·
     <a href="#arquitectura">Arquitectura</a> ·
+    <a href="#lenguajes-y-stack-completo">Lenguajes</a> ·
     <a href="#estructura-del-repositorio">Estructura</a> ·
     <a href="#despliegue-propio-self-hosting">Self-Hosting</a> ·
     <a href="#autor-y-colaboradores">Autor</a>
@@ -127,6 +128,49 @@ flowchart LR
   EXTAPI --> TOOLS
   RUST -.->|"check() · Ed25519 · 1 clic"| REL
 ```
+
+---
+
+## Lenguajes y Stack Completo
+
+Inventario real obtenido de los archivos rastreados del repositorio (`git ls-files`) y reflejado en [`.gitattributes`](.gitattributes) para **GitHub Linguist** (excluyendo lockfiles y compilados como `pnpm-lock.yaml`, `Cargo.lock` y `dist/**` mediante `linguist-generated=true`).
+
+<div align="center">
+  <img src="https://img.shields.io/badge/TypeScript-10B981?style=for-the-badge&logo=typescript&logoColor=070B0A&labelColor=070B0A" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/TSX%20%2F%20React-059669?style=for-the-badge&logo=react&logoColor=10B981&labelColor=070B0A" alt="TSX / React" />
+  <img src="https://img.shields.io/badge/Rust-D4AF37?style=for-the-badge&logo=rust&logoColor=D4AF37&labelColor=070B0A" alt="Rust" />
+  <img src="https://img.shields.io/badge/HTML5-10B981?style=for-the-badge&logo=html5&logoColor=10B981&labelColor=070B0A" alt="HTML5" />
+  <img src="https://img.shields.io/badge/CSS3-06B6D4?style=for-the-badge&logo=css3&logoColor=06B6D4&labelColor=070B0A" alt="CSS3" />
+  <img src="https://img.shields.io/badge/SQL%20%2F%20pgvector-06B6D4?style=for-the-badge&logo=postgresql&logoColor=06B6D4&labelColor=070B0A" alt="SQL / pgvector" />
+  <img src="https://img.shields.io/badge/JavaScript%20(ESM)-D4AF37?style=for-the-badge&logo=javascript&logoColor=D4AF37&labelColor=070B0A" alt="JavaScript ESM" />
+  <img src="https://img.shields.io/badge/Dockerfile-059669?style=for-the-badge&logo=docker&logoColor=10B981&labelColor=070B0A" alt="Dockerfile" />
+  <img src="https://img.shields.io/badge/YAML%20%2F%20CI-10B981?style=for-the-badge&logo=githubactions&logoColor=10B981&labelColor=070B0A" alt="YAML / CI" />
+  <img src="https://img.shields.io/badge/TOML-D4AF37?style=for-the-badge&logo=toml&logoColor=D4AF37&labelColor=070B0A" alt="TOML" />
+  <img src="https://img.shields.io/badge/JSON-06B6D4?style=for-the-badge&logo=json&logoColor=06B6D4&labelColor=070B0A" alt="JSON" />
+  <img src="https://img.shields.io/badge/Markdown-059669?style=for-the-badge&logo=markdown&logoColor=10B981&labelColor=070B0A" alt="Markdown" />
+  <img src="https://img.shields.io/badge/SVG-D4AF37?style=for-the-badge&logo=svg&logoColor=D4AF37&labelColor=070B0A" alt="SVG" />
+  <img src="https://img.shields.io/badge/Dotenv-10B981?style=for-the-badge&logo=dotenv&logoColor=10B981&labelColor=070B0A" alt="Dotenv" />
+</div>
+
+| Lenguaje | Extensiones | Archivos | Dónde se usa en Quetzalcóatl |
+| --- | --- | :---: | --- |
+| **TypeScript** | `.ts` | `109` | Backend Fastify (`apps/api/src`), paquetes compartidos (`packages/ai-gateway`, `contracts`, `crypto`, `db`), stores, utilidades y tests. |
+| **TSX (React)** | `.tsx` | `32` | Interfaz de escritorio (`apps/desktop/src`), Centro de Control de Configuraciones (14 secciones), Chat, Inspector y módulos operativos. |
+| **HTML** | `.html` | `4` | Entrypoint de la app (`apps/desktop/index.html`), vistas de callback OAuth (`oauth_callback_*.html`) y [`docs/arquitectura-interactiva.html`](docs/arquitectura-interactiva.html). |
+| **Rust** | `.rs` | `3` | Núcleo nativo Tauri v2 (`apps/desktop/src-tauri/src/{lib.rs,main.rs}` y `build.rs`): OS Keychain, loopback OAuth, comandos IPC, updater y proceso. |
+| **CSS** | `.css` | `2` | Sistema de diseño global, temas Claro/Oscuro/Sintaxis y **Bahnschrift Light** (`apps/desktop/src/styles.css`, `LoginView.css`). |
+| **SQL (PostgreSQL)** | `.sql` | `9` | Migraciones incrementales (`packages/db/drizzle/0000_initial.sql` a `0008_custom_providers.sql`), `pgvector` y `pg-boss`. |
+| **Markdown** | `.md` | `8` | Contexto maestro ([`CONTEXT.md`](CONTEXT.md)), `README.md` y documentación técnica en `docs/*.md`. |
+| **SVG** | `.svg` | `12` | Logotipo oficial ([`docs/assets/quetzalcoatl-logo.svg`](docs/assets/quetzalcoatl-logo.svg)) e iconos auténticos de marcas en `apps/desktop/src/assets/brands/`. |
+| **YAML** *(+ PowerShell/Bash inline)* | `.yml`, `.yaml` | `4` | Workflows de CI/CD ([`ci.yml`](.github/workflows/ci.yml), [`build-desktop.yml`](.github/workflows/build-desktop.yml) con scripts `pwsh`/`bash` inline), `docker-compose.yml` y `pnpm-workspace.yaml`. |
+| **JSON** | `.json` | `17` | Manifiestos `package.json`, `tsconfig*.json`, `turbo.json`, `tauri.conf.json` y `capabilities/default.json`. |
+| **Dotenv** | `.env.example` | `1` | Plantilla documentada de variables de entorno del backend (`apps/api/.env.example`). |
+| **JavaScript (ES Modules)** | `.mjs` | `1` | Configuración plana de ESLint (`eslint.config.mjs`), además de JS puro embebido en [`docs/arquitectura-interactiva.html`](docs/arquitectura-interactiva.html). |
+| **Dockerfile** | `Dockerfile` | `1` | Imagen de producción del backend Fastify para despliegue en **Render** (`apps/api/Dockerfile`). |
+| **TOML** | `.toml` | `1` | Manifiesto de crates y plugins de Tauri v2 (`apps/desktop/src-tauri/Cargo.toml`). |
+| **Ignore List** | `.gitignore` | `1` | Exclusión estricta de secretos (`.env`), artefactos de build y archivos locales sin rastrear. |
+
+> **Excluidos en `.gitattributes`:** `pnpm-lock.yaml` (lockfile generado), `Cargo.lock`, `dist/**`, `target/**` y binarios gráficos (`*.png`, `*.ico`) para que las estadísticas de **GitHub Linguist** reflejen exclusivamente código y configuración real.
 
 ---
 

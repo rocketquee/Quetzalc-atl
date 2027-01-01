@@ -1,0 +1,48 @@
+# =====================================================================
+# Quetzalcóatl — GitHub Linguist Language Configuration
+# Inventario real de lenguajes rastreados (excluimos lockfiles y builds)
+# =====================================================================
+
+# Lenguajes principales y configuración del repositorio
+*.ts linguist-detectable=true
+*.tsx linguist-detectable=true
+*.rs linguist-detectable=true
+*.html linguist-detectable=true linguist-documentation=false
+*.css linguist-detectable=true
+*.sql linguist-detectable=true linguist-documentation=false
+*.mjs linguist-detectable=true
+*.js linguist-detectable=true
+*.cjs linguist-detectable=true
+Dockerfile linguist-detectable=true
+*.yml linguist-detectable=true linguist-documentation=false
+*.yaml linguist-detectable=true linguist-documentation=false
+*.toml linguist-detectable=true linguist-documentation=false
+*.json linguist-detectable=true linguist-documentation=false
+*.md linguist-detectable=true linguist-documentation=false
+*.svg linguist-detectable=true linguist-documentation=false
+*.env.example linguist-detectable=true linguist-language=Dotenv
+.gitignore linguist-detectable=true
+*.ps1 linguist-detectable=true linguist-documentation=false
+*.sh linguist-detectable=true linguist-documentation=false
+
+# Evitar que GitHub oculte HTML/MD/SVG reales dentro de docs/
+docs/** linguist-documentation=false
+docs/**/*.html linguist-detectable=true linguist-documentation=false
+docs/**/*.md linguist-detectable=true linguist-documentation=false
+docs/**/*.svg linguist-detectable=true linguist-documentation=false
+
+# =====================================================================
+# Lockfiles y artefactos generados (AL FINAL para anular *.yaml / *.js)
+# =====================================================================
+pnpm-lock.yaml linguist-generated=true linguist-detectable=false
+Cargo.lock linguist-generated=true linguist-detectable=false
+**/Cargo.lock linguist-generated=true linguist-detectable=false
+dist/** linguist-generated=true linguist-detectable=false
+**/dist/** linguist-generated=true linguist-detectable=false
+**/target/** linguist-generated=true linguist-detectable=false
+*.min.js linguist-generated=true linguist-detectable=false
+*.min.css linguist-generated=true linguist-detectable=false
+
+# Recursos binarios
+*.png binary
+*.ico binary
