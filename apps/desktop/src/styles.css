@@ -456,6 +456,26 @@ a {
   animation: qtz-modal-pop 200ms var(--ease-control) both;
 }
 
+@keyframes qtz-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.qtz-toast-enter {
+  animation: qtz-toast-in 210ms var(--ease-control) both;
+}
+
+/* Adaptive experience mode spacing */
+[data-experience-mode='beginner'] .qtz-chat-message {
+  line-height: 1.72;
+}
+
 [data-density='compact'] .qtz-glass-card {
   padding: 0.875rem;
 }

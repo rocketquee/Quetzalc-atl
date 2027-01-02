@@ -9,9 +9,14 @@ import {
 } from 'react';
 import {
   AlertCircle,
+  BookMarked,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Code2,
   Copy,
   Download,
+  FileJson,
   FilePlus2,
   FileSpreadsheet,
   FileText,
@@ -31,6 +36,8 @@ import {
   RotateCcw,
   Search,
   Send,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -55,10 +62,27 @@ import {
   CodeProcessInspector,
   formatDurationShort,
   ProcessStepCard,
+  type InspectorDiffItem,
   type InspectorItem,
   type InspectorTab,
 } from '../components/chat/CodeProcessInspector.tsx';
+import {
+  ActionApprovalCard,
+  type ProposedAction,
+} from '../components/chat/ActionApprovalCard.tsx';
+import { PromptLibraryModal } from '../components/chat/PromptLibraryModal.tsx';
+import { VisualDiffViewer } from '../components/chat/VisualDiffViewer.tsx';
 import { BrandIcon, resolveBrandId } from '../components/brand/BrandIcon.tsx';
+import {
+  createCheckpointSync,
+  parseUnifiedDiff,
+} from '../lib/checkpoint-store.ts';
+import {
+  BUILTIN_SLASH_COMMANDS,
+  buildAdaptiveSlashPrompt,
+  usePromptLibrary,
+} from '../lib/prompt-library.ts';
+import { pushToast } from '../lib/toast-store.ts';
 import {
   ApiHttpError,
   api,
@@ -91,6 +115,15 @@ interface Props {
   integrations?: UserIntegrationSummary[];
   sessionExecutions?: ExecutionRun[];
   appSettings?: AppSettings;
+  onUpdateSetting?: <K extends keyof AppSettings>(
+    key: K,
+    value: AppSettings[K],
+  ) => void;
+  onSessionTelemetry?: (delta: {
+    tokensIn: number;
+    tokensOut: number;
+    latencyMs: number;
+  }) => void;
   onNavigateToByok: () => void;
   onNavigateToExtensions?: () => void;
   draftPrompt?: string | null;
@@ -138,6 +171,8 @@ export function ChatModule({
   integrations = [],
   sessionExecutions = [],
   appSettings,
+  onUpdateSetting,
+  onSessionTelemetry,
   onNavigateToByok,
   onNavigateToExtensions,
   draftPrompt,
@@ -215,6 +250,31 @@ export function ChatModule({
   const [recentCodeItems, setRecentCodeItems] = useState<InspectorItem[]>([]);
   const [chatProcesses, setChatProcesses] = useState<InspectorItem[]>([]);
 
+  // v0.3.0 Obsidiana Pro states
+  const experienceMode = appSettings?.experienceMode ?? 'intermediate';
+  const isBeginner = experienceMode === 'beginner';
+  const isExpert = experienceMode === 'expert';
+  const {
+    prompts: customPrompts,
+    addPrompt: addCustomPrompt,
+    updatePrompt: updateCustomPrompt,
+    deletePrompt: deleteCustomPrompt,
+  } = usePromptLibrary();
+  const [promptLibOpen, setPromptLibOpen] = useState(false);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
+  const [chatSearchCursor, setChatSearchCursor] = useState(0);
+  const [expandedJsonMsgIds, setExpandedJsonMsgIds] = useState<Record<string, boolean>>({});
+  const [msgLatencyMap, setMsgLatencyMap] = useState<Record<string, number>>({});
+  const [expertControlsOpen, setExpertControlsOpen] = useState(false);
+  const [pendingActions, setPendingActions] = useState<ProposedAction[]>([]);
+  const [dismissedDiffIds, setDismissedDiffIds] = useState<Record<string, boolean>>({});
+  const chatSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const msgRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
   const openInspectorItem = useCallback((item: InspectorItem) => {
     setActiveInspectorItem(item);
     if (item.kind === 'code') {
@@ -261,6 +321,95 @@ export function ChatModule({
     window.addEventListener('qtz:toggle-chat-inspector', onToggle);
     return () => window.removeEventListener('qtz:toggle-chat-inspector', onToggle);
   }, [activeInspectorItem]);
+
+  const chatDiffItems = useMemo<InspectorDiffItem[]>(() => {
+    const diffs: InspectorDiffItem[] = [];
+    for (const msg of messages) {
+      if (msg.role === 'user') continue;
+      const re = /```diff\r?\n([\s\S]*?)```/gi;
+      let match: RegExpExecArray | null;
+      let idx = 0;
+      while ((match = re.exec(msg.content)) !== null) {
+        const parsed = parseUnifiedDiff(match[1] ?? '');
+        if (parsed.entries.length > 0) {
+          diffs.push({
+            id: `${msg.id}-diff-${idx}`,
+            title: parsed.filePath || `Cambio propuesto #${idx + 1}`,
+            path: parsed.filePath || 'archivo-propuesto',
+            before: parsed.before,
+            after: parsed.after,
+          });
+          idx += 1;
+        }
+      }
+    }
+    for (const act of pendingActions) {
+      if (typeof act.beforeContent === 'string' && typeof act.afterContent === 'string') {
+        diffs.push({
+          id: `act-${act.id}`,
+          title: act.title,
+          path: act.targetPath,
+          before: act.beforeContent,
+          after: act.afterContent,
+        });
+      }
+    }
+    return diffs;
+  }, [messages, pendingActions]);
+
+  const chatSearchMatches = useMemo(() => {
+    const q = chatSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return messages
+      .filter((m) => m.content.toLowerCase().includes(q))
+      .map((m) => m.id);
+  }, [messages, chatSearchQuery]);
+
+  useEffect(() => {
+    if (chatSearchMatches.length === 0) return;
+    const id = chatSearchMatches[chatSearchCursor % chatSearchMatches.length];
+    if (id) {
+      msgRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [chatSearchCursor, chatSearchMatches]);
+
+  const slashQuery = useMemo(() => {
+    if (slashDismissed) return null;
+    if (!input.startsWith('/')) return null;
+    const firstSpace = input.indexOf(' ');
+    if (firstSpace !== -1) return null;
+    return input.slice(1).toLowerCase();
+  }, [input, slashDismissed]);
+
+  const slashMenuItems = useMemo(() => {
+    if (slashQuery === null) return [];
+    const builtIns = BUILTIN_SLASH_COMMANDS.map((cmd) => ({
+      id: `builtin-${cmd.id}`,
+      kind: 'builtin' as const,
+      command: cmd.command,
+      label: cmd.label,
+      description: cmd.description,
+      rawId: cmd.id,
+      insertText: `${cmd.command} `,
+    }));
+    const customs = customPrompts.map((p) => ({
+      id: `custom-${p.id}`,
+      kind: 'custom' as const,
+      command: p.shortcut ? `/${p.shortcut}` : '/prompt',
+      label: p.title,
+      description: p.content.slice(0, 72),
+      rawId: p.id,
+      insertText: p.content,
+    }));
+    const all = [...builtIns, ...customs];
+    if (!slashQuery) return all;
+    return all.filter(
+      (i) =>
+        i.command.toLowerCase().includes(slashQuery) ||
+        i.label.toLowerCase().includes(slashQuery) ||
+        i.description.toLowerCase().includes(slashQuery),
+    );
+  }, [slashQuery, customPrompts]);
 
   const chatWidthClass =
     appSettings?.chatMaxWidth === 'full'
@@ -369,6 +518,85 @@ export function ChatModule({
     if (masterThread && masterThread.id === activeThreadId) return masterThread;
     return personalThreads.find((t) => t.id === activeThreadId) ?? masterThread;
   }, [masterThread, personalThreads, activeThreadId]);
+
+  const handleExportConversation = useCallback(
+    (format: 'md' | 'json') => {
+      if (messages.length === 0) {
+        pushToast({
+          title: 'Conversación vacía',
+          description: 'Envía al menos un mensaje antes de exportar.',
+          tone: 'gold',
+        });
+        return;
+      }
+      const title = (activeThread?.title || 'chat-quetzalcoatl')
+        .toLowerCase()
+        .replace(/[^a-z0-9-_]+/gi, '-')
+        .slice(0, 48);
+      const stamp = new Date().toISOString().slice(0, 10);
+      const fileName = `${title}-${stamp}.${format}`;
+      const body =
+        format === 'json'
+          ? JSON.stringify(
+              {
+                exportedAt: new Date().toISOString(),
+                appVersion: '0.3.0',
+                thread: activeThread,
+                experienceMode,
+                messages,
+              },
+              null,
+              2,
+            )
+          : [
+              `# ${activeThread?.title || 'Conversación Quetzalcóatl'}`,
+              `> Exportado: ${new Date().toLocaleString('es-MX')} · Contexto: ${contextVersionId} · Modo: ${experienceMode}`,
+              '',
+              ...messages.map((m) => {
+                const who = m.role === 'user' ? m.authorName || 'Usuario' : m.model || 'IA';
+                return `## ${who} (${formatMsgTime(m.createdAt)})\n\n${m.content}\n`;
+              }),
+            ].join('\n');
+
+      const blob = new Blob([body], {
+        type: format === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      pushToast({
+        title: `Chat exportado (.${format})`,
+        description: fileName,
+        tone: 'jade',
+      });
+    },
+    [messages, activeThread, experienceMode, contextVersionId],
+  );
+
+  useEffect(() => {
+    const onExportMd = () => handleExportConversation('md');
+    const onExportJson = () => handleExportConversation('json');
+    const onOpenSearch = () => {
+      setChatSearchOpen(true);
+      window.setTimeout(() => chatSearchInputRef.current?.focus(), 20);
+    };
+    const onNewChat = () => {
+      void handleCreatePersonalChat();
+    };
+    window.addEventListener('qtz:chat-export-md', onExportMd);
+    window.addEventListener('qtz:chat-export-json', onExportJson);
+    window.addEventListener('qtz:chat-search', onOpenSearch);
+    window.addEventListener('qtz:chat-new', onNewChat);
+    return () => {
+      window.removeEventListener('qtz:chat-export-md', onExportMd);
+      window.removeEventListener('qtz:chat-export-json', onExportJson);
+      window.removeEventListener('qtz:chat-search', onOpenSearch);
+      window.removeEventListener('qtz:chat-new', onNewChat);
+    };
+  });
 
   const [syncedModelsByProvider, setSyncedModelsByProvider] = useState<
     Record<string, CatalogModel[]>
@@ -1085,7 +1313,19 @@ export function ChatModule({
       return;
     }
 
-    // Slash commands for connected extensions
+    // v0.3.0 Adaptive Built-in Slash Commands (/explicar, /corregir, /optimizar, /auditar, /resumir)
+    const builtInMatch = /^\/(explicar|corregir|optimizar|auditar|resumir)(?:\s+([\s\S]*))?$/i.exec(
+      trimmed,
+    );
+    const adaptiveText = builtInMatch
+      ? buildAdaptiveSlashPrompt(
+          (builtInMatch[1] ?? '').toLowerCase(),
+          experienceMode,
+          builtInMatch[2] ?? '',
+        )
+      : trimmed;
+
+    // Slash commands for connected extensions (HITL check if autonomy === 'ask')
     const slashMatch = /^\/(gmail|drive|calendar|github|notion|slack)(?:\s+(.*))?$/i.exec(
       trimmed,
     );
@@ -1105,6 +1345,25 @@ export function ChatModule({
         return;
       }
       setInput('');
+      if (appSettings?.localAutonomy === 'ask') {
+        const action: ProposedAction = {
+          id: `ext-${Date.now()}`,
+          title: `Ejecutar extensión /${cmdId}`,
+          description: `Consultará datos reales externos usando tu integración OAuth de ${targetChip.label}.`,
+          targetPath: `extension://${cmdId}`,
+          impact: 'medium',
+          actionKind: 'extension',
+          params: { extension: cmdId, query: arg || '(predeterminado)' },
+          status: 'pending',
+        };
+        setPendingActions((prev) => [action, ...prev]);
+        pushToast({
+          title: 'Aprobación requerida',
+          description: `Confirma la ejecución de /${cmdId}.`,
+          tone: 'gold',
+        });
+        return;
+      }
       await runExtensionFetch(targetChip, arg);
       return;
     }
@@ -1127,7 +1386,7 @@ export function ChatModule({
             )
             .join('')
         : '';
-    const composedContent = `${trimmed || 'Analiza los datos adjuntos y resume los hallazgos clave.'}${docsBlock}${extBlock}`;
+    const composedContent = `${adaptiveText || 'Analiza los datos adjuntos y resume los hallazgos clave.'}${docsBlock}${extBlock}`;
 
     const previousDocs = attachedDocs;
     const previousExts = attachedExtContexts;
@@ -1169,14 +1428,21 @@ export function ChatModule({
           [res.thread, ...prev.filter((t) => t.id !== res.thread.id)],
         );
       }
+      const elapsedMs = Math.round(performance.now() - procStarted);
       const totalTok =
         (res.assistantMessage.tokensIn ?? 0) +
         (res.assistantMessage.tokensOut ?? 0);
+      setMsgLatencyMap((prev) => ({ ...prev, [res.assistantMessage.id]: elapsedMs }));
+      onSessionTelemetry?.({
+        tokensIn: res.assistantMessage.tokensIn ?? 0,
+        tokensOut: res.assistantMessage.tokensOut ?? 0,
+        latencyMs: elapsedMs,
+      });
       recordProcessFinish(
         procId,
         'success',
         `Proveedor: ${provider}\nModelo: ${modelId}\nTokens: ${res.assistantMessage.tokensIn} in / ${res.assistantMessage.tokensOut} out (${totalTok} total)\n\n--- Respuesta ---\n${res.assistantMessage.content.slice(0, 8000)}`,
-        performance.now() - procStarted,
+        elapsedMs,
         `${totalTok} tokens`,
       );
     } catch (err) {
@@ -1218,6 +1484,34 @@ export function ChatModule({
   }
 
   function handleComposerKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (slashMenuItems.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashIndex((prev) => (prev + 1) % slashMenuItems.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashIndex((prev) => (prev - 1 + slashMenuItems.length) % slashMenuItems.length);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSlashDismissed(true);
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+        const chosen = slashMenuItems[slashIndex % slashMenuItems.length];
+        if (chosen) {
+          e.preventDefault();
+          setInput(chosen.insertText);
+          setSlashDismissed(chosen.kind === 'builtin');
+          setSlashIndex(0);
+          return;
+        }
+      }
+    }
+
     const requireCtrl = appSettings?.sendShortcut === 'ctrl_enter';
     if (requireCtrl) {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -1230,6 +1524,93 @@ export function ChatModule({
       e.preventDefault();
       void handleSend();
     }
+  }
+
+  async function sendQuickFollowUp(promptText: string) {
+    if (!activeThread || sending) return;
+    setInput(promptText);
+    setSlashDismissed(true);
+    const procStarted = performance.now();
+    const procId = recordProcessStart(
+      `${provider} · ${modelId}`,
+      'markdown',
+      `Prompt rápido:\n${promptText.slice(0, 800)}`,
+      'Seguimiento adaptativo',
+    );
+    setSending(true);
+    try {
+      const localKey = await keychainGet(`byok:${provider}`);
+      const res = await api.sendChatMessage(
+        activeThread.id,
+        token,
+        {
+          content: promptText,
+          provider,
+          model: modelId,
+          includeContext: activeThread.scope === 'master',
+        },
+        localKey,
+      );
+      setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
+      const elapsedMs = Math.round(performance.now() - procStarted);
+      setMsgLatencyMap((prev) => ({ ...prev, [res.assistantMessage.id]: elapsedMs }));
+      onSessionTelemetry?.({
+        tokensIn: res.assistantMessage.tokensIn ?? 0,
+        tokensOut: res.assistantMessage.tokensOut ?? 0,
+        latencyMs: elapsedMs,
+      });
+      setInput('');
+      recordProcessFinish(
+        procId,
+        'success',
+        res.assistantMessage.content.slice(0, 4000),
+        elapsedMs,
+        'Completado',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al enviar seguimiento.');
+      recordProcessFinish(procId, 'error', 'Error', performance.now() - procStarted);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function handleApproveAction(action: ProposedAction) {
+    createCheckpointSync({
+      title: action.title,
+      summary: action.description,
+      targetPath: action.targetPath,
+      beforeContent: action.beforeContent ?? JSON.stringify(action.params, null, 2),
+      afterContent: action.afterContent ?? 'Acción aprobada por el usuario',
+      actionKind: action.actionKind,
+      impact: action.impact,
+    });
+    setPendingActions((prev) =>
+      prev.map((a) => (a.id === action.id ? { ...a, status: 'approved' } : a)),
+    );
+    pushToast({
+      title: 'Acción aprobada',
+      description: 'Checkpoint guardado automáticamente en Time Machine.',
+      tone: 'jade',
+    });
+    if (action.actionKind === 'extension') {
+      const extId = String(action.params.extension ?? '');
+      const chip = extensionChips.find((c) => c.id === extId);
+      if (chip) {
+        void runExtensionFetch(chip, String(action.params.query ?? ''));
+      }
+    }
+  }
+
+  function handleRejectAction(action: ProposedAction) {
+    setPendingActions((prev) =>
+      prev.map((a) => (a.id === action.id ? { ...a, status: 'rejected' } : a)),
+    );
+    pushToast({
+      title: 'Acción rechazada',
+      description: action.title,
+      tone: 'danger',
+    });
   }
 
   return (
@@ -1521,6 +1902,73 @@ export function ChatModule({
               <button
                 type="button"
                 onClick={() => {
+                  setChatSearchOpen((v) => !v);
+                  window.setTimeout(() => chatSearchInputRef.current?.focus(), 20);
+                }}
+                title="Buscar en el chat (Ctrl+F)"
+                aria-label="Buscar en el chat"
+                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-medium transition-colors ${
+                  chatSearchOpen
+                    ? 'border-[#10B981] bg-[#EFF7F6] text-[#0B4747]'
+                    : 'border-[#E5E7EB] bg-white text-[#43565C] hover:border-[#0F5C5C]'
+                }`}
+              >
+                <Search className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+
+              <div className="inline-flex h-8 items-center overflow-hidden rounded-lg border border-[#E5E7EB] bg-white">
+                <button
+                  type="button"
+                  onClick={() => handleExportConversation('md')}
+                  title="Exportar conversación a Markdown (.md)"
+                  className="inline-flex h-full items-center gap-1 px-2 text-[11px] font-medium text-[#43565C] hover:bg-[#EFF7F6] hover:text-[#0B4747]"
+                >
+                  <FileText className="h-3 w-3" aria-hidden="true" />
+                  .md
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportConversation('json')}
+                  title="Exportar conversación a JSON (.json)"
+                  className="inline-flex h-full items-center gap-1 border-l border-[#E5E7EB] px-2 text-[11px] font-medium text-[#43565C] hover:bg-[#EFF7F6] hover:text-[#0B4747]"
+                >
+                  <FileJson className="h-3 w-3" aria-hidden="true" />
+                  .json
+                </button>
+              </div>
+
+              {!isBeginner && (
+                <button
+                  type="button"
+                  onClick={() => setPromptLibOpen(true)}
+                  title="Abrir biblioteca de prompts personalizados"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-[11.5px] font-medium text-[#43565C] hover:border-[#D4AF37] hover:text-[#92400E]"
+                >
+                  <BookMarked className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                  <span className="hidden xl:inline">Prompts</span>
+                </button>
+              )}
+
+              {isExpert && onUpdateSetting && (
+                <button
+                  type="button"
+                  onClick={() => setExpertControlsOpen((v) => !v)}
+                  title="Controles rápidos del modelo (Temperatura / System Prompt)"
+                  className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors ${
+                    expertControlsOpen
+                      ? 'border-[#D4AF37] bg-[#FFFBEB] text-[#92400E]'
+                      : 'border-[#E5E7EB] bg-white text-[#43565C] hover:border-[#D4AF37]'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden xl:inline">Params</span>
+                </button>
+              )}
+
+              {!isBeginner && (
+              <button
+                type="button"
+                onClick={() => {
                   if (!inspectorOpen) {
                     setInspectorTab(activeInspectorItem ? 'viewer' : 'processes');
                     setInspectorOpen(true);
@@ -1553,6 +2001,7 @@ export function ChatModule({
                   </span>
                 ) : null}
               </button>
+              )}
 
               {activeThread?.scope === 'master' && isAdmin && (
                 <button
@@ -1567,6 +2016,138 @@ export function ChatModule({
               )}
             </div>
           </header>
+
+          {/* Internal Chat Search Bar (Ctrl+F) */}
+          {chatSearchOpen && (
+            <div className="flex items-center justify-between gap-2 border-b border-[#10B981]/30 bg-[#070B0A] px-5 py-2 text-[#F8FAFC]">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <Search className="h-3.5 w-3.5 shrink-0 text-[#10B981]" aria-hidden="true" />
+                <input
+                  ref={chatSearchInputRef}
+                  type="text"
+                  value={chatSearchQuery}
+                  onChange={(e) => {
+                    setChatSearchQuery(e.target.value);
+                    setChatSearchCursor(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setChatSearchOpen(false);
+                    } else if (e.key === 'Enter' && chatSearchMatches.length > 0) {
+                      e.preventDefault();
+                      setChatSearchCursor((prev) =>
+                        e.shiftKey
+                          ? (prev - 1 + chatSearchMatches.length) % chatSearchMatches.length
+                          : (prev + 1) % chatSearchMatches.length,
+                      );
+                    }
+                  }}
+                  placeholder="Buscar palabras en esta conversación..."
+                  className="min-w-0 flex-1 bg-transparent text-[12.5px] text-[#F8FAFC] placeholder-[#6C857E] focus:outline-none"
+                />
+              </div>
+              <span className="font-mono text-[11px] text-[#9DB2AC] tabular-nums">
+                {chatSearchQuery.trim()
+                  ? chatSearchMatches.length > 0
+                    ? `${(chatSearchCursor % chatSearchMatches.length) + 1}/${chatSearchMatches.length}`
+                    : '0/0'
+                  : '—'}
+              </span>
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  disabled={chatSearchMatches.length === 0}
+                  onClick={() =>
+                    setChatSearchCursor(
+                      (prev) =>
+                        (prev - 1 + chatSearchMatches.length) %
+                        Math.max(1, chatSearchMatches.length),
+                    )
+                  }
+                  aria-label="Coincidencia anterior"
+                  className="rounded p-1 text-[#9DB2AC] hover:bg-white/10 hover:text-white disabled:opacity-40"
+                >
+                  <ChevronUp className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={chatSearchMatches.length === 0}
+                  onClick={() =>
+                    setChatSearchCursor(
+                      (prev) => (prev + 1) % Math.max(1, chatSearchMatches.length),
+                    )
+                  }
+                  aria-label="Siguiente coincidencia"
+                  className="rounded p-1 text-[#9DB2AC] hover:bg-white/10 hover:text-white disabled:opacity-40"
+                >
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChatSearchOpen(false)}
+                  aria-label="Cerrar búsqueda"
+                  className="rounded p-1 text-[#9DB2AC] hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Expert Quick Model Parameters Bar */}
+          {isExpert && expertControlsOpen && appSettings && onUpdateSetting && (
+            <div className="grid gap-3 border-b border-[#D4AF37]/30 bg-[#070B0A] px-5 py-3 text-[#F8FAFC] md:grid-cols-[220px_1fr]">
+              <div>
+                <div className="flex items-center justify-between font-mono text-[10.5px] text-[#D4AF37]">
+                  <span>TEMPERATURA</span>
+                  <span className="tabular-nums">{appSettings.temperature.toFixed(1)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1.5}
+                  step={0.1}
+                  value={appSettings.temperature}
+                  onChange={(e) =>
+                    onUpdateSetting('temperature', Number(e.target.value))
+                  }
+                  className="mt-1.5 w-full accent-[#10B981]"
+                />
+              </div>
+              <div>
+                <div className="font-mono text-[10.5px] text-[#D4AF37]">
+                  SYSTEM PROMPT GLOBAL
+                </div>
+                <input
+                  type="text"
+                  value={appSettings.globalSystemPrompt}
+                  onChange={(e) =>
+                    onUpdateSetting('globalSystemPrompt', e.target.value)
+                  }
+                  className="mt-1 h-8 w-full rounded-lg border border-white/15 bg-[#0C1412] px-2.5 text-[12px] text-[#F8FAFC] focus:border-[#10B981] focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Pending Human-in-the-Loop Action Approval Cards */}
+          {pendingActions.length > 0 && (
+            <div className="max-h-72 overflow-y-auto border-b border-[#D4AF37]/30 bg-[#0C1412]/90 px-5 py-2">
+              {pendingActions.map((act) => (
+                <ActionApprovalCard
+                  key={act.id}
+                  action={act}
+                  showParamsDefault={isExpert}
+                  onApprove={handleApproveAction}
+                  onReject={handleRejectAction}
+                  onOpenInSplitView={() => {
+                    setInspectorTab('diff');
+                    setInspectorOpen(true);
+                  }}
+                />
+              ))}
+            </div>
+          )}
 
           {/* Missing BYOK warning banner */}
           {(!activeProviderConfigured || missingByokProvider) && (
@@ -1614,7 +2195,7 @@ export function ChatModule({
                   Cargando historial real...
                 </div>
               ) : messages.length === 0 && generatedImages.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#C2CECB] bg-[#F8FAFA]/60 px-6 py-14 text-center">
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#C2CECB] bg-[#F8FAFA]/60 px-6 py-12 text-center">
                   <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#EFF7F6] text-[#0F5C5C]">
                     <MessageSquare className="h-5 w-5" />
                   </span>
@@ -1624,22 +2205,76 @@ export function ChatModule({
                       : 'Empieza un chat privado'}
                   </h2>
                   <p className="mt-1 max-w-md text-[12.5px] text-[#647980]">
-                    {activeThread?.scope === 'master'
-                      ? 'Cada mensaje y respuesta queda guardado en PostgreSQL para todo el workspace, usando el contexto maestro vigente.'
-                      : 'Solo tú puedes ver este hilo. Las respuestas provienen en vivo de tu proveedor BYOK configurado.'}
+                    {isBeginner
+                      ? 'Elige una tarjeta de inicio rápido o escribe tu pregunta con palabras normales.'
+                      : activeThread?.scope === 'master'
+                        ? 'Cada mensaje y respuesta queda guardado en PostgreSQL para todo el workspace, usando el contexto maestro vigente.'
+                        : 'Solo tú puedes ver este hilo. Escribe / para desplegar comandos rápidos.'}
                   </p>
+                  {isBeginner && (
+                    <div className="mt-5 grid w-full max-w-xl gap-2.5 text-left sm:grid-cols-2">
+                      {[
+                        {
+                          title: 'Explicar este proyecto',
+                          prompt: 'Explícame de forma sencilla qué hace Quetzalcóatl y cómo empezar.',
+                        },
+                        {
+                          title: 'Resumir mis notas',
+                          prompt: 'Ayúdame a resumir una lista de ideas en pasos claros y ordenados.',
+                        },
+                        {
+                          title: 'Redactar un correo',
+                          prompt: 'Ayúdame a redactar un correo profesional breve y amable.',
+                        },
+                        {
+                          title: 'Resolver una duda técnica',
+                          prompt: 'Explícame paso a paso y con ejemplos sencillos cómo funciona una API.',
+                        },
+                      ].map((card) => (
+                        <button
+                          key={card.title}
+                          type="button"
+                          onClick={() => {
+                            setInput(card.prompt);
+                            textareaRef.current?.focus();
+                          }}
+                          className="rounded-xl border border-[#E5E7EB] bg-white p-3 transition-colors hover:border-[#10B981] hover:bg-[#EFF7F6]/60"
+                        >
+                          <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0A1210]">
+                            <Sparkles className="h-3.5 w-3.5 text-[#10B981]" />
+                            {card.title}
+                          </div>
+                          <div className="mt-1 line-clamp-2 text-[11.5px] text-[#64748b]">
+                            {card.prompt}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ) : (
                 messages.map((msg) => {
                   const isUser = msg.role === 'user';
+                  const isSearchHit = chatSearchMatches.includes(msg.id);
                   const authorLabel = isUser
                     ? msg.authorName || currentUserName
                     : isDeletedCustomProvider(msg.provider)
                       ? `Proveedor personalizado (eliminado)${msg.model ? ` · ${msg.model}` : ''}`
                       : `${msg.model || 'IA'}`;
+                  const msgTotalTokens = (msg.tokensIn ?? 0) + (msg.tokensOut ?? 0);
+                  const msgCostUsd = msgTotalTokens * 0.0000018;
+                  const msgLatency = msgLatencyMap[msg.id];
+                  const showJson = Boolean(expandedJsonMsgIds[msg.id]);
+                  const msgDiffs =
+                    !isUser && !isBeginner
+                      ? chatDiffItems.filter((d) => d.id.startsWith(`${msg.id}-diff-`))
+                      : [];
                   return (
                     <div
                       key={msg.id}
+                      ref={(el) => {
+                        msgRefs.current[msg.id] = el;
+                      }}
                       className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}
                     >
                       {!isUser && (
@@ -1659,10 +2294,10 @@ export function ChatModule({
                           isUser
                             ? 'bg-[#0F5C5C] text-white'
                             : 'border border-[#E5E7EB] bg-white text-[#1e293b]'
-                        }`}
+                        } ${isSearchHit ? 'ring-2 ring-[#D4AF37]' : ''}`}
                       >
                         <div
-                          className={`mb-1.5 flex items-center gap-2 text-[11px] ${
+                          className={`mb-1.5 flex flex-wrap items-center gap-2 text-[11px] ${
                             isUser ? 'text-[#CCFBF1]' : 'text-[#64748b]'
                           }`}
                         >
@@ -1675,12 +2310,23 @@ export function ChatModule({
                             {formatMsgTime(msg.createdAt)}
                           </span>
                           {!isUser &&
+                            !isBeginner &&
                             appSettings?.showMetrics !== false &&
-                            (msg.tokensIn > 0 || msg.tokensOut > 0) && (
+                            msgTotalTokens > 0 && (
                               <span className="font-mono tabular-nums">
-                                · {msg.tokensIn + msg.tokensOut} tok
+                                · {msgTotalTokens} tok
                               </span>
                             )}
+                          {!isUser && isExpert && msgLatency !== undefined && (
+                            <span className="rounded bg-[#EFF7F6] px-1.5 py-0.5 font-mono text-[10px] text-[#0F766E] tabular-nums">
+                              {msgLatency} ms
+                            </span>
+                          )}
+                          {!isUser && isExpert && msgTotalTokens > 0 && (
+                            <span className="rounded bg-[#FFFBEB] px-1.5 py-0.5 font-mono text-[10px] text-[#92400E] tabular-nums">
+                              ${msgCostUsd.toFixed(5)}
+                            </span>
+                          )}
                         </div>
                         {isUser ? (
                           <p className="qtz-chat-message whitespace-pre-wrap tracking-[0.01em]">
@@ -1692,8 +2338,113 @@ export function ChatModule({
                               content={msg.content}
                               onInspectItem={openInspectorItem}
                             />
+
+                            {/* Visual Diff Viewer for ```diff blocks */}
+                            {msgDiffs.map((diff) =>
+                              dismissedDiffIds[diff.id] ? null : (
+                                <div key={diff.id} className="mt-2.5">
+                                  <VisualDiffViewer
+                                    title={diff.title}
+                                    filePath={diff.path}
+                                    before={diff.before}
+                                    after={diff.after}
+                                    compact
+                                    onOpenInSplitView={() => {
+                                      setInspectorTab('diff');
+                                      setInspectorOpen(true);
+                                    }}
+                                    onApply={() => {
+                                      createCheckpointSync({
+                                        title: diff.title,
+                                        summary: 'Cambio diff aplicado desde el chat con checkpoint previo.',
+                                        targetPath: diff.path || 'archivo-propuesto',
+                                        beforeContent: diff.before,
+                                        afterContent: diff.after,
+                                        actionKind: 'diff',
+                                        impact: 'medium',
+                                      });
+                                      setDismissedDiffIds((prev) => ({
+                                        ...prev,
+                                        [diff.id]: true,
+                                      }));
+                                      pushToast({
+                                        title: 'Checkpoint guardado',
+                                        description: `Snapshot previo creado para ${diff.path || diff.title}.`,
+                                        tone: 'jade',
+                                      });
+                                    }}
+                                  />
+                                </div>
+                              ),
+                            )}
+
+                            {/* Expert Live JSON Payload */}
+                            {isExpert && showJson && (
+                              <pre className="mt-2.5 max-h-52 overflow-auto rounded-xl border border-[#10B981]/30 bg-[#070B0A] p-3 font-mono text-[11px] text-[#A7F3D0]">
+                                {JSON.stringify(
+                                  {
+                                    id: msg.id,
+                                    provider: msg.provider,
+                                    model: msg.model,
+                                    tokensIn: msg.tokensIn,
+                                    tokensOut: msg.tokensOut,
+                                    latencyMs: msgLatency ?? null,
+                                    estimatedCostUsd: Number(msgCostUsd.toFixed(6)),
+                                    createdAt: msg.createdAt,
+                                  },
+                                  null,
+                                  2,
+                                )}
+                              </pre>
+                            )}
+
                             <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#E5E7EB]/70 pt-2">
-                              <span className="mr-1 text-[10.5px] font-medium text-[#64748b]">
+                              {isBeginner && (
+                                <button
+                                  type="button"
+                                  disabled={sending}
+                                  onClick={() =>
+                                    void sendQuickFollowUp(
+                                      `Explícame tu respuesta anterior de forma mucho más fácil, con palabras simples y un ejemplo corto:\n\n${msg.content.slice(0, 800)}`,
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#10B981]/40 bg-[#EFF7F6] px-2.5 py-0.5 text-[11px] font-medium text-[#0B4747] transition-colors hover:bg-[#10B981] hover:text-white disabled:opacity-50"
+                                >
+                                  <Sparkles className="h-3 w-3" />
+                                  Explícamelo más fácil
+                                </button>
+                              )}
+                              {isExpert && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={sending}
+                                    onClick={() =>
+                                      void sendQuickFollowUp(
+                                        `Profundiza técnicamente en tu respuesta anterior: incluye arquitectura, trade-offs, complejidad y edge cases.\n\n${msg.content.slice(0, 800)}`,
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-[#D4AF37]/50 bg-[#FFFBEB] px-2 py-0.5 text-[10.5px] font-medium text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-50"
+                                  >
+                                    <Sparkles className="h-3 w-3" />
+                                    Profundizar técnicamente
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedJsonMsgIds((prev) => ({
+                                        ...prev,
+                                        [msg.id]: !prev[msg.id],
+                                      }))
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-[#F8FAFA] px-2 py-0.5 font-mono text-[10.5px] text-[#43565C] hover:border-[#10B981] hover:text-[#0B4747]"
+                                  >
+                                    <Code2 className="h-3 w-3" />
+                                    {showJson ? 'Ocultar JSON' : 'Payload JSON'}
+                                  </button>
+                                </>
+                              )}
+                              <span className="ml-auto mr-1 text-[10.5px] font-medium text-[#64748b]">
                                 Exportar:
                               </span>
                               {(
@@ -1954,7 +2705,70 @@ export function ChatModule({
               </div>
             )}
 
-            <div className={`mx-auto ${chatWidthClass} rounded-2xl border border-[#E5E7EB] bg-white p-2.5 shadow-[0_8px_24px_-18px_rgba(11,18,21,0.2)] focus-within:border-[#0F5C5C]`}>
+            <div className={`relative mx-auto ${chatWidthClass} rounded-2xl border border-[#E5E7EB] bg-white p-2.5 shadow-[0_8px_24px_-18px_rgba(11,18,21,0.2)] focus-within:border-[#0F5C5C]`}>
+              {/* Floating Slash Command & Prompt Library Popover */}
+              {slashMenuItems.length > 0 && (
+                <div
+                  role="listbox"
+                  aria-label="Comandos rápidos y biblioteca de prompts"
+                  className="absolute right-0 bottom-full left-0 z-30 mb-2 overflow-hidden rounded-2xl border border-[#10B981]/35 bg-[#070B0A]/95 p-1.5 text-[#F8FAFC] shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+                >
+                  <div className="flex items-center justify-between border-b border-white/10 px-2.5 py-1.5 text-[10.5px] font-mono text-[#D4AF37]">
+                    <span>COMANDOS / Y PROMPTS FAVORITOS</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSlashDismissed(true);
+                        setPromptLibOpen(true);
+                      }}
+                      className="text-[#34D399] hover:underline"
+                    >
+                      Gestionar biblioteca
+                    </button>
+                  </div>
+                  <div className="max-h-60 overflow-y-auto pt-1">
+                    {slashMenuItems.map((item, idx) => {
+                      const active = idx === slashIndex % slashMenuItems.length;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onMouseEnter={() => setSlashIndex(idx)}
+                          onClick={() => {
+                            setInput(item.insertText);
+                            setSlashDismissed(item.kind === 'builtin');
+                            setSlashIndex(0);
+                            textareaRef.current?.focus();
+                          }}
+                          className={`flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                            active
+                              ? 'bg-[#10B981]/18 text-[#F8FAFC]'
+                              : 'text-[#CBD5E1] hover:bg-white/5'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#34D399]">
+                                {item.command}
+                              </code>
+                              <span className="truncate text-[12.5px] font-medium">
+                                {item.label}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px] text-[#9DB2AC]">
+                              {item.description}
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-mono text-[9.5px] text-[#D4AF37]">
+                            {item.kind === 'builtin' ? 'Integrado' : 'Personal'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {docNotice && (
                 <div className="mb-2 inline-flex items-center gap-1.5 rounded-lg border border-[#B8DADA] bg-[#EFF7F6] px-2.5 py-1 text-[11px] font-medium text-[#0B4747]">
                   <Check className="h-3 w-3" />
@@ -2038,19 +2852,24 @@ export function ChatModule({
               />
 
               <textarea
+                ref={textareaRef}
                 rows={2}
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  setSlashDismissed(false);
+                  setSlashIndex(0);
+                }}
                 spellCheck={appSettings?.spellCheck ?? true}
                 onKeyDown={handleComposerKeyDown}
                 placeholder={
                   imageMode
                     ? 'Describe la imagen que quieres generar...'
                     : appSettings?.sendShortcut === 'ctrl_enter'
-                      ? 'Escribe tu mensaje... (Ctrl+Enter envía, Enter salto de línea)'
+                      ? 'Escribe tu mensaje o / para comandos... (Ctrl+Enter envía)'
                       : activeThread?.scope === 'master'
-                        ? 'Escribe al Chat Maestro del equipo... (Enter envía, Shift+Enter salto de línea)'
-                        : 'Escribe tu mensaje... (Enter envía, Shift+Enter salto de línea)'
+                        ? 'Escribe al Chat Maestro o / para comandos... (Enter envía)'
+                        : 'Escribe tu mensaje o / para comandos... (Enter envía)'
                 }
                 className="w-full resize-none bg-transparent px-1.5 text-[14px] leading-[1.6] tracking-[0.01em] text-[#1e293b] placeholder:text-[#64748b] focus:outline-none"
               />
@@ -2146,7 +2965,7 @@ export function ChatModule({
           </div>
         </section>
 
-        {/* Expandable Right Inspector Panel (Code & Processes) */}
+        {/* Expandable Right Inspector Panel (Code, Processes & Diff Split View) */}
         <CodeProcessInspector
           open={inspectorOpen}
           activeTab={inspectorTab}
@@ -2155,9 +2974,42 @@ export function ChatModule({
           onSelectItem={(item) => setActiveInspectorItem(item)}
           recentCodeItems={recentCodeItems}
           processes={allInspectorProcesses}
+          diffItems={chatDiffItems}
+          initialWidth={appSettings?.splitInspectorWidth ?? 460}
+          onWidthChange={(w) => onUpdateSetting?.('splitInspectorWidth', w)}
+          onApplyDiff={(diff) => {
+            createCheckpointSync({
+              title: diff.title,
+              summary: 'Diff aplicado desde Split View con snapshot previo.',
+              targetPath: diff.path || 'archivo-propuesto',
+              beforeContent: diff.before,
+              afterContent: diff.after,
+              actionKind: 'diff',
+              impact: 'medium',
+            });
+            pushToast({
+              title: 'Checkpoint guardado',
+              description: diff.path || diff.title,
+              tone: 'jade',
+            });
+          }}
           onClose={() => setInspectorOpen(false)}
         />
       </div>
+
+      <PromptLibraryModal
+        open={promptLibOpen}
+        onClose={() => setPromptLibOpen(false)}
+        prompts={customPrompts}
+        onAdd={addCustomPrompt}
+        onUpdate={updateCustomPrompt}
+        onDelete={deleteCustomPrompt}
+        onInsert={(content) => {
+          setInput(content);
+          setSlashDismissed(true);
+          textareaRef.current?.focus();
+        }}
+      />
 
       {docModalOpen && (
         <div

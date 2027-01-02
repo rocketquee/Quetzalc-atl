@@ -56,7 +56,17 @@ import {
   SettingsModal,
   type SettingsSectionId,
 } from './components/settings/SettingsModal.tsx';
-import { useAppSettings } from './lib/settings-store.ts';
+import {
+  EXPERIENCE_MODE_META,
+  useAppSettings,
+  type ExperienceMode,
+} from './lib/settings-store.ts';
+import { useCheckpoints } from './lib/checkpoint-store.ts';
+import { pushToast } from './lib/toast-store.ts';
+import { ExperienceOnboardingModal } from './components/workspace/ExperienceOnboardingModal.tsx';
+import { StatusHudBar } from './components/workspace/StatusHudBar.tsx';
+import { TimeMachineDrawer } from './components/workspace/TimeMachineDrawer.tsx';
+import { ToastViewport } from './components/workspace/ToastViewport.tsx';
 import {
   APP_FALLBACK_VERSION,
   checkForAppUpdate,
@@ -229,6 +239,30 @@ export function App() {
   const [settingsInitialSection, setSettingsInitialSection] =
     useState<SettingsSectionId>('general');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [timeMachineOpen, setTimeMachineOpen] = useState(false);
+  const [sessionTokens, setSessionTokens] = useState({ in: 0, out: 0 });
+  const { checkpoints } = useCheckpoints();
+  const sessionTotalTokens = sessionTokens.in + sessionTokens.out;
+  const sessionCostUsd = sessionTotalTokens * 0.0000018;
+
+  const setExperienceMode = useCallback(
+    (mode: ExperienceMode) => {
+      updateAppSetting('experienceMode', mode);
+      pushToast({
+        title: `Modo ${EXPERIENCE_MODE_META[mode].label}`,
+        description: EXPERIENCE_MODE_META[mode].subtitle,
+        tone: mode === 'expert' ? 'gold' : mode === 'intermediate' ? 'cyan' : 'jade',
+      });
+    },
+    [updateAppSetting],
+  );
+
+  const cycleExperienceMode = useCallback(() => {
+    const order: ExperienceMode[] = ['beginner', 'intermediate', 'expert'];
+    const idx = order.indexOf(appSettings.experienceMode);
+    const next = order[(idx + 1) % order.length] ?? 'intermediate';
+    setExperienceMode(next);
+  }, [appSettings.experienceMode, setExperienceMode]);
 
   const [activeNav, setActiveNav] = useState<NavId>('overview');
   const [dockOpen, setDockOpen] = useState(false);
@@ -580,6 +614,19 @@ export function App() {
       if (mod && key === 'k') {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
+      } else if (mod && e.shiftKey && key === 'z') {
+        e.preventDefault();
+        updateAppSetting('zenMode', !appSettings.zenMode);
+        pushToast({
+          title: appSettings.zenMode ? 'Modo Zen desactivado' : 'Modo Zen activado',
+          description: appSettings.zenMode
+            ? 'Paneles y barra de estado restaurados.'
+            : 'Pulsa Ctrl+Shift+Z para salir.',
+          tone: 'gold',
+        });
+      } else if (mod && key === 'f' && activeNav === 'chat') {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('qtz:chat-search'));
       } else if (mod && e.key === ',') {
         e.preventDefault();
         setSettingsModalOpen((prev) => !prev);
@@ -604,7 +651,13 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [session, appSettings.enableGlobalShortcuts, activeNav]);
+  }, [
+    session,
+    appSettings.enableGlobalShortcuts,
+    appSettings.zenMode,
+    activeNav,
+    updateAppSetting,
+  ]);
 
   const refreshActiveSession = useCallback(async (): Promise<string | null> => {
     const rt =
@@ -915,14 +968,128 @@ export function App() {
     onSelect: () => setActiveNav(item.id),
   }));
 
+  const settingsSectionPalette: Array<{ id: SettingsSectionId; label: string }> = [
+    { id: 'general', label: 'Settings · General' },
+    { id: 'appearance', label: 'Settings · Apariencia y Diseño' },
+    { id: 'editor', label: 'Settings · Editor y Código' },
+    { id: 'chat_ai', label: 'Settings · Chat e IA' },
+    { id: 'workspaces', label: 'Settings · Workspaces y Reglas' },
+    { id: 'agents', label: 'Settings · Agentes y Permisos' },
+    { id: 'terminal', label: 'Settings · Terminal y Procesos' },
+    { id: 'extensions_mcp', label: 'Settings · Extensiones y MCP' },
+    { id: 'browser', label: 'Settings · Navegador y Web' },
+    { id: 'shortcuts', label: 'Settings · Atajos (Shortcuts)' },
+    { id: 'notifications_voice', label: 'Settings · Notificaciones y Voz' },
+    { id: 'keys_budget', label: 'Settings · API Keys y Presupuesto' },
+    { id: 'environment', label: 'Settings · Entorno y Servidor' },
+    { id: 'privacy_updates', label: 'Settings · Privacidad y Actualizaciones' },
+  ];
+
   const quickPaletteActions: PaletteItem[] = [
+    {
+      id: 'mode-beginner',
+      group: 'Modo Adaptativo',
+      label: 'Cambiar a modo Principiante (Esencial)',
+      badge: appSettings.experienceMode === 'beginner' ? 'Activo' : undefined,
+      onSelect: () => setExperienceMode('beginner'),
+    },
+    {
+      id: 'mode-intermediate',
+      group: 'Modo Adaptativo',
+      label: 'Cambiar a modo Intermedio (Profesional)',
+      badge: appSettings.experienceMode === 'intermediate' ? 'Activo' : undefined,
+      onSelect: () => setExperienceMode('intermediate'),
+    },
+    {
+      id: 'mode-expert',
+      group: 'Modo Adaptativo',
+      label: 'Cambiar a modo Experto (Arquitecto)',
+      badge: appSettings.experienceMode === 'expert' ? 'Activo' : undefined,
+      onSelect: () => setExperienceMode('expert'),
+    },
+    {
+      id: 'qa-zen',
+      group: 'Vista',
+      label: appSettings.zenMode ? 'Salir del Modo Zen' : 'Activar Modo Zen',
+      shortcut: 'Ctrl+Shift+Z',
+      onSelect: () => updateAppSetting('zenMode', !appSettings.zenMode),
+    },
+    {
+      id: 'qa-split',
+      group: 'Vista',
+      label: 'Alternar Vista Dividida (Split View / Inspector)',
+      shortcut: 'Ctrl+J',
+      onSelect: () => {
+        if (activeNav === 'chat') {
+          window.dispatchEvent(new CustomEvent('qtz:toggle-chat-inspector'));
+        } else {
+          setActiveNav('chat');
+          window.setTimeout(
+            () => window.dispatchEvent(new CustomEvent('qtz:toggle-chat-inspector')),
+            60,
+          );
+        }
+      },
+    },
+    {
+      id: 'qa-new-chat',
+      group: 'Chat',
+      label: 'Crear nuevo chat privado',
+      shortcut: 'Ctrl+N',
+      onSelect: () => {
+        setActiveNav('chat');
+        window.setTimeout(() => window.dispatchEvent(new CustomEvent('qtz:chat-new')), 80);
+      },
+    },
+    {
+      id: 'qa-chat-search',
+      group: 'Chat',
+      label: 'Buscar en la conversación actual',
+      shortcut: 'Ctrl+F',
+      onSelect: () => {
+        setActiveNav('chat');
+        window.setTimeout(() => window.dispatchEvent(new CustomEvent('qtz:chat-search')), 80);
+      },
+    },
+    {
+      id: 'qa-export-md',
+      group: 'Chat',
+      label: 'Exportar chat actual a Markdown (.md)',
+      onSelect: () => window.dispatchEvent(new CustomEvent('qtz:chat-export-md')),
+    },
+    {
+      id: 'qa-export-json',
+      group: 'Chat',
+      label: 'Exportar chat actual a JSON (.json)',
+      onSelect: () => window.dispatchEvent(new CustomEvent('qtz:chat-export-json')),
+    },
+    {
+      id: 'qa-timemachine',
+      group: 'Obsidiana Pro',
+      label: 'Abrir Time Machine (Historial de Checkpoints)',
+      badge: `${checkpoints.length}`,
+      onSelect: () => setTimeMachineOpen(true),
+    },
+    {
+      id: 'qa-updates',
+      group: 'Obsidiana Pro',
+      label: `Buscar actualizaciones (v${appVersion})`,
+      onSelect: () => {
+        void handleCheckForUpdates({ manual: true });
+        pushToast({
+          title: 'Buscando actualizaciones...',
+          description: `Verificando versión más reciente desde v${appVersion}`,
+          tone: 'cyan',
+        });
+      },
+    },
     {
       id: 'qa-terminal',
       group: 'Acción rápida',
       label: terminalDockOpen
         ? 'Ocultar terminal acoplable'
         : 'Abrir terminal acoplable',
-      hint: 'Atajo: Ctrl+`',
+      shortcut: 'Ctrl+`',
       onSelect: () => setTerminalDockOpen((v) => !v),
     },
     {
@@ -946,6 +1113,15 @@ export function App() {
       label: 'Ver CONTEXT.md activo',
       onSelect: () => setShowContextModal(true),
     },
+    ...settingsSectionPalette.map((sec) => ({
+      id: `settings-${sec.id}`,
+      group: 'Configuraciones',
+      label: sec.label,
+      onSelect: () => {
+        setSettingsInitialSection(sec.id);
+        setSettingsModalOpen(true);
+      },
+    })),
   ];
 
   if (!session) {
@@ -1035,7 +1211,7 @@ export function App() {
       }`}
     >
       {/* Obsidian Sidebar with subtle codex stepped-fret ambient texture */}
-      {!sidebarCollapsed && (
+      {!sidebarCollapsed && !appSettings.zenMode && (
       <aside className="qtz-codex-bg flex w-[252px] shrink-0 flex-col border-r border-white/10 bg-[#0A1210] text-[#e2e8f0]">
         <div className="border-b border-white/10 px-4 py-4">
           <div className="flex items-center justify-between gap-2">
@@ -1182,6 +1358,16 @@ export function App() {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {appSettings.zenMode && (
+          <button
+            type="button"
+            onClick={() => updateAppSetting('zenMode', false)}
+            className="fixed top-3 right-3 z-40 inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/45 bg-[#070B0A]/90 px-3 py-1.5 font-mono text-[11px] font-medium text-[#34D399] shadow-lg backdrop-blur-md transition-colors hover:bg-[#10B981] hover:text-[#070B0A]"
+          >
+            Salir del Modo Zen · Ctrl+Shift+Z
+          </button>
+        )}
+        {!appSettings.zenMode && (
         <header className="qtz-glass-topbar flex h-14 shrink-0 items-center justify-between gap-3 px-5">
           <div className="flex min-w-0 items-center gap-3">
             <span className="truncate font-display text-[14.5px] font-semibold text-[#0A1210]">
@@ -1213,6 +1399,35 @@ export function App() {
           </button>
 
           <div className="flex items-center gap-2">
+            {/* Quick Adaptive Experience Mode Selector */}
+            <div
+              role="group"
+              aria-label="Modo de experiencia"
+              className="hidden items-center rounded-full border border-[#E5E7EB] bg-white/80 p-0.5 xl:inline-flex"
+            >
+              {(['beginner', 'intermediate', 'expert'] as const).map((m) => {
+                const active = appSettings.experienceMode === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setExperienceMode(m)}
+                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                      active
+                        ? m === 'expert'
+                          ? 'bg-[#070B0A] text-[#FCD34D]'
+                          : m === 'intermediate'
+                            ? 'bg-[#0F5C5C] text-white'
+                            : 'bg-[#10B981] text-[#070B0A]'
+                        : 'text-[#647980] hover:text-[#0A1210]'
+                    }`}
+                  >
+                    {EXPERIENCE_MODE_META[m].label}
+                  </button>
+                );
+              })}
+            </div>
+
             {availableUpdate && (
               <button
                 type="button"
@@ -1375,6 +1590,7 @@ export function App() {
             </button>
           </div>
         </header>
+        )}
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -1548,6 +1764,13 @@ export function App() {
                   integrations={integrations}
                   sessionExecutions={executions}
                   appSettings={appSettings}
+                  onUpdateSetting={updateAppSetting}
+                  onSessionTelemetry={(delta) =>
+                    setSessionTokens((prev) => ({
+                      in: prev.in + delta.tokensIn,
+                      out: prev.out + delta.tokensOut,
+                    }))
+                  }
                   onNavigateToByok={() => setActiveNav('byok')}
                   onNavigateToExtensions={() => setActiveNav('extensions')}
                   draftPrompt={draftPrompt}
@@ -1697,7 +1920,45 @@ export function App() {
             />
           )}
         </div>
+
+        {!appSettings.zenMode && (
+          <StatusHudBar
+            experienceMode={appSettings.experienceMode}
+            onCycleMode={cycleExperienceMode}
+            healthState={healthState}
+            healthLatencyMs={healthLatencyMs}
+            storeMode={health?.storeMode}
+            sessionTokens={sessionTotalTokens}
+            sessionCostUsd={sessionCostUsd}
+            checkpointCount={checkpoints.length}
+            appVersion={appVersion}
+            onOpenPalette={() => setPaletteOpen(true)}
+            onOpenTimeMachine={() => setTimeMachineOpen(true)}
+            onRefreshHealth={() => void refreshHealth()}
+          />
+        )}
       </div>
+
+      <ExperienceOnboardingModal
+        open={!appSettings.hasCompletedOnboarding}
+        initialMode={appSettings.experienceMode}
+        onComplete={(mode) => {
+          updateAppSetting('experienceMode', mode);
+          updateAppSetting('hasCompletedOnboarding', true);
+          pushToast({
+            title: `Bienvenido · Modo ${EXPERIENCE_MODE_META[mode].label}`,
+            description: 'Puedes cambiar de nivel cuando quieras desde la barra superior o Ctrl+K.',
+            tone: 'jade',
+          });
+        }}
+      />
+
+      <TimeMachineDrawer
+        open={timeMachineOpen}
+        onClose={() => setTimeMachineOpen(false)}
+      />
+
+      <ToastViewport />
 
       <CommandPalette
         open={paletteOpen}

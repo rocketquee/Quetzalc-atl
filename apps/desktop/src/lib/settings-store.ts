@@ -40,6 +40,63 @@ export type CommandTimeoutChoice = '30s' | '2m' | '5m' | 'none';
 export type ServerEnvPreset = 'production' | 'staging' | 'localhost';
 export type UpdateChannel = 'stable' | 'beta';
 export type IdleLockChoice = 'never' | '15m' | '1h';
+export type ExperienceMode = 'beginner' | 'intermediate' | 'expert';
+
+export const EXPERIENCE_MODE_META: Record<
+  ExperienceMode,
+  {
+    id: ExperienceMode;
+    label: string;
+    shortLabel: string;
+    subtitle: string;
+    badge: string;
+    accentHex: string;
+    features: string[];
+  }
+> = {
+  beginner: {
+    id: 'beginner',
+    label: 'Principiante',
+    shortLabel: 'Esencial',
+    subtitle: 'Interfaz limpia y guiada, sin ruido técnico ni paneles complejos.',
+    badge: 'Guiado',
+    accentHex: '#10B981',
+    features: [
+      'Tarjetas de inicio guiadas en el chat',
+      'Botón "Explícamelo más fácil" en cada respuesta',
+      'Oculta JSON crudo y telemetría avanzada',
+      'Espaciado más limpio y relajado',
+    ],
+  },
+  intermediate: {
+    id: 'intermediate',
+    label: 'Intermedio',
+    shortLabel: 'Profesional',
+    subtitle: 'Equilibrio ideal entre claridad visual, código y productividad.',
+    badge: 'Recomendado',
+    accentHex: '#06B6D4',
+    features: [
+      'Inspector de Código y Procesos (highlight.js)',
+      'Comandos rápidos / y biblioteca de prompts',
+      'Vista Dividida (Split View) y extensiones',
+      'HUD de estado y latencia en barra inferior',
+    ],
+  },
+  expert: {
+    id: 'expert',
+    label: 'Experto',
+    shortLabel: 'Arquitecto',
+    subtitle: 'Control total de telemetría, payloads JSON y parámetros en vivo.',
+    badge: 'Full IDE',
+    accentHex: '#D4AF37',
+    features: [
+      'Telemetría completa: ms, tokens y costo USD',
+      'Payloads JSON en vivo y atajos visibles',
+      'Botón "Profundizar técnicamente" en respuestas',
+      'Controles rápidos de temperatura y system prompt',
+    ],
+  },
+};
 
 export interface AppSettings {
   // 1. General
@@ -155,6 +212,12 @@ export interface AppSettings {
   idleLock: IdleLockChoice;
   hideApiKeysOnScreen: boolean;
   maskSecretsInLogs: boolean;
+
+  // 15. v0.3.0 Obsidiana Pro — Modos adaptativos y layout
+  experienceMode: ExperienceMode;
+  hasCompletedOnboarding: boolean;
+  zenMode: boolean;
+  splitInspectorWidth: number;
 }
 
 export const SETTINGS_STORAGE_KEY = 'qtz_enterprise_settings_v1';
@@ -386,6 +449,11 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   idleLock: 'never',
   hideApiKeysOnScreen: true,
   maskSecretsInLogs: true,
+
+  experienceMode: 'intermediate',
+  hasCompletedOnboarding: false,
+  zenMode: false,
+  splitInspectorWidth: 460,
 };
 
 export function loadAppSettings(): AppSettings {
@@ -441,6 +509,8 @@ export function applySettingsToDocument(settings: AppSettings): void {
   root.dataset.reducedMotion = String(settings.reducedMotion);
   root.dataset.wordWrap = String(settings.wordWrap);
   root.dataset.ligatures = String(settings.fontLigatures);
+  root.dataset.experienceMode = settings.experienceMode;
+  root.dataset.zenMode = String(settings.zenMode);
 
   root.style.setProperty('--accent-primary', accent.primary);
   root.style.setProperty('--accent-primary-hover', accent.hover);

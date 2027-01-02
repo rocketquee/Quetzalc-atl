@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Code2,
   Copy,
+  GitCompare,
   Loader2,
   Maximize2,
   Minimize2,
@@ -27,8 +28,17 @@ import {
   highlightCodeLines,
   normalizeLanguage,
 } from '../../lib/syntax.ts';
+import { VisualDiffViewer } from './VisualDiffViewer.tsx';
 
-export type InspectorTab = 'viewer' | 'processes';
+export type InspectorTab = 'viewer' | 'processes' | 'diff';
+
+export interface InspectorDiffItem {
+  id: string;
+  title: string;
+  path?: string;
+  before: string;
+  after: string;
+}
 
 export interface InspectorItem {
   id: string;
@@ -205,6 +215,10 @@ interface CodeProcessInspectorProps {
   onSelectItem: (item: InspectorItem) => void;
   recentCodeItems: InspectorItem[];
   processes: InspectorItem[];
+  diffItems?: InspectorDiffItem[];
+  initialWidth?: number;
+  onWidthChange?: (width: number) => void;
+  onApplyDiff?: (diff: InspectorDiffItem) => void;
   onClose: () => void;
 }
 
@@ -216,9 +230,15 @@ export function CodeProcessInspector({
   onSelectItem,
   recentCodeItems,
   processes,
+  diffItems = [],
+  initialWidth = 460,
+  onWidthChange,
+  onApplyDiff,
   onClose,
 }: CodeProcessInspectorProps) {
-  const [panelWidth, setPanelWidth] = useState(460);
+  const [panelWidth, setPanelWidth] = useState(initialWidth);
+  const panelWidthRef = useRef(panelWidth);
+  panelWidthRef.current = panelWidth;
   const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -239,6 +259,9 @@ export function CodeProcessInspector({
       setPanelWidth(next);
     }
     function handleUp() {
+      if (dragRef.current && onWidthChange) {
+        onWidthChange(panelWidthRef.current);
+      }
       dragRef.current = null;
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
@@ -249,7 +272,7 @@ export function CodeProcessInspector({
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
     };
-  }, []);
+  }, [onWidthChange]);
 
   function startResize(e: ReactMouseEvent<HTMLDivElement>) {
     e.preventDefault();
@@ -339,6 +362,18 @@ export function CodeProcessInspector({
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#0f766e]" />
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => onTabChange('diff')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors ${
+              activeTab === 'diff'
+                ? 'bg-white text-[#1e293b] shadow-[inset_0_0_0_1px_#e2e8f0]'
+                : 'text-[#64748b] hover:text-[#1e293b]'
+            }`}
+          >
+            <GitCompare className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+            <span>Diff ({diffItems.length})</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-1">
@@ -370,7 +405,32 @@ export function CodeProcessInspector({
         </div>
       </header>
 
-      {activeTab === 'viewer' ? (
+      {activeTab === 'diff' ? (
+        <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+          {diffItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#e2e8f0] bg-[#f8fafc] px-6 py-12 text-center">
+              <GitCompare className="h-7 w-7 text-[#94a3b8]" aria-hidden="true" />
+              <div className="mt-2.5 text-[13px] font-medium text-[#1e293b]">
+                Sin diffs pendientes
+              </div>
+              <p className="mt-1 max-w-xs text-[11.5px] text-[#64748b]">
+                Cuando la IA proponga cambios en formato <code>```diff</code> o una acción HITL, aparecerán aquí para compararlos en Split View.
+              </p>
+            </div>
+          ) : (
+            diffItems.map((diff) => (
+              <VisualDiffViewer
+                key={diff.id}
+                title={diff.title}
+                filePath={diff.path}
+                before={diff.before}
+                after={diff.after}
+                onApply={onApplyDiff ? () => onApplyDiff(diff) : undefined}
+              />
+            ))
+          )}
+        </div>
+      ) : activeTab === 'viewer' ? (
         activeItem ? (
           <div className="flex min-h-0 flex-1 flex-col">
             {/* Active Item Meta & Actions */}
